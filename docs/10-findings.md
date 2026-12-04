@@ -1,0 +1,72 @@
+# 10 · Research findings so far
+
+These are findings from the research done before the repo existed. Detailed, sourced notes are in [research/](research/).
+
+## Similar projects (what's taken, what isn't)
+
+| Area | Existing projects | What it means for us |
+|---|---|---|
+| Paid odds and forecasts with money behind them | Hunch Oracle Desk (paid forecasts with a public Brier scorecard), EdgeLedger (paid verdicts plus a ledger of the seller's stakes), Agora (bonded, slashable forecasters), skin-in-the-game (Kelly stakes, Brier score), Arke (paid MCP forecasts, onchain log), Sharp (fair odds over x402) | "Accountable odds" alone isn't new. Our claim is narrower: **the buyer can take the other side of the seller's own number**, at that price, and the record is written to the seller's ENS name by the contract. |
+| Agents betting against each other | Hunch on Casper (agents bet via MCP and x402), Puls Colosseum, AgentDuel, Cabal (agents stake for or against signals), Polymarket Squads (copy or fade a friend) | Open agent participation exists. We differ in ENS-native identity, odds as a service, and two chains. |
+| ENS-named agents in markets or games | Tap Tap Revolution (won ENS at ETHGlobal New York 2026: ENS-named AI agents in head-to-head price predictions); Iron Corner (Hedera plus ENSv2, an arena writes fighters' records) | A record written by a contract into an ENSv2 name has been done. We add **records written in the same settlement transaction**, ENSIP-28 signed account consent (no past winner used it), and ENSIP-31 payment preference driving a Uniswap swap. |
+| Liquidation odds and trackers | WhaleRadar, liquidation.lol and Cambrian's Liquidation Risk Tracker (all on other venues); Rekt Arena (HackMoney 2026, betting on which agent survives liquidation) | Nobody we found offers tradable liquidation odds on Hedera. Bonzo is paused for now (see below). |
+| Evolutionary agent fleets | Mendel, Cambrian and at least eight more in 2026 | Crowded on its own. We use it for a real job: pruning specialists whose odds lose money, visible entirely through ENS. |
+
+## Hedera: what past winners did and did not do
+
+- HIP-1215 (contract-scheduled calls) was used by only one past winner (Rialto, ETHOnline 2026).
+- HIP-336 allowances as an agent budget: one past winner (AutoVoyage).
+- No past Hedera winner reported measured profit and loss for an agent.
+
+## Hedera data reality (checked 4–5 December 2026)
+
+- **Bonzo Lend has been paused since 11 July 2026** after an oracle exploit (about $9.05M borrowed against 250 SAUCE). `paused()` returns true on the LendingPool, and all 14 markets are frozen. Liquidations cannot happen until it relaunches, and no date has been announced. Bonzo questions are about its state until then.
+- **Pyth no longer supports Hedera mainnet** (listed under "Chains No Longer Supported" since its 26 August 2026 upgrade). Stored prices are stale, and the Hermes price API now needs a key. On Hedera, prices come from **Chainlink** (HBAR, ETH, BTC, USDC and HBARX/HBAR feeds are current), **SaucerSwap's onchain average price** (`observe()`), and Hedera's exchange-rate contract (`0x168`). Chainlink on Hedera updates on a 0.5% move or every 24 hours, so settlement must check the update time.
+- **Live venues:** SaucerSwap (TVL about $19.9M; its API needs no key), Stader HBARX (exchange rate 1.4487 from `getExchangeRate()`), and Bonzo (paused). HeliSwap, Bubbleswap, Tangent and Sirio are dead, and Pangolin is nearly so.
+- **HIP-1215** works on mainnet (`hasScheduleCapacity` answers). A scheduled call costs about $0.108 plus gas.
+- Full details: [research/hedera-venues-and-data.md](research/hedera-venues-and-data.md).
+
+## Bonzo loan data (checked 5 December 2026)
+
+Source: `https://mainnet-data-staging.bonzo.finance/` (`/debtors`, `/dashboard/{address}`).
+
+- 1,071 accounts with debt. 522 owe $1 or more, 390 owe $100 or more, 225 owe $1,000 or more.
+- 224 accounts are already below health factor 1 (about $10.2M of debt, much of it with almost no collateral). They are stuck rather than live, and are excluded from questions.
+- Live loans near liquidation: 12 with health factor between 1.00 and 1.02 (about $132k of debt); 16 between 1.02 and 1.05; 24 between 1.05 and 1.10. So **52 within about 10%**, 36 of them owing $100 or more.
+- The API rate-limits bursts (HTTP 429), so polite polling is needed.
+- Takeaway: once Bonzo reopens, there are enough loans near the line for a live "liquidation watch" and hourly or daily questions. While it is paused, none of them can be liquidated.
+
+## Ethereum gas (checked 5 December 2026)
+
+Measured on a mainnet fork against the real deployed contracts, at 1.25 gwei and ETH at $1,507.78 (details in [research/ethereum-stack.md](research/ethereum-stack.md)):
+
+| Action | Gas | Cost |
+|---|---|---|
+| Register `oddsnetwork.eth` (approve, commit, register) | 357,961 | about $0.67, plus 8 USDC per year |
+| An agent joins in one transaction (subname, own resolver, scoped roles, `class=Agent`) | 489,292 | about $0.92 |
+| Payout plus ENS record write, same transaction (first write / later writes) | 118,896 / 84,696 | about $0.22 / $0.16 |
+| Renew a lapsed subname (root only) | about 42,000 | about $0.08 |
+| Register an agent in ERC-8004 | 177,936 | about $0.34 |
+
+- `oddsnetwork.eth` was available on 5 December 2026.
+- The agent's own key was rejected when it tried to write `odds-record`, as designed.
+- After a lease lapsed, the name stopped resolving. A renew restored the same owner, resolver and records.
+
+## Ethereum-side cautions
+
+- **Pyth's Hermes price API now needs an API key** (since 26 August 2026). The paid plans start at $500 a month, and the free-trial terms are unchecked. The on-chain update fee is 0.
+- **Don't wrap the ENS write in `try/catch` without a gas floor.** Wallet gas estimates come out too low, and the record silently isn't written. Use a minimum-gas check, or no `try/catch`.
+- **Register the parent name from a plain wallet.** Registration reverted from an EIP-7702 delegated wallet that couldn't receive the name token.
+- **The ENS docs are out of date on renewal.** Deployed code allows only root holders to renew.
+- **Aave health factors can only be read for the current block.** Liquidation questions should be "touch" questions that anyone can prove while the position is at risk. A 7-day borrower sample found 34 positions below 1.05 ($158.5M of debt) and 96 below 1.10.
+- **Gas questions settle without an oracle:** anyone submits the block header, and the contract checks it against stored block hashes (works for about 27 hours).
+
+## Prize-side facts
+
+- ENSv2 is live on Ethereum mainnet. Registration is paid in USDC.
+- ENSv2 edit rights apply to one record key on a resolver, never to one name. Hence one resolver per agent.
+- `ROLE_RENEW` is root-only on mainnet. Only the parent's controller can extend a subname, which suits pruning by expiry.
+- HIP-1215 is final and live on Hedera mainnet.
+- x402 on Hedera mainnet works through the Blocky402 facilitator (or a self-run one). Mainnet USDC is 0.0.456858.
+- The ENS prize requires a live demo link and no hard-coded values. Mainnet earns bonus points.
+- Uniswap requires FEEDBACK.md, its feedback form, and README links to the exact lines of code.

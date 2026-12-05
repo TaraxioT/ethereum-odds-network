@@ -128,8 +128,3 @@ Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, 
 - **Deploying `OddsBook` on Sepolia used 20,806,382 gas**, more than the 16,777,216 per-transaction cap of EIP-7825, and Sepolia accepted it. Forge's own simulation under-sized it, so the deploy used `--gas-estimate-multiplier 1000`. **UNVERIFIED for mainnet:** whether the same deploy fits mainnet's rules (mainnet has no EIP-8037, so storage and code deposit cost far less there); check before a mainnet deploy.
 - First-time gas on Sepolia: about 969k for `postOffer` and 563k for `take` (about 250k and 168k under mainnet gas rules), because of EIP-8037.
 - `HOOK_GAS` is a constructor value, 500,000 on Sepolia. A test finds the smallest gas limit at which `settle` succeeds; at that limit the record is written, and one gas less reverts the whole settle.
-
-## ERC-8004 on Sepolia (checked 5 December 2026)
-
-- The testnet IdentityRegistry is at `0x8004A818BFB912233c491871b3d84c89A494BD9e` (`name()` = "AgentIdentity", `getVersion()` = 2.0.0) and the ReputationRegistry at `0x8004B663056A597Dffe9eCcC1965A193B7388713` (version 2.0.0). The mainnet addresses (`0x8004A169…`, `0x8004BAa1…`) have no code on Sepolia. Live `cast call` on Sepolia; addresses from the erc-8004/erc-8004-contracts deployments list.
-- The ENSIP-25 key for a Sepolia agent is `agent-registration[<ERC-7930 of the Sepolia registry>][<agentId>]`, where the ERC-7930 encoding is `0x0001 0000 03 aa36a7 14 8004a818bfb912233c491871b3d84c89a494bd9e`.

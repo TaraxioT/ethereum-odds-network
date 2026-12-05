@@ -1,38 +1,41 @@
-// Sessions. For now only the automation sign-in exists: /dev/login?as=<n>
-// sets a cookie for fixture person n, and only when ENABLE_TEST_LOGIN=true.
-// Privy sign-in (S3) will issue the same cookie after verifying a Privy token.
+// Sessions. One HttpOnly cookie, HMAC-signed (worker/auth/cookie.ts), for two kinds:
+//  - test users: /dev/login?as=<n>, only while ENABLE_TEST_LOGIN=true. In DATA=live
+//    the party is the seed-derived key 1000+n; in fixtures it is the fixture person n.
+//  - people: POST /api/session with a Privy access token (worker/auth/session.ts).
 
+import { KEY_INDEX } from '../core/chain';
 import { fixturePerson } from '../core/fixtures';
 import type { Party } from '../core/types';
+import { SESSION_MAX_AGE, expiresIn, readSession, sessionCookie, sessionKey, signSession, type SessionPayload } from './auth/cookie';
 import { error, json } from './http';
-
-const COOKIE = 'eon_session';
-const MAX_AGE = 7 * 24 * 3600;
+import { derivedAddress } from './live/clients';
 
 export function testLoginEnabled(env: Env): boolean {
   return env.ENABLE_TEST_LOGIN === 'true';
 }
 
-function readCookie(request: Request, name: string): string | null {
-  const header = request.headers.get('cookie') ?? '';
-  for (const part of header.split(';')) {
-    const [k, ...v] = part.trim().split('=');
-    if (k === name) return decodeURIComponent(v.join('='));
+/** The party for a verified session payload, or null (test sessions count only while test login is on). */
+export function partyOf(p: SessionPayload, env: Env): Party | null {
+  if (p.k === 'privy') return { ensName: p.name, address: p.a, kind: 'person' };
+  if (!testLoginEnabled(env)) return null;
+  const person = fixturePerson(p.n);
+  if (!person) return null;
+  if (env.DATA !== 'live') return person;
+  let address = p.a;
+  if (!address) {
+    try {
+      address = derivedAddress(env, KEY_INDEX.testUser(p.n));
+    } catch {
+      return null;
+    }
   }
-  return null;
+  return { ...person, address };
 }
 
-/** The signed-in party, or null. Test sessions count only while test login is on. */
+/** The signed-in party, or null. */
 export function sessionUser(request: Request, env: Env): Party | null {
-  const value = readCookie(request, COOKIE);
-  if (!value) return null;
-  const m = /^test:(\d{1,3})$/.exec(value);
-  if (m && testLoginEnabled(env)) return fixturePerson(Number(m[1]));
-  return null;
-}
-
-function cookie(value: string, maxAge: number, secure: boolean): string {
-  return `${COOKIE}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  const p = readSession(request, env);
+  return p ? partyOf(p, env) : null;
 }
 
 /** Only same-origin relative paths are allowed as a redirect target. */
@@ -48,9 +51,20 @@ export function devLogin(request: Request, env: Env): Response {
   const n = Number(url.searchParams.get('as') ?? '1');
   const person = Number.isInteger(n) ? fixturePerson(n) : null;
   if (!person) return error(400, `no test user ${url.searchParams.get('as')}`);
+  const key = sessionKey(env);
+  if (!key) return error(500, 'sessions are not configured');
+  let address: Party['address'] | undefined;
+  if (env.DATA === 'live') {
+    try {
+      address = derivedAddress(env, KEY_INDEX.testUser(n));
+    } catch {
+      return error(500, 'AGENT_MNEMONIC is not set');
+    }
+  }
+  const value = signSession(key, { v: 1, k: 'test', n, ...(address ? { a: address } : {}), exp: expiresIn() });
   const headers = new Headers({
     location: safeNext(url.searchParams.get('next')),
-    'set-cookie': cookie(`test:${n}`, MAX_AGE, url.protocol === 'https:'),
+    'set-cookie': sessionCookie(value, SESSION_MAX_AGE, url.protocol === 'https:'),
     'cache-control': 'no-store',
   });
   return new Response(null, { status: 302, headers });
@@ -59,5 +73,5 @@ export function devLogin(request: Request, env: Env): Response {
 /** POST /api/logout */
 export function logout(request: Request): Response {
   const secure = new URL(request.url).protocol === 'https:';
-  return json({ ok: true }, { headers: { 'set-cookie': cookie('', 0, secure) } });
+  return json({ ok: true }, { headers: { 'set-cookie': sessionCookie('', 0, secure) } });
 }

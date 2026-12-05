@@ -1,0 +1,117 @@
+// People's sessions: POST /api/session (Privy access token -> signed cookie and a
+// name reserved for issuance), GET /api/config, the name fields of GET /api/me,
+// and the dev-only POST /dev/issue-name.
+
+import type { ConfigResponse, MeResponse, SessionResponse } from '../../core/api';
+import { SEPOLIA } from '../../core/chain';
+import type { Hex } from '../../core/types';
+import { getMe } from '../api';
+import { NAMES_NAME } from '../durable/names';
+import { bearerMatches, error, json } from '../http';
+import { derivedAddress } from '../live/clients';
+import { testLoginEnabled } from '../session';
+import { SESSION_MAX_AGE, expiresIn, readSession, sessionCookie, sessionKey, signSession } from './cookie';
+import { fetchPrivyUser, verifyPrivyToken } from './privy';
+
+const names = (env: Env) => env.NAMES.getByName(NAMES_NAME);
+
+/** GET /api/config */
+export function getConfig(env: Env): Response {
+  const body: ConfigResponse = {
+    privyAppId: env.PRIVY_APP_ID || null,
+    data: env.DATA,
+    chainId: Number(env.CHAIN_ID) || SEPOLIA.chainId,
+    contracts: {
+      oddsBook: SEPOLIA.oddsBook,
+      usdc: SEPOLIA.usdc,
+      ensRecordHook: SEPOLIA.ensRecordHook,
+      universalResolver: SEPOLIA.universalResolver,
+    },
+    ensParent: SEPOLIA.ensParent,
+    testLogin: testLoginEnabled(env),
+  };
+  return json(body, { headers: { 'cache-control': 'public, max-age=60' } });
+}
+
+/** POST /api/session { accessToken } */
+export async function createSession(request: Request, env: Env): Promise<Response> {
+  let token: unknown;
+  try {
+    token = ((await request.json()) as { accessToken?: unknown }).accessToken;
+  } catch {
+    return error(400, 'expected a JSON body');
+  }
+  if (typeof token !== 'string' || token.length < 20 || token.length > 4096) return error(400, 'accessToken is required');
+  if (!env.PRIVY_APP_ID) return error(503, 'Privy sign-in is not configured');
+  const key = sessionKey(env);
+  if (!key) return error(500, 'sessions are not configured');
+
+  let userId: string;
+  try {
+    userId = (await verifyPrivyToken(token, env.PRIVY_APP_ID)).userId;
+  } catch {
+    return error(401, 'the Privy access token is not valid');
+  }
+  let user;
+  try {
+    user = await fetchPrivyUser(env, userId);
+  } catch (err) {
+    console.error(JSON.stringify({ msg: 'privy user lookup failed', error: String(err) }));
+    return error(502, 'could not read your Privy account; try again');
+  }
+  if (!user.embeddedWallet) return error(409, 'wallet-not-ready');
+
+  const name = await names(env).ensure({ address: user.embeddedWallet, handle: user.twitter, privyId: userId });
+  const value = signSession(key, { v: 1, k: 'privy', sub: userId, a: user.embeddedWallet, name: name.name, exp: expiresIn() });
+  const body: SessionResponse = { ok: true, user: { ensName: name.name, address: user.embeddedWallet, kind: 'person' }, name };
+  return json(body, { headers: { 'set-cookie': sessionCookie(value, SESSION_MAX_AGE, new URL(request.url).protocol === 'https:') } });
+}
+
+/** GET /api/me: the fixtures answer plus the session kind and name issuance progress. */
+export async function getMeWithName(request: Request, env: Env): Promise<Response> {
+  const base = (await (await getMe(request, env)).json()) as MeResponse;
+  const session = readSession(request, env);
+  if (!base.user || !session) return json(base);
+  const body: MeResponse = { ...base, session: session.k };
+  if (session.k === 'privy') {
+    const name = await names(env).get(session.a);
+    body.name = name;
+    body.nameReady = name?.status === 'ready';
+  } else {
+    // Test users' names are created once by the setup scripts.
+    body.name = null;
+    body.nameReady = true;
+  }
+  return json(body);
+}
+
+/**
+ * POST /dev/issue-name { keyIndex, handle?, noDrip? } (test login on, ADMIN_TOKEN bearer):
+ * issue a name for the seed-derived address at keyIndex, exactly as a first Privy sign-in does.
+ * Call again to read progress.
+ */
+export async function devIssueName(request: Request, env: Env): Promise<Response> {
+  if (!testLoginEnabled(env)) return error(404, 'not found');
+  if (!(await bearerMatches(request, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
+  let body: { keyIndex?: unknown; handle?: unknown; noDrip?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return error(400, 'expected a JSON body');
+  }
+  const idx = body.keyIndex;
+  if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 1000 || idx > 1999) return error(400, 'keyIndex must be a test index (1000-1999)');
+  let address: Hex;
+  try {
+    address = derivedAddress(env, idx);
+  } catch {
+    return error(500, 'AGENT_MNEMONIC is not set');
+  }
+  const name = await names(env).ensure({
+    address,
+    handle: typeof body.handle === 'string' ? body.handle : null,
+    keyIndex: idx,
+    noDrip: body.noDrip === true,
+  });
+  return json({ ok: true, name });
+}

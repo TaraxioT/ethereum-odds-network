@@ -107,6 +107,8 @@ function line(e: EventEnvelope, now: number, names: Names = {}): { tone: Tone; g
       return { tone: 'neutral', glyph: '◌', body: (<><EnsName name={e.data.agent} link={false} /> pruned: {e.data.reason}</>) };
     case 'keeper.attempt':
       return null;
+    case 'name.issued':
+      return { tone: 'yes', glyph: '◎', body: (<><EnsName name={e.data.name} /> joined with a new ENS name</>) };
   }
 }
 

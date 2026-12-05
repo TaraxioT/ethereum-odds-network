@@ -93,6 +93,12 @@ export interface MeResponse {
   /** True when /dev/login is enabled (automation and fixtures). */
   testLogin: boolean;
   data: string;
+  /** How the session signs: the Worker for test users, the browser (Privy embedded wallet) for people. */
+  session?: SessionKind;
+  /** False while the person's ENS name is still being issued. */
+  nameReady?: boolean;
+  /** Issuance progress of the person's name (Privy sessions). */
+  name?: NameProgress | null;
 }
 
 /** GET /api/people */
@@ -288,4 +294,75 @@ export interface FundAgentRequest {
 export interface AgentResponse {
   ok: true;
   agent: OwnAgent;
+}
+
+// ---- S3: people, sessions, names and live writes ---------------------------
+
+export type SessionKind = 'test' | 'privy';
+
+/** A person's ENS name being issued: own resolver, record role for the hook, registry, hook link, gas. */
+export interface NameProgress {
+  label: string;
+  /** Full name, e.g. quiet-otter.odds-zzcvgh.eth */
+  name: string;
+  address: Hex;
+  status: 'pending' | 'ready' | 'failed';
+  /** The step in progress, or "done". */
+  step: string;
+  done: number;
+  steps: number;
+  resolver: Hex | null;
+  error: string | null;
+  txs: Hex[];
+}
+
+/** GET /api/config: what the web app needs at start (no build-time env). */
+export interface ConfigResponse {
+  /** Null when Privy is not configured (sign-in falls back to test users when enabled). */
+  privyAppId: string | null;
+  data: string;
+  chainId: number;
+  contracts: { oddsBook: Hex; usdc: Hex; ensRecordHook: Hex; universalResolver: Hex };
+  ensParent: string;
+  testLogin: boolean;
+}
+
+/** POST /api/session { accessToken } */
+export interface SessionRequest {
+  accessToken: string;
+}
+
+export interface SessionResponse {
+  ok: true;
+  user: Party;
+  name: NameProgress;
+}
+
+export type LiveAction = 'post' | 'take' | 'cancel' | 'side' | 'claim';
+
+/** DATA=live write for a Privy session: the browser signs `approve` (if present) and then the call. */
+export interface SignRequest {
+  action: LiveAction;
+  chainId: number;
+  to: Hex;
+  data: Hex;
+  approve?: { to: Hex; data: Hex };
+}
+
+/** DATA=live write result (test sessions directly; Privy sessions from POST /api/tx). */
+export interface LiveTxResponse {
+  ok: true;
+  txHash: Hex;
+  /** Set for post, take and cancel. */
+  offer?: { id: string };
+  /** Set for take, side and claimSide. */
+  bet?: { id: string };
+  /** Live mode leaves pools to the indexer. */
+  sidePool?: null;
+}
+
+/** POST /api/tx: the browser reports a hash it sent so the Worker can check and describe it. */
+export interface TxReport {
+  action: LiveAction;
+  hash: Hex;
 }

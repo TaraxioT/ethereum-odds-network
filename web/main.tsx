@@ -4,6 +4,7 @@ import { createBrowserRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { AppShell } from './AppShell';
 import { SessionProvider } from './lib/session';
+import { WalletProvider } from './live/wallet';
 import { BetPage } from './routes/Bet';
 import { ComposePage } from './routes/Compose';
 import { ConnectPage } from './routes/Connect';
@@ -39,7 +40,9 @@ const router = createBrowserRouter([
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <SessionProvider>
-      <RouterProvider router={router} />
+      <WalletProvider>
+        <RouterProvider router={router} />
+      </WalletProvider>
     </SessionProvider>
   </StrictMode>,
 );

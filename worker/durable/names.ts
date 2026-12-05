@@ -1,0 +1,226 @@
+// The names object: issues people's ENS names, one at a time, on an alarm.
+// One instance ("main") so label picks are unique and relayer sends for names
+// never race each other. Each row moves through STEPS; a failed step is retried
+// with backoff and resumes where it stopped (every step reads the chain first).
+
+import { DurableObject } from 'cloudflare:workers';
+import type { NameProgress } from '../../core/api';
+import type { Hex, PartyKind } from '../../core/types';
+import { EVENT_LOG_NAME } from './event-log';
+import { pickLabel } from '../names/label';
+import { STEPS, fullName, labelTakenOnChain, runStep, type IssueStep } from '../names/issue';
+
+export const NAMES_NAME = 'main';
+const MAX_ATTEMPTS = 6;
+
+export type NameStatus = 'pending' | 'ready' | 'failed';
+
+/** A name as /api/me and the forge UI see it. */
+export interface NameInfo extends NameProgress {
+  kind: PartyKind;
+  status: NameStatus;
+}
+
+export interface EnsureInput {
+  address: Hex;
+  /** X handle, if the person signed in with X. */
+  handle?: string | null;
+  privyId?: string | null;
+  keyIndex?: number | null;
+  /** Skip the 0.01 ETH gas drip. */
+  noDrip?: boolean;
+}
+
+type Row = {
+  address: string;
+  label: string;
+  kind: string;
+  privy_id: string | null;
+  key_index: number | null;
+  status: string;
+  step: string;
+  resolver: string | null;
+  error: string | null;
+  attempts: number;
+  drip_tx: string | null;
+  no_drip: number;
+  txs: string;
+  created_at: number;
+  updated_at: number;
+};
+
+function info(r: Row): NameInfo {
+  const idx = r.step === 'done' ? STEPS.length : Math.max(0, STEPS.indexOf(r.step as IssueStep));
+  return {
+    label: r.label,
+    name: fullName(r.label),
+    address: r.address as Hex,
+    kind: r.kind as PartyKind,
+    status: r.status as NameStatus,
+    step: r.step,
+    done: idx,
+    steps: STEPS.length,
+    resolver: (r.resolver as Hex | null) ?? null,
+    error: r.error,
+    txs: JSON.parse(r.txs) as Hex[],
+  };
+}
+
+export class Names extends DurableObject<Env> {
+  private running = false;
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.blockConcurrencyWhile(async () => {
+      this.ctx.storage.sql.exec(`
+        CREATE TABLE IF NOT EXISTS names (
+          address TEXT PRIMARY KEY,
+          label TEXT NOT NULL UNIQUE,
+          kind TEXT NOT NULL DEFAULT 'person',
+          privy_id TEXT,
+          key_index INTEGER,
+          status TEXT NOT NULL,
+          step TEXT NOT NULL,
+          resolver TEXT,
+          error TEXT,
+          attempts INTEGER NOT NULL DEFAULT 0,
+          drip_tx TEXT,
+          no_drip INTEGER NOT NULL DEFAULT 0,
+          txs TEXT NOT NULL DEFAULT '[]',
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        )
+      `);
+      this.ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS names_privy ON names (privy_id)');
+    });
+  }
+
+  private row(address: string): Row | undefined {
+    return this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE address = ?', address.toLowerCase()).toArray()[0];
+  }
+
+  /** The name for an address, if one was reserved. */
+  get(address: Hex): NameInfo | null {
+    const r = this.row(address);
+    return r ? info(r) : null;
+  }
+
+  byLabel(label: string): NameInfo | null {
+    const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
+    return r ? info(r) : null;
+  }
+
+  list(): NameInfo[] {
+    return this.ctx.storage.sql.exec<Row>('SELECT * FROM names ORDER BY created_at').toArray().map(info);
+  }
+
+  /**
+   * Reserve a name for `address` (or return the existing one) and start issuing it.
+   * The label is chosen here, before any transaction, so the session can carry it at once.
+   */
+  async ensure(input: EnsureInput): Promise<NameInfo> {
+    const existing = this.row(input.address);
+    if (existing) {
+      if (existing.status === 'failed') {
+        // A new sign-in retries a failed issuance from where it stopped.
+        this.ctx.storage.sql.exec("UPDATE names SET status = 'pending', attempts = 0, updated_at = ? WHERE address = ?", Date.now(), existing.address);
+        await this.ctx.storage.setAlarm(Date.now());
+      }
+      return info(this.row(input.address)!);
+    }
+    const label = await pickLabel(input.handle, async (l) => {
+      if (this.ctx.storage.sql.exec('SELECT 1 FROM names WHERE label = ?', l).toArray().length > 0) return true;
+      try {
+        return await labelTakenOnChain(this.env, l);
+      } catch {
+        return false; // RPC down: the register step re-checks before it registers
+      }
+    });
+    // Another call may have reserved this address while we were reading the chain.
+    const raced = this.row(input.address);
+    if (raced) return info(raced);
+    const now = Date.now();
+    this.ctx.storage.sql.exec(
+      `INSERT INTO names (address, label, kind, privy_id, key_index, status, step, no_drip, created_at, updated_at)
+       VALUES (?, ?, 'person', ?, ?, 'pending', ?, ?, ?, ?)`,
+      input.address.toLowerCase(),
+      label,
+      input.privyId ?? null,
+      input.keyIndex ?? null,
+      STEPS[0],
+      input.noDrip ? 1 : 0,
+      now,
+      now,
+    );
+    await this.ctx.storage.setAlarm(now);
+    return info(this.row(input.address)!);
+  }
+
+  override async alarm(): Promise<void> {
+    if (this.running) return;
+    this.running = true;
+    try {
+      const pending = this.ctx.storage.sql.exec<Row>("SELECT * FROM names WHERE status = 'pending' ORDER BY created_at").toArray();
+      let retryAt: number | null = null;
+      for (const r of pending) {
+        const wait = await this.issue(r);
+        if (wait !== null) retryAt = retryAt === null ? wait : Math.min(retryAt, wait);
+      }
+      if (retryAt !== null) await this.ctx.storage.setAlarm(retryAt);
+    } finally {
+      this.running = false;
+    }
+  }
+
+  /** Run the remaining steps for one row. Returns when to retry, or null when finished or failed for good. */
+  private async issue(start: Row): Promise<number | null> {
+    let r = start;
+    const address = r.address as Hex;
+    let stepIdx = Math.max(0, STEPS.indexOf(r.step as IssueStep));
+    for (; stepIdx < STEPS.length; stepIdx++) {
+      const step = STEPS[stepIdx]!;
+      this.ctx.storage.sql.exec('UPDATE names SET step = ?, updated_at = ? WHERE address = ?', step, Date.now(), r.address);
+      try {
+        const res = await runStep(this.env, step, {
+          label: r.label,
+          address,
+          resolver: (r.resolver as Hex | null) ?? null,
+          dripTx: (r.drip_tx as Hex | null) ?? null,
+          noDrip: r.no_drip === 1,
+        });
+        const txs = [...(JSON.parse(r.txs) as Hex[]), ...res.txs];
+        this.ctx.storage.sql.exec(
+          'UPDATE names SET resolver = COALESCE(?, resolver), drip_tx = COALESCE(?, drip_tx), txs = ?, error = NULL, updated_at = ? WHERE address = ?',
+          res.resolver ?? null,
+          res.dripTx ?? null,
+          JSON.stringify(txs),
+          Date.now(),
+          r.address,
+        );
+        r = this.row(r.address)!;
+      } catch (err) {
+        const attempts = r.attempts + 1;
+        const message = err instanceof Error ? err.message : String(err);
+        const failed = attempts >= MAX_ATTEMPTS;
+        this.ctx.storage.sql.exec(
+          'UPDATE names SET attempts = ?, error = ?, status = ?, updated_at = ? WHERE address = ?',
+          attempts,
+          message.slice(0, 500),
+          failed ? 'failed' : 'pending',
+          Date.now(),
+          r.address,
+        );
+        console.error(JSON.stringify({ msg: 'name issue step failed', name: fullName(r.label), step, attempts, error: message.slice(0, 300) }));
+        return failed ? null : Date.now() + 10_000 * attempts;
+      }
+    }
+    this.ctx.storage.sql.exec("UPDATE names SET status = 'ready', step = 'done', updated_at = ? WHERE address = ?", Date.now(), r.address);
+    await this.env.EVENT_LOG.getByName(EVENT_LOG_NAME).append('name.issued', {
+      name: fullName(r.label),
+      address,
+      resolver: r.resolver as Hex,
+      kind: 'person',
+    });
+    return null;
+  }
+}

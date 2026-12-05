@@ -18,5 +18,7 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
+    // The first test in a file also pays for starting workerd.
+    testTimeout: 15_000,
   },
 });

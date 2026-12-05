@@ -20,6 +20,9 @@
     "video": "playwright test -c playwright.video.config.ts"
   },
   "dependencies": {
+    "@noble/hashes": "^2.4.0",
+    "@privy-io/react-auth": "^3.52.2",
+    "jose": "^6.2.19",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.3",

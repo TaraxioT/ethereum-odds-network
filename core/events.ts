@@ -9,6 +9,7 @@ import type {
   Offer,
   Outcome,
   Party,
+  PartyKind,
   UsdcUnits,
 } from './types';
 
@@ -44,6 +45,8 @@ export interface EventPayloads {
   'agent.joined': { agent: string; owner: string; address: Hex };
   /** The owner funded their agent; its balance is its spending limit. */
   'agent.funded': { agent: string; from: string; amount: UsdcUnits };
+  /** A person's ENS name finished issuing (own resolver, registered, linked to the record hook). */
+  'name.issued': { name: string; address: Hex; resolver: Hex; kind: PartyKind };
 }
 
 export type EventType = keyof EventPayloads;
@@ -68,6 +71,7 @@ export const EVENT_TYPES = [
   'keeper.attempt',
   'agent.joined',
   'agent.funded',
+  'name.issued',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

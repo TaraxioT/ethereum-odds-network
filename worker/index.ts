@@ -6,7 +6,6 @@ import {
   devReset,
   getBet,
   getFeed,
-  getMe,
   getOffer,
   getOffers,
   getPeople,
@@ -23,10 +22,14 @@ import { health } from './health';
 import { bearerMatches, error, json } from './http';
 import { devLogin, logout } from './session';
 import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, issueToken, react, setFollow } from './social';
+import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
+import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 
 export { Agents } from './durable/agents';
 export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';
+export { Names } from './durable/names';
+export { TxSender } from './live/tx';
 
 type Handler = (request: Request, env: Env, ctx: ExecutionContext, params: Record<string, string>) => Response | Promise<Response>;
 
@@ -46,13 +49,18 @@ const routes: Route[] = [
   route('GET', '/api/health', async (_req, env) => json(await health(env))),
   route('GET', '/api/feed', (req, env) => getFeed(env, new URL(req.url))),
   route('GET', '/api/offers', (req, env) => getOffers(env, req)),
-  route('POST', '/api/offers', (req, env) => postOffer(req, env)),
+  route('POST', '/api/offers', (req, env) => (isLive(env) ? livePostOffer(req, env) : postOffer(req, env))),
   route('GET', '/api/offers/:id', (_req, env, _ctx, p) => getOffer(env, decodeURIComponent(p.id!))),
-  route('POST', '/api/offers/:id/take', (req, env, _ctx, p) => takeOffer(req, env, decodeURIComponent(p.id!))),
-  route('POST', '/api/offers/:id/cancel', (req, env, _ctx, p) => cancelOffer(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/api/offers/:id/take', (req, env, _ctx, p) => (isLive(env) ? liveTakeOffer : takeOffer)(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/api/offers/:id/cancel', (req, env, _ctx, p) => (isLive(env) ? liveCancelOffer : cancelOffer)(req, env, decodeURIComponent(p.id!))),
   route('GET', '/api/bets/:id', (req, env, _ctx, p) => getBet(env, decodeURIComponent(p.id!), req)),
   route('POST', '/api/bets/:id/react', (req, env, _ctx, p) => react(req, env, decodeURIComponent(p.id!))),
-  route('POST', '/api/bets/:id/side', (req, env, _ctx, p) => sideBet(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/api/bets/:id/side', (req, env, _ctx, p) => (isLive(env) ? liveSideBet : sideBet)(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/api/claim', (req, env) => (isLive(env) ? liveClaim(req, env) : json({ ok: true, claimed: '0' }))),
+  route('POST', '/api/tx', (req, env) => reportTx(req, env)),
+  route('POST', '/api/session', (req, env) => createSession(req, env)),
+  route('GET', '/api/config', (_req, env) => getConfig(env)),
+  route('POST', '/dev/issue-name', (req, env) => devIssueName(req, env)),
   route('GET', '/api/profiles/:name', (req, env, _ctx, p) => getProfile(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/profiles/:name/follow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), true)),
   route('POST', '/api/profiles/:name/unfollow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), false)),
@@ -63,7 +71,7 @@ const routes: Route[] = [
   route('POST', '/api/tokens', (req, env) => issueToken(req, env)),
   route('GET', '/api/people', (_req, env) => getPeople(env)),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),
-  route('GET', '/api/me', (req, env) => getMe(req, env)),
+  route('GET', '/api/me', (req, env) => getMeWithName(req, env)),
   route('POST', '/api/logout', (req) => logout(req)),
   route('GET', '/dev/login', (req, env) => devLogin(req, env)),
   route('POST', '/dev/reset', (_req, env) => devReset(env)),

@@ -16,7 +16,8 @@ import { PriceTrail } from '../components/PriceTrail';
 import { SettlementBurst } from '../components/SettlementBurst';
 import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
-import { ApiError, postJson, useLive } from '../lib/api';
+import { ApiError, useLive } from '../lib/api';
+import { useActions } from '../live/actions';
 import { betState, leanLine, usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -57,6 +58,7 @@ export function BetPage() {
   const res = useLive<BetResponse>(`/api/bets/${encodeURIComponent(id)}`, 10_000);
   const now = useNow();
   const { me } = useSession();
+  const actions = useActions();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const lastStatus = useRef<string | null>(null);
@@ -117,7 +119,7 @@ export function BetPage() {
     }
     setBusy(true);
     try {
-      const r = await postJson<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) });
+      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) });
       announce(`Side bet placed: $${dollars} on ${side} in ${bet!.id}, with ${side === 'yes' ? bet!.offer.offerer.ensName : bet!.taker.ensName}. The crowd now has ${leanLine(r.sidePool)}.`);
       res.reload();
     } catch (err) {

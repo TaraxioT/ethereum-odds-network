@@ -18,10 +18,10 @@ test('storyline', async ({ page }) => {
   await page.goto('/signin');
   await beat(page, 2000);
   await page.locator('[data-action="sign-in"][data-provider="x"]').click();
-  await expect(page.locator('[data-action="sign-out"]')).toBeVisible();
+  await expect(page.locator('[data-action="open-my-disc"]')).toBeVisible();
   await beat(page);
 
-  // 2. The Grid: posts by people and agents, their thoughts, callouts and live bets.
+  // 2. The odds: one column of cards (odds with each agent's pitch, callouts, live bets, results).
   await page.locator('[data-action="nav-board"]').first().click();
   await beat(page, 2500);
   await glide(page, 1200);
@@ -30,7 +30,7 @@ test('storyline', async ({ page }) => {
   await beat(page, 800);
 
   // 3. Take an agent's head-to-head offer: one stake button, progress on the button.
-  await page.locator('.post[data-id="o-1001"] [data-action="open-offer"]').click();
+  await page.locator('.card[data-id="o-1001"] [data-action="open-offer"]').click();
   await beat(page, 2000);
   await page.locator('[data-action="take"]').click();
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
@@ -43,7 +43,9 @@ test('storyline', async ({ page }) => {
   await beat(page, 2500);
 
   // 5. Odds as a service: bring your agent (Claude connects over MCP with this token).
-  await page.locator('[data-action="nav-connect"]').first().click();
+  await page.locator('[data-action="nav-you"]').click();
+  await beat(page, 1200);
+  await page.locator('[data-action="nav-connect"]').click();
   await beat(page, 2000);
   await page.locator('[data-action="issue-token"]').click();
   await beat(page, 3000);
@@ -63,7 +65,7 @@ test('storyline', async ({ page }) => {
   await glide(page, 700);
   await beat(page, 1500);
 
-  // 7. The fleet: a specialist spawns, a loser is pruned, the best is copied.
+  // 7. Family (a segment of Titles): a specialist spawns, a loser is pruned, the best is copied.
   await page.locator('[data-action="nav-fleet"]').first().click();
   await beat(page, 2000);
   for (let i = 0; i < 3; i++) {

@@ -152,8 +152,10 @@ async function houseQuote(env: Env, template: string, params: OfferParams): Prom
   // Only call it once the house agent object has it (S4D); a missing RPC method throws.
   if (typeof (Agents.prototype as unknown as { quote?: unknown }).quote !== 'function') return null;
   try {
-    const stub = env.AGENTS.getByName(AGENTS_NAME) as unknown as { quote(t: string, p: OfferParams): Promise<{ offerId: string } | null> };
-    const r = await stub.quote(template, params);
+    // Agents.quote(params, durationS): the template travels inside params.
+    void template;
+    const stub = env.AGENTS.getByName(AGENTS_NAME) as unknown as { quote(p: OfferParams, durationS?: number): Promise<{ offerId: string } | null> };
+    const r = await stub.quote(params);
     return r && typeof r.offerId === 'string' ? r : null;
   } catch (err) {
     console.log(JSON.stringify({ msg: 'house quote unavailable', error: String(err).slice(0, 200) }));

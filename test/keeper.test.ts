@@ -6,7 +6,8 @@ import { Relayer } from '../worker/keeper/chain';
 import { HermesClient, HermesError, NotPublishedError, verifyUpdate, type HermesResponse, type VerifiedUpdate } from '../worker/keeper/hermes';
 import { crosses, planFor, proofTimes } from '../worker/keeper/plan';
 import { deadlineProof, touchProof } from '../worker/keeper/proof';
-import { deadlineDecision, fallbackAt, retryDelayMs, settleAt, touchDecision } from '../worker/keeper/schedule';
+import { deadlineDecision, fallbackAt, FALLBACK_AFTER_S, NO_DATA_DELAY_S, nextScan, retryDelayMs, scanComplete, settleAt, touchDecision } from '../worker/keeper/schedule';
+import { firstCrossing, RangeCache } from '../worker/keeper/history';
 
 const ETH = feedByLabel('ETH')!.id;
 const BTC = feedByLabel('BTC')!.id;
@@ -207,7 +208,7 @@ describe('keeper: Hermes publish_time must equal T', () => {
 
 describe('keeper: retry and fallback schedule', () => {
   const ms = (s: number) => s * 1000;
-  const state = (over: Partial<{ nextAttemptAt: number; touchSeenAt: number | null }> = {}) => ({ ...bet, nextAttemptAt: 0, ...over });
+  const state = (over: Partial<{ nextAttemptAt: number; touchSeenAt: number | null; noData: boolean; scannedTo: number | null }> = {}) => ({ ...bet, nextAttemptAt: 0, ...over });
 
   it('backs off 2, 4, 8, 16, then 30 s; honours a 429 retry-after', () => {
     expect([1, 2, 3, 4, 5, 6, 20].map((n) => retryDelayMs(n))).toEqual([2_000, 4_000, 8_000, 16_000, 30_000, 30_000, 30_000]);
@@ -220,17 +221,24 @@ describe('keeper: retry and fallback schedule', () => {
     expect(deadlineDecision(plans.above, state(), ms(DEADLINE + 2))).toEqual({ kind: 'proof' });
   });
 
-  it('after a failure waits for nextAttemptAt, never past the fallback', () => {
+  it('after a failure waits for nextAttemptAt (and keeps trying the proof past any fallback time)', () => {
     const now = ms(DEADLINE + 5);
     expect(deadlineDecision(plans.above, state({ nextAttemptAt: now + 4_000 }), now)).toEqual({ kind: 'wait', until: now + 4_000 });
-    expect(deadlineDecision(plans.above, state({ nextAttemptAt: ms(DEADLINE + 9999) }), now)).toEqual({ kind: 'wait', until: fallbackAt(DEADLINE) });
+    expect(deadlineDecision(plans.above, state({ nextAttemptAt: ms(DEADLINE + 9999) }), now)).toEqual({ kind: 'wait', until: ms(DEADLINE + 9999) });
   });
 
-  it('falls back to an empty proof at deadline + GRACE + 30 s', () => {
-    expect(fallbackAt(DEADLINE)).toBe(ms(DEADLINE + 630));
-    expect(deadlineDecision(plans.above, state(), ms(DEADLINE + 629)).kind).toBe('proof');
-    const d = deadlineDecision(plans.above, state({ nextAttemptAt: ms(DEADLINE + 700) }), ms(DEADLINE + 630));
-    expect(d.kind).toBe('empty');
+  it('proof first: never an empty proof before deadline + NO_DATA_DELAY, and after it only when Hermes has no data', () => {
+    expect(NO_DATA_DELAY_S).toBe(6 * 3600);
+    expect(fallbackAt(DEADLINE)).toBe(ms(DEADLINE + NO_DATA_DELAY_S + 30));
+    expect(FALLBACK_AFTER_S).toBe(NO_DATA_DELAY_S + 30);
+    // The review's finding 1: at deadline + 630 s (the old fallback) the keeper still proves.
+    expect(deadlineDecision(plans.above, state(), ms(DEADLINE + 630)).kind).toBe('proof');
+    expect(deadlineDecision(plans.above, state({ noData: true }), ms(DEADLINE + 630)).kind).toBe('proof');
+    // Hours late, Hermes still serves the update: keep proving, never refund.
+    expect(deadlineDecision(plans.above, state(), fallbackAt(DEADLINE) + 3_600_000).kind).toBe('proof');
+    // Only when Hermes said "no update in [T, T + GRACE]" and the no-data path is open.
+    const d = deadlineDecision(plans.above, state({ noData: true }), fallbackAt(DEADLINE));
+    expect(d).toMatchObject({ kind: 'empty', reason: expect.stringMatching(/no update/) });
   });
 
   it('a closed market (TSLA on Saturday) skips Hermes and refunds after the grace period', () => {
@@ -242,14 +250,93 @@ describe('keeper: retry and fallback schedule', () => {
     expect(d).toMatchObject({ kind: 'empty', reason: expect.stringMatching(/market closed/) });
   });
 
-  it('touch: watches until a crossing; a seen crossing settles with a proof; none by the fallback settles No', () => {
+  it('touch: watches until a crossing; a seen crossing settles with a proof; No only after NO_DATA_DELAY and a full scan', () => {
     expect(touchDecision(state(), ms(START - 10))).toEqual({ kind: 'wait', until: ms(START) });
-    expect(touchDecision(state(), ms(START + 10))).toEqual({ kind: 'wait', until: ms(START + 13) });
+    expect(touchDecision(state(), ms(START + 10))).toEqual({ kind: 'wait', until: ms(START + 70) });
     expect(touchDecision(state({ touchSeenAt: START + 42 }), ms(START + 43))).toEqual({ kind: 'proof' });
     expect(touchDecision(state({ touchSeenAt: START + 42, nextAttemptAt: ms(START + 60) }), ms(START + 43))).toEqual({ kind: 'wait', until: ms(START + 60) });
     // A crossing seen keeps being proven even after the fallback time (an empty proof would settle No).
     expect(touchDecision(state({ touchSeenAt: START + 42 }), fallbackAt(DEADLINE) + 1)).toEqual({ kind: 'proof' });
-    expect(touchDecision(state(), fallbackAt(DEADLINE)).kind).toBe('empty');
+    // No scan yet: never No, even hours after the fallback time.
+    expect(touchDecision(state(), fallbackAt(DEADLINE) + 3_600_000).kind).toBe('wait');
+    expect(touchDecision(state({ scannedTo: DEADLINE - 1 }), fallbackAt(DEADLINE)).kind).toBe('wait');
+    // Every second scanned, no crossing, past the no-data delay: No.
+    expect(scanComplete(state({ scannedTo: DEADLINE }))).toBe(true);
+    expect(touchDecision(state({ scannedTo: DEADLINE }), fallbackAt(DEADLINE) - 1).kind).toBe('wait');
+    expect(touchDecision(state({ scannedTo: DEADLINE }), fallbackAt(DEADLINE))).toMatchObject({ kind: 'empty', reason: expect.stringMatching(/every second scanned/) });
+  });
+});
+
+describe('keeper: touch history scan', () => {
+  const ms = (s: number) => s * 1000;
+  const upd = (t: number, usd: number, id: Hex = ETH): VerifiedUpdate => ({ data: [`0x${t.toString(16)}`], points: [{ id, wad: price18(usd), publishTime: t }] });
+
+  it('scans minute-aligned 60 s chunks, staying 5 s behind now and inside [startAt, deadline]', () => {
+    const b = { startAt: START + 7, deadline: START + 200, nextAttemptAt: 0 };
+    const chunk0 = Math.floor((START + 7) / 60) * 60;
+    expect(nextScan(b, ms(START + 11))).toBeNull(); // nothing 5 s old yet
+    expect(nextScan(b, ms(START + 14))).toEqual({ start: chunk0, n: START + 9 - chunk0 });
+    expect(nextScan(b, ms(START + 500))).toEqual({ start: chunk0, n: 60 });
+    expect(nextScan({ ...b, scannedTo: chunk0 + 60 }, ms(START + 500))).toEqual({ start: chunk0 + 60, n: 60 });
+    expect(nextScan({ ...b, scannedTo: START + 200 }, ms(START + 500))).toBeNull();
+  });
+
+  it('finds the first second that crossed (a one-second wick the 3 s poll missed), inside the window only', () => {
+    const plan = plans.touchUp; // touch $1,500
+    const updates = [upd(START + 1, 1490), upd(START + 2, 1499.99), upd(START + 3, 1500.01), upd(START + 4, 1495), upd(START + 9, 1600)];
+    expect(firstCrossing(plan, updates, { startAt: START, deadline: START + 10 })).toMatchObject({ t: START + 3, data: [`0x${(START + 3).toString(16)}`] });
+    // Before the start or after the deadline doesn't count.
+    expect(firstCrossing(plan, updates, { startAt: START + 4, deadline: START + 8 })).toBeNull();
+    expect(firstCrossing(plans.touchDown, updates, { startAt: START, deadline: START + 10 })).toBeNull();
+    // Another feed's update is ignored.
+    expect(firstCrossing(plan, [upd(START + 3, 99_999, BTC)], { startAt: START, deadline: START + 10 })).toBeNull();
+    // Big move from the start price.
+    expect(firstCrossing(plans.bigMove, [upd(START + 5, 1029), upd(START + 6, 1020.1)], { startAt: START, deadline: START + 10 }, price18(1000))).toMatchObject({ t: START + 5 });
+  });
+
+  it('HermesClient.range reads /v2/updates/price/{start}/{n} into one update per second; 404 is no data', async () => {
+    const urls: string[] = [];
+    const body = [START, START + 1].map((t) => ({
+      binary: { encoding: 'hex', data: [`aa${t}`] },
+      parsed: [{ id: ETH.slice(2), price: { price: '150000000000', conf: '1', expo: -8, publish_time: t } }],
+    }));
+    const h = new HermesClient({
+      minGapMs: 0,
+      fetcher: async (u) => {
+        urls.push(u);
+        return u.includes(`/${START + 999}/`) ? new Response('nope', { status: 404 }) : Response.json(body);
+      },
+    });
+    const r = await h.range([ETH], START, 60);
+    expect(urls[0]).toContain(`/v2/updates/price/${START}/60?ids[]=${ETH}`);
+    expect(r.map((u) => u.points[0]!.publishTime)).toEqual([START, START + 1]);
+    expect(r[0]!.points[0]!.wad).toBe(price18(1500));
+    expect(r[1]!.data).toEqual([`0xaa${START + 1}`]);
+    expect(await h.range([ETH], START + 999, 10)).toEqual([]);
+  });
+
+  it('caches complete chunks per feed', () => {
+    const c = new RangeCache(2);
+    c.set(ETH, 60, 60, [upd(61, 1)]);
+    expect(c.get(ETH, 60, 60)?.length).toBe(1);
+    expect(c.get(BTC, 60, 60)).toBeUndefined();
+    c.set(ETH, 120, 60, []);
+    c.set(ETH, 180, 60, []);
+    expect(c.get(ETH, 60, 60)).toBeUndefined(); // evicted
+  });
+});
+
+describe('keeper: Hermes data window', () => {
+  const resp = (t: number): HermesResponse => ({ binary: { encoding: 'hex', data: ['ab'] }, parsed: [{ id: ETH.slice(2), price: { price: '1', conf: '1', expo: -8, publish_time: t } }] });
+  it('accepts the first update up to GRACE after T; tells "not yet" (early) from "no data" (late, 404)', () => {
+    expect(verifyUpdate(resp(DEADLINE + 3), [ETH], DEADLINE, 600).points[0]!.publishTime).toBe(DEADLINE + 3);
+    const early = (() => { try { verifyUpdate(resp(DEADLINE - 1), [ETH], DEADLINE, 600); } catch (e) { return e; } })() as NotPublishedError;
+    expect(early.kind).toBe('early');
+    expect(early.noData).toBe(false);
+    const late = (() => { try { verifyUpdate(resp(DEADLINE + 601), [ETH], DEADLINE, 600); } catch (e) { return e; } })() as NotPublishedError;
+    expect(late.kind).toBe('late');
+    expect(late.noData).toBe(true);
+    expect(new NotPublishedError('404').noData).toBe(true);
   });
 });
 

@@ -37,7 +37,10 @@
     "DATA": "fixtures",
     "NETWORK": "sepolia",
     "CHAIN_ID": "11155111",
-    "ENABLE_TEST_LOGIN": "false"
+    "ENABLE_TEST_LOGIN": "false",
+    // The keeper runs when DATA=live and this isn't "false". Local `wrangler dev` runs that share the relayer
+    // key with the deployed Worker set KEEPER_ENABLED=false in .dev.vars so two keepers never race.
+    "KEEPER_ENABLED": "true"
   }
   // Secrets (set with `wrangler secret put`, locally in .dev.vars):
   // see .dev.vars.example for the names.

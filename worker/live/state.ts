@@ -16,7 +16,7 @@ import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
 import { chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
-import { createLiveTables, type BetRow, type OfferRow, type SideRow } from './schema';
+import { createLiveTables, resetForBook, type BetRow, type OfferRow, type SideRow } from './schema';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -39,6 +39,8 @@ export interface LiveDeps {
   chain?: ChainReader;
   fetcher?: Fetcher;
   deployBlock?: bigint;
+  /** The OddsBook this read model follows (default: deployments). */
+  book?: string;
 }
 
 export class LiveState {
@@ -55,6 +57,7 @@ export class LiveState {
     deps: LiveDeps = {},
   ) {
     createLiveTables(ctx.storage.sql);
+    resetForBook(ctx.storage.sql, deps.book ?? SEPOLIA.oddsBook);
     this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink);
     this.prices = new PriceService(ctx.storage.sql, env.PYTH_API_KEY, deps.fetcher);
     this.deployBlock = deps.deployBlock ?? SEPOLIA.deployBlock;

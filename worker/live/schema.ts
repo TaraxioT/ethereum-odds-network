@@ -86,6 +86,23 @@ export function createLiveTables(sql: SqlStorage): void {
   for (const stmt of LIVE_SCHEMA) sql.exec(stmt);
 }
 
+/** Tables that hold one book's state (names and the price trail are book-independent). */
+const BOOK_TABLES = ['live_seen', 'offers', 'bets', 'side_entries', 'records', 'bet_prices'] as const;
+
+/**
+ * The read model belongs to one OddsBook. When deployments point at a new book (a redeploy), forget the old
+ * book's offers, bets, side bets, records and the log cursor, so nothing from the old book mixes in.
+ * Returns true if it reset.
+ */
+export function resetForBook(sql: SqlStorage, book: string): boolean {
+  const current = getMeta(sql, 'book');
+  if (current === book.toLowerCase()) return false;
+  for (const t of BOOK_TABLES) sql.exec(`DELETE FROM ${t}`);
+  sql.exec("DELETE FROM live_meta WHERE key = 'cursor'");
+  setMeta(sql, 'book', book.toLowerCase());
+  return current !== null;
+}
+
 export type OfferRow = {
   id: number;
   offerer: string;

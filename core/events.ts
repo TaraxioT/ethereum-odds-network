@@ -41,7 +41,7 @@ export interface EventPayloads {
   'agent.spawned': { agent: string; parent: string; topic: string; settings?: string; reason?: string };
   'agent.pruned': { agent: string; reason: string };
   /** `betId` is '' for offer jobs (expire), which set `offerId` instead. */
-  'keeper.attempt': { betId: string; action: KeeperAction; ok: boolean; txHash?: Hex; error?: string; offerId?: string; gasUsed?: string };
+  'keeper.attempt': { betId: string; action: KeeperAction; ok: boolean; txHash?: Hex; error?: string; offerId?: string; gasUsed?: string; settledBy?: Hex; note?: string };
   /** Someone brought their own agent: it gets a name under the parent and its own wallet. */
   'agent.joined': { agent: string; owner: string; address: Hex };
   /** The owner funded their agent; its balance is its spending limit. */

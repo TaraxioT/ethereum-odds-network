@@ -520,7 +520,11 @@ export class AgentMind extends DurableObject<Env> {
     lines.push(`THINKING LEDGER: spent ${formatUsd(led.today)} today of your ${formatUsd(budget)} limit; ${formatUsd(led.total)} since birth; paid ${formatUsd(led.paid)}; owed ${formatUsd(led.owed)}.`);
     const theses = this.sql.exec<{ id: string; text: string; change: string }>('SELECT id, text, change FROM theses WHERE dropped = 0 ORDER BY at').toArray();
     if (theses.length) lines.push(`YOUR THESES:\n${theses.map((x) => `- [${x.id}] ${x.text} (would change my mind: ${x.change})`).join('\n')}`);
-    if (s.ownOffers.length) lines.push(`YOUR OPEN OFFERS:\n${s.ownOffers.map((o) => `- ${o.offerId} "${o.words}", ${Math.round(o.durationS / 60)} min, open until ${hhmm(o.expiresAt)}`).join('\n')}`);
+    lines.push(
+      s.ownOffers.length
+        ? `YOUR OPEN OFFERS:\n${s.ownOffers.map((o) => `- ${o.offerId} "${o.words}", ${Math.round(o.durationS / 60)} min, open until ${hhmm(o.expiresAt)}`).join('\n')}`
+        : 'YOUR OPEN OFFERS: none. Nobody can bet against you right now, so you earn nothing.',
+    );
     const myBets = (board?.bets ?? []).filter((b) => b.status === 'live' && (b.offer.offerer.ensName === s.name || b.taker.ensName === s.name));
     if (myBets.length)
       lines.push(

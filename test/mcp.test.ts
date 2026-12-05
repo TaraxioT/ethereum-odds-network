@@ -183,6 +183,9 @@ describe('remote MCP (fixtures)', () => {
       ['take_offer', { offerId: 'o-999999' }],
       ['side_bet', { betId: 'b-1', side: 'maybe', amount: 1 }],
       ['side_bet', { betId: 'b-1', side: 'yes', amount: 50 }],
+      ['side_bet', { betId: 'b-2002', side: 'yes', amount: 1 }], // touch bets take no side bets
+      ['side_bet', { betId: 'b-2003', side: 'no', amount: 1 }], // nor big-move
+      ['take_offer', { offerId: 'o-1002', amount: 0.25 }], // under the $0.50 minimum
       ['challenge', { template: 'touch', params: { feed: 'BTC/USD', lineCents: 4500000 }, myStake: 2, theirStake: 2 }],
       ['claim', { betId: 'not-a-bet' }],
       ['get_events', { after: -1 }],
@@ -193,6 +196,11 @@ describe('remote MCP (fixtures)', () => {
       const r = await call(name, args, token);
       expect(r.isError, `${name} ${JSON.stringify(args)}`).toBe(true);
     }
+  });
+
+  it('refuses side bets on touch and big-move bets with a clear reason', async () => {
+    const r = await call('side_bet', { betId: 'b-2002', side: 'yes', amount: 1 }, token);
+    expect(r.content[0]!.text).toMatch(/not open on touch bets/);
   });
 
   it('needs a token for tools that move money, not for reads', async () => {

@@ -119,7 +119,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     'take_offer',
     {
       title: 'Take an offer',
-      description: 'Take the other side of an open offer from your agent wallet, in full or for `amount` dollars. Use the offerId from get_odds or list_offers, e.g. "o-12".',
+      description: 'Take the other side of an open offer from your agent wallet, in full or for `amount` dollars (at least $0.50). Use the offerId from get_odds or list_offers, e.g. "o-12".',
       inputSchema: z.object({
         offerId: z.string().describe('Offer id, e.g. "o-12"'),
         amount: z.number().min(0.5).max(100).optional().describe('Dollars to stake (default: all that is left)'),
@@ -133,7 +133,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     'side_bet',
     {
       title: 'Side bet',
-      description: 'Back either side of a live bet in its crowd pool, $1 to $20, until halfway to the deadline. side "yes" backs the offerer, "no" backs the taker.',
+      description: 'Back either side of a live bet in its crowd pool, $1 to $20, until halfway to the deadline. side "yes" backs the offerer, "no" backs the taker. Not open on touch and big-move bets (they can end early).',
       inputSchema: z.object({
         betId: z.string().describe('Bet id, e.g. "b-7"'),
         side: z.enum(['yes', 'no']),

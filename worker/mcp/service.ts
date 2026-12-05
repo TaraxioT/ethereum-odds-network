@@ -32,6 +32,8 @@ import { tokens } from '../tokens/routes';
 import { dollars, fairChance, mirror, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
 
 const MINUTE = 60_000;
+/** The contract refuses side bets on bets that can end early. */
+const NO_SIDE_BETS = new Set(['touch', 'big-move']);
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
 /** A refusal with an HTTP status (REST) that MCP turns into an isError result. */
@@ -519,6 +521,9 @@ export async function sideBet(env: Env, caller: Caller, input: { betId: string; 
   const amount = dollars(input.amount, 'amount', 1, 20);
   const { onYes } = checkSide({ side: input.side, amount: toUnitsString(amount) });
   const summary = `${agent.party.ensName} side-bet ${formatUsd(amount)} on ${onYes ? "the offerer's side (yes)" : "the taker's side (no)"} of ${id}`;
+  const known = isLive(env) ? await liveLog(env).liveBet(id) : null;
+  const template = known ? (known.ok ? known.value.bet.offer.template : null) : ((await board(env)).bets.find((b) => b.id === id)?.offer.template ?? null);
+  if (template && NO_SIDE_BETS.has(template)) throw new ServiceError(409, `side bets are not open on ${template} bets: they can end early, the moment the price touches`);
   if (!isLive(env)) {
     const r = await fixturesCall((req) => fixturesSideBet(req, env, id), agent, `/api/bets/${id}/side`, { side: input.side, amount: toUnitsString(amount) });
     return { ok: true, agent: agent.party.ensName, sidePool: r.sidePool, summary };

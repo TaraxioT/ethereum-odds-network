@@ -81,16 +81,33 @@ describe('wallet policies (one per kind, default deny, Sepolia only)', () => {
     expect(spenders).not.toContain(SEPOLIA.usdc);
   });
 
-  it("people's agents may send USDC only to their owner; agents only to the house", () => {
+  it("people's agents may send USDC only to their owner; agents only back to the house", () => {
     const owner = '0x00000000000000000000000000000000000000aa' as Hex;
     const ua = policyRules('user-agent', { owner }).filter((r) => r.conditions.some((c) => String(c.field).startsWith('transfer.')));
     expect(ua.every((r) => cond(r, 'transfer.to')?.value === owner)).toBe(true);
     const house = '0x00000000000000000000000000000000000000bb' as Hex;
     const ag = policyRules('agent', { house }).filter((r) => r.conditions.some((c) => String(c.field).startsWith('transfer.')));
     expect(ag.length).toBeGreaterThan(0);
-    expect(ag.every((r) => cond(r, 'transfer.to')?.value === house)).toBe(true);
+    expect(ag.every((r) => JSON.stringify(cond(r, 'transfer.to')?.value) === JSON.stringify([house]))).toBe(true);
     // Without an owner there is no transfer rule at all.
     expect(policyRules('user-agent').some((r) => r.conditions.some((c) => String(c.field).startsWith('transfer.')))).toBe(false);
+  });
+
+  it('agents bankroll only their own children (up to $10) and pay thinking only to the operator (up to $3)', () => {
+    const child = '0x00000000000000000000000000000000000000dd' as Hex;
+    const operator = '0x00000000000000000000000000000000000000ee' as Hex;
+    const parent = '0x00000000000000000000000000000000000000ff' as Hex;
+    const rules = policyRules('agent', { house: '0x00000000000000000000000000000000000000bb', parent, children: [child], operator }).filter((r) => r.method === 'eth_sendTransaction');
+    const bank = rules.find((r) => r.name.startsWith('bankroll'))!;
+    expect(cond(bank, 'transfer.to')?.value).toEqual([child]);
+    expect(cond(bank, 'transfer.amount')?.value).toBe('10000000');
+    const think = rules.find((r) => r.name.startsWith('pay for its own thinking'))!;
+    expect(cond(think, 'transfer.to')?.value).toBe(operator);
+    expect(cond(think, 'transfer.amount')?.value).toBe('3000000');
+    const back = rules.find((r) => r.name.startsWith('return USDC'))!;
+    expect(cond(back, 'transfer.to')?.value).toEqual(['0x00000000000000000000000000000000000000bb', parent]);
+    // No children yet: no bankroll rule at all.
+    expect(policyRules('agent', { operator }).some((r) => r.name.startsWith('bankroll'))).toBe(false);
   });
 
   it('allows writes to the wallet\'s own resolver only once it is known', () => {

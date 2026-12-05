@@ -9,7 +9,9 @@
 //               plain message signatures.
 //   house       may also fund agents it spawns (USDC transfer up to SPAWN_CAP) and
 //               register agents on ERC-8004.
-//   agent       specialists and spawned agents: USDC back to the house only; ERC-8004.
+//   agent       specialists and spawned agents: USDC back to the house or its parent only;
+//               ERC-8004; bankrolls for its own children (up to $10, recipients pinned).
+//   house, agent  thinking payments to the network's operating account (up to $3; D51).
 //   user-agent  people's own agents: USDC only to their owner's embedded wallet.
 //   test-user   automation stand-ins for people: USDC transfers up to the per-bet cap
 //               (funding their own agent).
@@ -31,8 +33,14 @@ export interface PolicyOptions {
   resolver?: Hex | null;
   /** user-agent: the owner's embedded wallet (the only USDC recipient). */
   owner?: Hex | null;
-  /** agent: the house wallet (the only USDC recipient). */
+  /** agent: the house wallet (USDC may go back to it). */
   house?: Hex | null;
+  /** agent: its parent agent's wallet, when not the house (a retired child's USDC goes back to it). */
+  parent?: Hex | null;
+  /** house and agents: their children's wallets (a parent pays each child's bankroll). Merged, never replaced. */
+  children?: Hex[] | null;
+  /** house and agents: the network's operating account, which agents pay for their own thinking (D51). */
+  operator?: Hex | null;
 }
 
 export const CAIP2 = `eip155:${SEPOLIA.chainId}`;
@@ -40,6 +48,10 @@ export const CAIP2 = `eip155:${SEPOLIA.chainId}`;
 export const STAKE_CAP = 100_000_000n;
 /** Largest USDC transfer the house may make in one go (funding a spawned agent). */
 export const SPAWN_CAP = 25_000_000n;
+/** Largest bankroll a parent agent gives a child it spawns ($10, worker/mind/limits.ts bankrollCheck). */
+export const BANKROLL_CAP = 10_000_000n;
+/** Largest single payment for thinking ($3, the house's daily thinking budget). */
+export const THINKING_CAP = 3_000_000n;
 
 /** Universal Routers the Trading API targets on Sepolia (see worker/uniswap/constants.ts). */
 const UNIVERSAL_ROUTERS: Hex[] = ['0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b', '0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3'];
@@ -91,8 +103,27 @@ export function policyRules(kind: PolicyKind, opts: PolicyOptions = {}): Rule[] 
   if (kind === 'house') {
     rules.push(...both('fund spawned agents', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.amount', 'lte', SPAWN_CAP.toString())]));
   }
-  if (kind === 'agent' && opts.house) {
-    rules.push(...both('return USDC to the house', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'eq', opts.house)]));
+  if (kind === 'agent') {
+    const back = [opts.house, opts.parent].filter((a): a is Hex => Boolean(a));
+    if (back.length) rules.push(...both('return USDC to the house or the parent', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'in', back)]));
+  }
+  if ((kind === 'house' || kind === 'agent') && opts.children?.length) {
+    rules.push(
+      ...both("bankroll its own children", 'ALLOW', [
+        tx('to', 'eq', SEPOLIA.usdc),
+        call(TRANSFER_ABI, 'transfer.to', 'in', opts.children),
+        call(TRANSFER_ABI, 'transfer.amount', 'lte', BANKROLL_CAP.toString()),
+      ]),
+    );
+  }
+  if ((kind === 'house' || kind === 'agent') && opts.operator) {
+    rules.push(
+      ...both('pay for its own thinking', 'ALLOW', [
+        tx('to', 'eq', SEPOLIA.usdc),
+        call(TRANSFER_ABI, 'transfer.to', 'eq', opts.operator),
+        call(TRANSFER_ABI, 'transfer.amount', 'lte', THINKING_CAP.toString()),
+      ]),
+    );
   }
   if (kind === 'user-agent' && opts.owner) {
     rules.push(...both("USDC back to the owner's wallet", 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'eq', opts.owner)]));

@@ -228,7 +228,7 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
     if (!same(current, ZERO)) resolver = current;
   }
   // The agent's Privy server wallet; its policy pins its own resolver once there is one.
-  const agent = await agentWallet(env, s.label, resolver);
+  const agent = await agentWallet(env, s.label, resolver, s.parent);
   const asAgent = async (calls: Call[]) => (await sendFrom(env, agent, calls)).map((t) => t.hash);
   const issue = {
     label: s.label,

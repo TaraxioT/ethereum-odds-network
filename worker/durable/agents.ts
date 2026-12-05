@@ -25,7 +25,7 @@ import { labelTakenOnChain } from '../names/issue';
 import { publicClient, relayerAccount } from '../live/clients';
 import { encodeOfferParams } from '../live/params';
 import { approvalCalls, revertReason, type Call } from '../live/tx';
-import { agentWallet, agentWalletLabel, sendFrom } from '../wallets';
+import { agentWallet, agentWalletLabel, allowChild, sendFrom } from '../wallets';
 import { payoutForAgent, preferenceCall, winnerOf } from '../agents/payout';
 import { eventLogName } from './event-log';
 import { checkOfferParams } from '../live/params';
@@ -177,11 +177,11 @@ export class Agents extends DurableObject<Env> {
     return a;
   }
   /** Make sure every agent row (or just `rows`) has its wallet; addresses are cached after the first call. */
-  private async loadWallets(rows: Array<{ label: string; resolver?: string | null }> = this.rows()): Promise<void> {
+  private async loadWallets(rows: Array<{ label: string; resolver?: string | null; parent?: string | null }> = this.rows()): Promise<void> {
     if (this.env.DATA !== 'live') return;
     for (const r of rows) {
       if (this.addrs.has(r.label)) continue;
-      const w = await agentWallet(this.env, r.label, (r.resolver as Hex | null | undefined) ?? null);
+      const w = await agentWallet(this.env, r.label, (r.resolver as Hex | null | undefined) ?? null, r.parent ?? null);
       this.addrs.set(r.label, w.address);
     }
   }
@@ -1053,7 +1053,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = BigInt(offerId.replace(/^o-/, ''));
     const a = BigInt(amount);
-    const sent = await sendAs(this.env, r.idx, [
+    const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
       { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, a] }), label: 'take' },
     ]);
@@ -1066,7 +1066,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = BigInt(betId.replace(/^b-/, ''));
     const a = BigInt(amount);
-    const sent = await sendAs(this.env, r.idx, [
+    const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
       { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, onYes, a] }), label: 'sideBet' },
     ]);
@@ -1079,7 +1079,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = Number(offerId.replace(/^o-/, ''));
     if (this.sql.exec('SELECT 1 FROM own_offers WHERE offer_id = ? AND label = ?', id, label).toArray().length === 0) throw new Error(`${offerId} is not one of your offers`);
-    const [sent] = await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
+    const [sent] = await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
     this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', id);
     return { txHash: sent!.hash };
   }
@@ -1094,10 +1094,13 @@ export class Agents extends DurableObject<Env> {
     if (live >= 3) throw new Error('you already have 3 children alive; retire one first');
     const idx = Math.max(4, ...this.rows().map((x) => x.idx)) + 1;
     const settings: AgentSettings = { family: c.focus, margin: Math.round(c.margin * 1000) / 1000, maxPot: Math.round(c.maxPot) };
-    const childAddr = derivedAccount(this.env, idx).address;
+    // The child's own Privy server wallet and policy (D50); the parent's policy then lets it pay this child.
+    const childAddr = (await agentWallet(this.env, label, null, parentLabel)).address;
+    await allowChild(this.env, parentLabel, childAddr);
+    this.addrs.set(label, childAddr);
     const bankroll = BigInt(c.bankroll);
     // The parent pays the bankroll first; the provisioning "fund" step then finds it funded.
-    const [sent] = await sendAs(this.env, p.idx, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [childAddr, bankroll] }), label: 'bankroll' }]);
+    const [sent] = await this.send(p, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [childAddr, bankroll] }), label: 'bankroll' }]);
     this.sql.exec(
       `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
       label,
@@ -1131,7 +1134,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const reg = await registryState(this.env, label);
     if (/^0x0{40}$/i.test(reg.resolver)) throw new Error('no resolver');
-    const [sent] = await sendAs(this.env, r.idx, [
+    const [sent] = await this.send(r, [
       { to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dnsEncode(fullName(label)), 'agent-context', text] }), label: 'charter' },
     ]);
     return { txHash: sent!.hash };
@@ -1141,7 +1144,7 @@ export class Agents extends DurableObject<Env> {
   async mindPay(label: string, amount: string): Promise<{ txHash: Hex }> {
     const r = this.row(label);
     if (!r) throw new Error('unknown agent');
-    const [sent] = await sendAs(this.env, r.idx, [
+    const [sent] = await this.send(r, [
       { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [relayerAccount(this.env).address, BigInt(amount)] }), label: 'thinking' },
     ]);
     return { txHash: sent!.hash };

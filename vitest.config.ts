@@ -18,7 +18,9 @@ export default defineConfig({
   },
   test: {
     include: ['test/**/*.test.ts'],
-    // The first test in a file also pays for starting workerd.
+    // The first test in a file also pays for starting workerd; with ~20 files starting at once a
+    // beforeAll (e.g. /dev/reset) can take over 10 s on a laptop.
     testTimeout: 15_000,
+    hookTimeout: 30_000,
   },
 });

@@ -13,6 +13,7 @@
 
 import type { TypedDataDefinition } from 'viem';
 import type { Hex } from '../../core/types';
+import { relayerAccount } from '../live/clients';
 import type { Call, SentTx } from '../live/tx';
 import type { PolicyKind, PolicyOptions } from './policies';
 import type { OnProgress, ServerWallet } from './send';
@@ -50,13 +51,39 @@ export async function findWallet(env: Env, label: string): Promise<ServerWallet 
   return w;
 }
 
-/** A fleet agent's wallet (house or specialist), with its own resolver pinned once known. */
-export async function agentWallet(env: Env, agent: string, resolver?: Hex | null): Promise<ServerWallet> {
-  if (agent === HOUSE) return ensureWallet(env, agentWalletLabel(HOUSE), 'house', resolver ? { resolver } : undefined);
+/** Fleet wallets already configured in this isolate with these options (skips a Durable Object call). */
+const configured = new Set<string>();
+
+/**
+ * A fleet agent's wallet (the house, a specialist or a spawned child), created on first use with its
+ * policy: its own resolver once known, USDC back to the house and to its parent (`parent`, a fleet
+ * label), and thinking payments to the network's operating account (D51).
+ */
+export async function agentWallet(env: Env, agent: string, resolver?: Hex | null, parent?: string | null): Promise<ServerWallet> {
   const label = agentWalletLabel(agent);
-  if (known.has(label) && !resolver) return known.get(label)!;
-  const house = await ensureWallet(env, agentWalletLabel(HOUSE), 'house');
-  return ensureWallet(env, label, 'agent', { house: house.address, ...(resolver ? { resolver } : {}) });
+  const key = `${label}|${resolver ?? ''}|${parent ?? ''}`;
+  if (known.has(label) && configured.has(key)) return known.get(label)!;
+  const operator = env.RELAYER_PRIVATE_KEY ? relayerAccount(env).address : null;
+  let w: ServerWallet;
+  if (agent === HOUSE) {
+    w = await ensureWallet(env, label, 'house', { ...(resolver ? { resolver } : {}), ...(operator ? { operator } : {}) });
+  } else {
+    const house = await agentWallet(env, HOUSE);
+    const parentAddr = parent && parent !== HOUSE ? (await agentWallet(env, parent)).address : null;
+    w = await ensureWallet(env, label, 'agent', {
+      house: house.address,
+      ...(parentAddr ? { parent: parentAddr } : {}),
+      ...(resolver ? { resolver } : {}),
+      ...(operator ? { operator } : {}),
+    });
+  }
+  configured.add(key);
+  return w;
+}
+
+/** Let `parent` pay `child`'s bankroll: the child's address joins the parent's policy. */
+export async function allowChild(env: Env, parent: string, child: Hex): Promise<void> {
+  await ensureWallet(env, agentWalletLabel(parent), parent === HOUSE ? 'house' : 'agent', { children: [child] });
 }
 
 const labelOf = (w: ServerWallet | string) => (typeof w === 'string' ? w : w.label);

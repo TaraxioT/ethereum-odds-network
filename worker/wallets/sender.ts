@@ -34,7 +34,9 @@ export class TxSender extends DurableObject<Env> {
       if (!s) {
         s = await createWallet(creds, label, kind, defined);
       } else {
-        const merged = { ...s.opts, ...defined };
+        const merged: PolicyOptions = { ...s.opts, ...defined };
+        // Children only ever accumulate (a parent keeps paying earlier children it has not retired).
+        if (s.opts.children || defined.children) merged.children = [...new Set([...(s.opts.children ?? []), ...(defined.children ?? [])].map((a) => a.toLowerCase() as Hex))];
         const rules = policyRules(kind, merged);
         const key = await rulesKey(rules);
         if (key === s.rulesKey && kind === s.kind) return pick(s);

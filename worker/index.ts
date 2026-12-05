@@ -27,6 +27,7 @@ import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTak
 import { getUniswapQuote } from './uniswap/rest';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 
+import { AGENTS_NAME } from './durable/agents';
 export { Agents } from './durable/agents';
 export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';

@@ -103,6 +103,15 @@ async function resolverAdmin(resolver: Hex, dns: Hex, relayer: Account): Promise
   throw new Error(`neither the relayer nor the deployer administers resolver ${resolver}`);
 }
 
+/** Whoever can send this revoke: the resolver's admin, else the relayer, else the deployer. */
+async function revokerFor(resolver: Hex, data: Hex, admin: Account, relayer: Account): Promise<Account> {
+  deployer ??= keystoreAccount('sepolia-deployer');
+  for (const who of [admin, relayer, deployer]) {
+    if (await pc.call({ account: who.address, to: resolver, data }).then(() => true, () => false)) return who;
+  }
+  throw new Error(`nobody we hold can revoke on resolver ${resolver}`);
+}
+
 const resolverAbi = parseAbi([
   'function setAddress(bytes name, uint256 coinType, bytes addressBytes)',
   'function setText(bytes name, string key, string value)',
@@ -214,7 +223,12 @@ async function main() {
       for (const s of setters) {
         const [, resource, bitmap] = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'decodeSetter', args: [s.setter] });
         const have = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [resource, s.who] });
-        if ((have & bitmap) !== 0n) await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'revokeRoles', args: [resource, have & bitmap, s.who] }), `revoke ${s.key} from ${same(s.who, houseOld) ? 'old house key' : 'old key'}`);
+        if ((have & bitmap) !== 0n) {
+          // The admin of one role may not admin another (the relayer lacks some), so pick per revoke.
+          const data = encodeFunctionData({ abi: resolverAbi, functionName: 'revokeRoles', args: [resource, have & bitmap, s.who] });
+          const by = await revokerFor(resolver, data, admin, relayer);
+          await send(by, resolver, data, `revoke ${s.key} from ${same(s.who, houseOld) ? 'old house key' : 'old key'}`);
+        }
       }
       // People's agents: the new wallet gets the record roles the old key had, and its own ENSIP-28
       // listing and consent (signed by the new Privy wallet). Fleet agents get both from the Worker's
@@ -255,8 +269,8 @@ async function main() {
       if (same(owner, old.address)) await send(old, IDENTITY, encodeFunctionData({ abi: erc721Abi, functionName: 'transferFrom', args: [old.address, p.address, BigInt(agentId)] }), `ERC-8004 #${agentId} -> new wallet`);
     }
     const eth = await pc.getBalance({ address: old.address });
-    const gasPrice = await pc.getGasPrice();
-    const fee = gasPrice * 2n * 21_000n;
+    // Leave 0.001 ETH behind: the wallet's max fee per gas runs well above getGasPrice().
+    const fee = 10n ** 15n;
     if (eth > fee * 2n) await send(old, relayer.address as Hex, '0x', `return ${formatEther(eth - fee)} ETH to the relayer`, eth - fee);
     summary.push({ name, kind: p.kind, wallet: p.wallet, address: p.address, old: old.address });
   }

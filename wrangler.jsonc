@@ -20,10 +20,15 @@
     "bindings": [
       { "name": "EVENT_LOG", "class_name": "EventLog" },
       { "name": "AGENTS", "class_name": "Agents" },
-      { "name": "KEEPER", "class_name": "Keeper" }
+      { "name": "KEEPER", "class_name": "Keeper" },
+      { "name": "NAMES", "class_name": "Names" },
+      { "name": "TX_SENDER", "class_name": "TxSender" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] },
+    { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] }
+  ],
   "vars": {
     "DATA": "fixtures",
     "NETWORK": "sepolia",

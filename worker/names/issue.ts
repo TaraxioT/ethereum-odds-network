@@ -1,0 +1,180 @@
+// Issue a person's name <label>.odds-zzcvgh.eth on Sepolia ENSv2, signed by the relayer.
+// The TypeScript twin of scripts/ens/create-agent.sh (same calls, same salts), with the
+// relayer as resolver admin and the odds-record setter role granted to EnsRecordHook:
+//
+//   1. resolver  VerifiableFactory.deployProxy(PermissionedResolverImpl, keccak("eon:<name>:resolver"),
+//                  initialize([(relayer, every setter role + admins)], [setAddress(dns, 60, user), setText(dns, "class", "Person")]))
+//   2. role      resolver.grantSetterRoles(setText(dns, "odds-record", ""), hook)
+//   3. register  UserRegistry.register(label, user, 0x0, resolver, 0, now + 1 year)
+//   4. link      EnsRecordHook.link(user, resolver, dns)
+//   5. gas       0.01 Sepolia ETH to the user, once
+//
+// Every step first checks the chain and skips work already done, so a retry resumes.
+
+import { encodeFunctionData, keccak256, parseAbi, parseEther, toBytes, type Hex as ViemHex } from 'viem';
+import { ensRecordHookAbi } from '../../core/abi';
+import { SEPOLIA, dnsEncode } from '../../core/chain';
+import type { Hex } from '../../core/types';
+import { publicClient, relayerAccount } from '../live/clients';
+import { sendCalls, type Call } from '../live/tx';
+
+export const factoryAbi = parseAbi([
+  'function deployProxy(address implementation, uint256 salt, bytes data) returns (address)',
+  'function predictProxyAddress(address deployer, uint256 salt) view returns (address)',
+]);
+
+export const resolverAbi = parseAbi([
+  'function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)',
+  'function setText(bytes name, string key, string value)',
+  'function setAddress(bytes name, uint256 coinType, bytes addressBytes)',
+  'function grantSetterRoles(bytes setter, address account) returns (bool)',
+  'function roles(uint256 resource, address account) view returns (uint256)',
+]);
+
+export const registryAbi = parseAbi([
+  'function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) returns (uint256)',
+  'function getOwner(uint256 tokenId) view returns (address)',
+  'function getResolver(string label) view returns (address)',
+  'function setResolver(uint256 tokenId, address resolver)',
+]);
+
+/** Every PermissionedResolver setter role (bits 0, 4, ..., 28) plus their admin bits (<< 128). No upgrade role. */
+export const RESOLVER_ROOT_ROLES = (() => {
+  let m = 0n;
+  for (let b = 0n; b < 32n; b += 4n) m |= 1n << b;
+  return m | (m << 128n);
+})();
+
+const ROLE_SET_TEXT = 16n;
+const ZERO: Hex = '0x0000000000000000000000000000000000000000';
+export const GAS_DRIP = parseEther('0.01');
+const YEAR = 365n * 24n * 3600n;
+
+export const STEPS = ['resolver', 'role', 'register', 'link', 'gas'] as const;
+export type IssueStep = (typeof STEPS)[number];
+
+export const fullName = (label: string): string => `${label}.${SEPOLIA.ensParent}`;
+export const resolverSalt = (name: string): bigint => BigInt(keccak256(toBytes(`eon:${name}:resolver`)));
+export const labelHash = (label: string): bigint => BigInt(keccak256(toBytes(label)));
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The resolver initialize() calldata: relayer as admin, addr(60) = user and class = Person written at deploy. */
+export function resolverInitData(admin: Hex, name: string, user: Hex): ViemHex {
+  const dns = dnsEncode(name);
+  return encodeFunctionData({
+    abi: resolverAbi,
+    functionName: 'initialize',
+    args: [
+      [{ account: admin, roleBitmap: RESOLVER_ROOT_ROLES }],
+      [
+        encodeFunctionData({ abi: resolverAbi, functionName: 'setAddress', args: [dns, 60n, user] }),
+        encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'class', 'Person'] }),
+      ],
+    ],
+  });
+}
+
+/** Is `label` already registered under the parent (owner not zero)? */
+export async function labelTakenOnChain(env: Env, label: string): Promise<boolean> {
+  const owner = await publicClient(env).readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(label)] });
+  return !same(owner, ZERO);
+}
+
+export interface IssueState {
+  label: string;
+  address: Hex;
+  resolver?: Hex | null;
+  dripTx?: Hex | null;
+  /** Skip the gas drip (e.g. test users that are funded already). */
+  noDrip?: boolean;
+}
+
+export interface StepResult {
+  step: IssueStep;
+  /** Transaction hashes sent for this step (empty when it was already done). */
+  txs: Hex[];
+  resolver?: Hex;
+  dripTx?: Hex;
+}
+
+/** Run one step for a name. Idempotent: reads the chain first. */
+export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise<StepResult> {
+  const pc = publicClient(env);
+  const relayer = relayerAccount(env);
+  const name = fullName(s.label);
+  const dns = dnsEncode(name);
+  const send = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
+
+  const resolver =
+    s.resolver ??
+    (await pc.readContract({ address: SEPOLIA.verifiableFactory, abi: factoryAbi, functionName: 'predictProxyAddress', args: [relayer.address, resolverSalt(name)] }));
+
+  switch (step) {
+    case 'resolver': {
+      const code = await pc.getCode({ address: resolver });
+      if (code && code !== '0x') return { step, txs: [], resolver };
+      const txs = await send([
+        {
+          to: SEPOLIA.verifiableFactory,
+          data: encodeFunctionData({
+            abi: factoryAbi,
+            functionName: 'deployProxy',
+            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address)],
+          }),
+          label: `${s.label}:resolver`,
+        },
+      ]);
+      const after = await pc.getCode({ address: resolver });
+      if (!after || after === '0x') throw new Error(`resolver missing at predicted ${resolver}`);
+      return { step, txs, resolver };
+    }
+    case 'role': {
+      const roles = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes('odds-record'))), SEPOLIA.ensRecordHook] });
+      if ((roles & ROLE_SET_TEXT) !== 0n) return { step, txs: [], resolver };
+      const setter = encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'odds-record', ''] });
+      const txs = await send([
+        { to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [setter, SEPOLIA.ensRecordHook] }), label: `${s.label}:role` },
+      ]);
+      return { step, txs, resolver };
+    }
+    case 'register': {
+      const owner = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(s.label)] });
+      const txs: Hex[] = [];
+      if (!same(owner, s.address)) {
+        if (!same(owner, ZERO)) throw new Error(`${name} is already registered to ${owner}`);
+        const block = await pc.getBlock();
+        txs.push(
+          ...(await send([
+            {
+              to: SEPOLIA.userRegistry,
+              data: encodeFunctionData({ abi: registryAbi, functionName: 'register', args: [s.label, s.address, ZERO, resolver, 0n, block.timestamp + YEAR] }),
+              label: `${s.label}:register`,
+            },
+          ])),
+        );
+      }
+      const current = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [s.label] });
+      if (!same(current, resolver)) {
+        txs.push(
+          ...(await send([
+            { to: SEPOLIA.userRegistry, data: encodeFunctionData({ abi: registryAbi, functionName: 'setResolver', args: [labelHash(s.label), resolver] }), label: `${s.label}:setResolver` },
+          ])),
+        );
+      }
+      return { step, txs, resolver };
+    }
+    case 'link': {
+      const [linked] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
+      if (same(linked, resolver)) return { step, txs: [], resolver };
+      const txs = await send([
+        { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` },
+      ]);
+      return { step, txs, resolver };
+    }
+    case 'gas': {
+      if (s.noDrip || s.dripTx) return { step, txs: [], resolver };
+      const txs = await send([{ to: s.address, data: '0x', value: GAS_DRIP.toString(), label: `${s.label}:gas` }]);
+      return { step, txs, resolver, dripTx: txs[0]! };
+    }
+  }
+}

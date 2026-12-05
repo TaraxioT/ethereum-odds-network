@@ -93,8 +93,8 @@ interface IOddsBook {
     event SourceSet(address indexed source, bool allowed);
     event PausedSet(bool paused);
     event MaxPotSet(uint256 maxPot);
-    event FeeSet(uint16 feeBps, address treasury);
-    event RecordHookSet(address hook);
+    event FeeSet(uint16 feeBps, address indexed treasury);
+    event RecordHookSet(address indexed hook);
 
     function postOffer(OfferInput calldata input) external returns (uint256 offerId);
     function take(uint256 offerId, uint256 takerAmount) external returns (uint256 betId);

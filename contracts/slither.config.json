@@ -1,0 +1,4 @@
+{
+  "filter_paths": "lib/|node_modules/|test/|script/",
+  "exclude_informational": false
+}

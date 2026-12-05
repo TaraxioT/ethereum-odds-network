@@ -235,13 +235,16 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     function settle(uint256 betId, bytes calldata proof) external nonReentrant {
         Bet storage b = _bets[betId];
         if (b.status != BetStatus.Live) revert BetNotLive();
+        // The source is an allow-listed plug-in and every state-changing function here is nonReentrant, so the
+        // only re-entry possible is a read, which correctly sees the bet as still live.
+        // slither-disable-next-line reentrancy-no-eth
         Outcome outcome = ISettlementSource(b.source).resolve(_offers[b.offerId].params, b.startAt, b.deadline, proof);
         if (outcome == Outcome.Pending) revert OutcomePending();
 
         address offerer = b.offerer;
         uint256 oStake = b.offererStake;
         uint256 tStake = b.takerStake;
-        uint256 fee;
+        uint256 fee = 0;
         b.outcome = outcome;
 
         if (outcome == Outcome.Refund) {

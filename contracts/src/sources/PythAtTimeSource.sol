@@ -52,8 +52,7 @@ contract PythAtTimeSource is PythSourceBase {
         returns (Outcome)
     {
         if (proof.length == 0) return _noData(deadline, Outcome.Refund);
-        Q memory q;
-        (q.feed, q.kind, q.a, q.b) = abi.decode(params, (bytes32, uint8, int256, int256));
+        Q memory q = abi.decode(params, (Q)); // same encoding as (bytes32, uint8, int256, int256)
         (bytes[] memory startData, bytes[] memory endData) = _decodeProof(proof);
 
         int256 p = _wadAt(endData, q.feed, deadline);

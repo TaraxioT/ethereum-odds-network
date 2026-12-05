@@ -8,8 +8,8 @@ export default defineConfig({
     cloudflareTest({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
-        // Tests never use real secrets.
-        bindings: { ADMIN_TOKEN: 'test-admin-token', ENABLE_TEST_LOGIN: 'true' },
+        // Tests never use real secrets. DATA is pinned so a local .dev.vars with DATA=live doesn't leak in.
+        bindings: { ADMIN_TOKEN: 'test-admin-token', ENABLE_TEST_LOGIN: 'true', DATA: 'fixtures' },
       },
     }),
   ],

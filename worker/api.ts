@@ -1,7 +1,7 @@
 // The REST API the web app (and later agents) use. DATA=fixtures serves the
 // fixtures engine in worker/book.ts, whose only state is the event log; every
 // write appends events, so the WebSocket feed reacts exactly as it will live.
-// DATA=live (chain data) is not built yet and answers 501.
+// DATA=live reads come from the chain read model in worker/live (writes: 501 until built).
 
 import type {
   BetResponse,
@@ -27,6 +27,7 @@ import { feedsOf } from '../core/settle';
 import { TEMPLATE_IDS, type Bet, type Offer, type OfferParams, type Party } from '../core/types';
 import { ActionError, ensureSeeded, loadBook, mutate, startPricesOf, takeOptions, type BookState, type Timed } from './book';
 import { error, json } from './http';
+import { liveBet, liveFeed, liveOffer, liveOffers, livePeople, livePrices } from './live/api';
 import { sessionUser, testLoginEnabled } from './session';
 
 const MINUTE = 60_000;
@@ -89,6 +90,7 @@ export function openNow(o: Offer, now: number): boolean {
 
 /** GET /api/feed?after=<seq>&limit=<n>: newest events first. */
 export function getFeed(env: Env, url: URL): Promise<Response> {
+  if (env.DATA === 'live') return liveFeed(env, url);
   return run(env, async () => {
     const state = await loadBook(env);
     const after = Number(url.searchParams.get('after') ?? 0) || 0;
@@ -107,6 +109,7 @@ export function getFeed(env: Env, url: URL): Promise<Response> {
 
 /** GET /api/offers: open offers, live and recent bets, side pools, names and feeds. */
 export function getOffers(env: Env, request?: Request): Promise<Response> {
+  if (env.DATA === 'live') return liveOffers(env);
   return run(env, async () => {
     const state = await loadBook(env);
     const viewer = request ? sessionUser(request, env) : null;
@@ -142,6 +145,7 @@ function blockedReason(state: BookState, o: Offer): string | undefined {
 
 /** GET /api/offers/:id */
 export function getOffer(env: Env, id: string): Promise<Response> {
+  if (env.DATA === 'live') return liveOffer(env, id);
   return run(env, async () => {
     const state = await loadBook(env);
     const offer = state.book.offers.get(id);
@@ -162,6 +166,7 @@ export function getOffer(env: Env, id: string): Promise<Response> {
 
 /** GET /api/bets/:id */
 export function getBet(env: Env, id: string, request?: Request): Promise<Response> {
+  if (env.DATA === 'live') return liveBet(env, id);
   return run(env, async () => {
     const state = await loadBook(env);
     const viewer = request ? sessionUser(request, env) : null;
@@ -185,6 +190,7 @@ export function getBet(env: Env, id: string, request?: Request): Promise<Respons
 
 /** GET /api/people */
 export function getPeople(env: Env): Promise<Response> {
+  if (env.DATA === 'live') return livePeople(env);
   return run(env, async () => {
     const state = await loadBook(env);
     const body: PeopleResponse = { people: Object.values(state.people) };
@@ -194,6 +200,7 @@ export function getPeople(env: Env): Promise<Response> {
 
 /** GET /api/prices?symbols=ETH/USD,BTC/USD&from=&to=&step= */
 export function getPrices(env: Env, url: URL): Promise<Response> {
+  if (env.DATA === 'live') return livePrices(env, url);
   return run(env, async () => {
     const anchor = await ensureSeeded(env);
     const now = Date.now();

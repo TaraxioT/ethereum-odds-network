@@ -1,0 +1,63 @@
+// The indexer's view of the chain: block number, logs, block times and ENS
+// text records through the Universal Resolver. One interface so tests can use
+// a fake chain; `viemChain` is the real one over SEPOLIA_RPC_URL.
+
+import { BaseError, ContractFunctionRevertedError, createPublicClient, decodeFunctionResult, encodeFunctionData, http, namehash, parseAbi, type Hex } from 'viem';
+import { sepolia } from 'viem/chains';
+import { dnsEncode, SEPOLIA } from '../../core/chain';
+import { DEFAULT_SEPOLIA_RPC } from '../health';
+import type { RawLog } from './decode';
+
+export interface ChainReader {
+  blockNumber(): Promise<bigint>;
+  /** Logs of OddsBook and EnsRecordHook in [from, to], in chain order. */
+  logs(from: bigint, to: bigint): Promise<RawLog[]>;
+  /** Block timestamp in seconds. */
+  blockTime(block: bigint): Promise<number>;
+  /** ENS text record via the Universal Resolver, or null if unset or unresolvable. Throws on RPC failure. */
+  text(name: string, key: string): Promise<string | null>;
+}
+
+const universalResolverAbi = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes, address)']);
+const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
+
+export function viemChain(env: Env): ChainReader {
+  const client = createPublicClient({ chain: sepolia, transport: http(env.SEPOLIA_RPC_URL || DEFAULT_SEPOLIA_RPC, { timeout: 10_000, retryCount: 1 }) });
+  const times = new Map<bigint, number>();
+  return {
+    blockNumber: () => client.getBlockNumber({ cacheTime: 0 }),
+    async logs(from, to) {
+      const logs = await client.getLogs({ address: [SEPOLIA.oddsBook, SEPOLIA.ensRecordHook], fromBlock: from, toBlock: to });
+      return logs
+        .filter((l) => !l.removed && l.transactionHash && l.blockNumber !== null && l.logIndex !== null)
+        .map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, blockNumber: l.blockNumber!, transactionHash: l.transactionHash!, logIndex: l.logIndex! }))
+        .sort((a, b) => (a.blockNumber === b.blockNumber ? a.logIndex - b.logIndex : a.blockNumber < b.blockNumber ? -1 : 1));
+    },
+    async blockTime(block) {
+      const hit = times.get(block);
+      if (hit !== undefined) return hit;
+      const b = await client.getBlock({ blockNumber: block });
+      const t = Number(b.timestamp);
+      if (times.size > 1_000) times.clear();
+      times.set(block, t);
+      return t;
+    },
+    async text(name, key) {
+      try {
+        const data = encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(name), key] });
+        const [result] = await client.readContract({
+          address: SEPOLIA.universalResolver,
+          abi: universalResolverAbi,
+          functionName: 'resolve',
+          args: [dnsEncode(name), data],
+        });
+        const value = decodeFunctionResult({ abi: textAbi, functionName: 'text', data: result });
+        return value === '' ? null : value;
+      } catch (err) {
+        // A revert means no resolver or no record; anything else (RPC down) is thrown so it isn't cached.
+        if (err instanceof BaseError && err.walk((e) => e instanceof ContractFunctionRevertedError)) return null;
+        throw err;
+      }
+    },
+  };
+}

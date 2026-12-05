@@ -6,8 +6,19 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { EventEnvelope, EventPayloads, EventType, NewEvent } from '../../core/events';
+import { LiveState, NotFound, type LiveDeps } from '../live/state';
 
 export const EVENT_LOG_NAME = 'main';
+/** DATA=live keeps its chain-indexed log in its own instance, apart from the fixtures log. */
+export const LIVE_LOG_NAME = 'live';
+
+/** The log instance for the current DATA mode. */
+export function eventLogName(env: Env): string {
+  return env.DATA === 'live' ? LIVE_LOG_NAME : EVENT_LOG_NAME;
+}
+
+/** A live read's result: RPC keeps it a plain object so a 404 survives the hop. */
+export type LiveResult<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 const MAX_LIST = 500;
 
 type Row = { seq: number; ts: number; type: string; data: string };
@@ -17,6 +28,8 @@ function toEnvelope(row: Row): EventEnvelope {
 }
 
 export class EventLog extends DurableObject<Env> {
+  private live: LiveState | null = null;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
@@ -125,11 +138,72 @@ export class EventLog extends DurableObject<Env> {
     return stored;
   }
 
+  // ---- DATA=live: the chain read model (worker/live) ------------------------
+
+  /** The live read model, created on first use (tests pass a fake chain and fetch). */
+  liveState(deps?: LiveDeps): LiveState {
+    this.live ??= new LiveState(this.ctx, this.env, {
+      insert: (e) => {
+        const row = this.ctx.storage.sql
+          .exec<{ seq: number }>('INSERT INTO events (ts, type, data) VALUES (?, ?, ?) RETURNING seq', e.ts, e.type, JSON.stringify(e.data))
+          .one();
+        return { seq: row.seq, ts: e.ts, type: e.type, data: e.data } as EventEnvelope;
+      },
+      broadcast: (e) => this.broadcast(e),
+      sockets: () => this.ctx.getWebSockets().length,
+    }, deps);
+    return this.live;
+  }
+
+  private async liveRead<T>(read: (live: LiveState) => Promise<T>): Promise<LiveResult<T>> {
+    if (this.env.DATA !== 'live') return { ok: false, status: 409, error: 'not in DATA=live mode' };
+    try {
+      return { ok: true, value: await read(this.liveState()) };
+    } catch (err) {
+      if (err instanceof NotFound) return { ok: false, status: 404, error: err.message };
+      throw err;
+    }
+  }
+
+  liveFeed(after: number, limit: number) {
+    return this.liveRead((l) => l.feed(after, limit));
+  }
+  liveBoard() {
+    return this.liveRead((l) => l.board());
+  }
+  liveOffer(id: string) {
+    return this.liveRead((l) => l.offer(id));
+  }
+  liveBet(id: string) {
+    return this.liveRead((l) => l.betById(id));
+  }
+  liveProfile(name: string) {
+    return this.liveRead((l) => l.profile(name));
+  }
+  livePeople() {
+    return this.liveRead((l) => l.people());
+  }
+  livePrices(symbols: string[], from: number, to: number, step: number) {
+    return this.liveRead((l) => l.priceSeries(symbols, from, to, step));
+  }
+
+  /** DATA=live: index the chain and poll prices, then re-arm. Fixtures mode never arms it. */
+  override async alarm(): Promise<void> {
+    if (this.env.DATA !== 'live') return;
+    let next = 4_000;
+    try {
+      next = await this.liveState().tick();
+    } finally {
+      await this.ctx.storage.setAlarm(Date.now() + next);
+    }
+  }
+
   /** WebSocket upgrade (forwarded from the Worker's /ws route). */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('expected a WebSocket upgrade', { status: 426 });
     }
+    if (this.env.DATA === 'live') await this.liveState().touch();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server);

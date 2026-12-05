@@ -12,17 +12,24 @@ import type {
   UsdcUnits,
 } from './types';
 
+/** Where an event came from on chain (DATA=live sets these; fixtures may not). */
+export interface ChainRef {
+  txHash?: Hex;
+  /** Block number. */
+  block?: number;
+}
+
 /** Payload for each event type. */
 export interface EventPayloads {
-  'offer.posted': { offer: Offer };
-  'offer.cancelled': { offerId: string; by: string };
-  'offer.expired': { offerId: string };
-  'offer.taken': { bet: Bet };
-  'sidebet.placed': { betId: string; party: Party; side: 'yes' | 'no'; amount: UsdcUnits };
-  'bet.settled': { betId: string; outcome: Outcome; payout: UsdcUnits; txHash?: Hex };
-  'bet.refunded': { betId: string; reason: string; txHash?: Hex };
-  'record.written': { name: string; key: string; value: string; txHash?: Hex };
-  'payout.claimable': { betId: string; to: string; amount: UsdcUnits };
+  'offer.posted': { offer: Offer } & ChainRef;
+  'offer.cancelled': { offerId: string; by: string } & ChainRef;
+  'offer.expired': { offerId: string } & ChainRef;
+  'offer.taken': { bet: Bet } & ChainRef;
+  'sidebet.placed': { betId: string; party: Party; side: 'yes' | 'no'; amount: UsdcUnits } & ChainRef;
+  'bet.settled': { betId: string; outcome: Outcome; payout: UsdcUnits; txHash?: Hex } & ChainRef;
+  'bet.refunded': { betId: string; reason: string; txHash?: Hex } & ChainRef;
+  'record.written': { name: string; key: string; value: string; txHash?: Hex } & ChainRef;
+  'payout.claimable': { betId: string; to: string; amount: UsdcUnits } & ChainRef;
   follow: { from: string; to: string };
   unfollow: { from: string; to: string };
   reaction: { betId: string; from: string; emoji: string };

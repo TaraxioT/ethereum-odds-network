@@ -28,6 +28,7 @@ export class EventLog extends DurableObject<Env> {
           data TEXT NOT NULL
         )
       `);
+      this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
     });
     // Answer keep-alive pings without waking the object.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
@@ -69,6 +70,61 @@ export class EventLog extends DurableObject<Env> {
     return events.length;
   }
 
+  /** When the fixtures in this log were seeded (ms), or null if never. */
+  anchor(): number | null {
+    const row = this.ctx.storage.sql.exec<{ value: string }>("SELECT value FROM meta WHERE key = 'anchor'").toArray()[0];
+    return row ? Number(row.value) : null;
+  }
+
+  /**
+   * Replace the whole log with fresh fixture events (DATA=fixtures only).
+   * Seq numbers keep increasing across a reseed (AUTOINCREMENT never reuses),
+   * so clients never see a seq go backwards. Skipped if another caller already
+   * reseeded since `expectedAnchor` was read. Returns the anchor in force.
+   */
+  reseed(events: Array<NewEvent & { ts?: number }>, anchor: number, expectedAnchor: number | null): number {
+    const current = this.anchor();
+    if (current !== expectedAnchor) return current ?? anchor;
+    this.ctx.storage.transactionSync(() => {
+      this.ctx.storage.sql.exec('DELETE FROM events');
+      for (const e of events) {
+        this.ctx.storage.sql.exec('INSERT INTO events (ts, type, data) VALUES (?, ?, ?)', e.ts ?? anchor, e.type, JSON.stringify(e.data));
+      }
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO meta (key, value) VALUES ('anchor', ?)", String(anchor));
+    });
+    this.broadcastRaw(JSON.stringify({ reset: { latestSeq: this.latestSeq() } }));
+    return anchor;
+  }
+
+  /** Every event, oldest first (no limit; the fixtures log stays small). */
+  all(): EventEnvelope[] {
+    return this.ctx.storage.sql
+      .exec<Row>('SELECT seq, ts, type, data FROM events ORDER BY seq ASC')
+      .toArray()
+      .map(toEnvelope);
+  }
+
+  /**
+   * Append several events atomically, but only if the log's latest seq is still
+   * `expectedLatest` (compare-and-append). Returns the stored envelopes, or null
+   * on a conflict so the caller can re-read and retry.
+   */
+  appendIfLatest(expectedLatest: number, events: Array<NewEvent & { ts?: number }>): EventEnvelope[] | null {
+    if (this.latestSeq() !== expectedLatest) return null;
+    const stored: EventEnvelope[] = [];
+    this.ctx.storage.transactionSync(() => {
+      for (const e of events) {
+        const ts = e.ts ?? Date.now();
+        const row = this.ctx.storage.sql
+          .exec<{ seq: number }>('INSERT INTO events (ts, type, data) VALUES (?, ?, ?) RETURNING seq', ts, e.type, JSON.stringify(e.data))
+          .one();
+        stored.push({ seq: row.seq, ts, type: e.type, data: e.data } as EventEnvelope);
+      }
+    });
+    for (const env of stored) this.broadcast(env);
+    return stored;
+  }
+
   /** WebSocket upgrade (forwarded from the Worker's /ws route). */
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -94,7 +150,10 @@ export class EventLog extends DurableObject<Env> {
   }
 
   private broadcast(envelope: { seq: number; ts: number; type: EventType; data: unknown }): void {
-    const message = JSON.stringify(envelope);
+    this.broadcastRaw(JSON.stringify(envelope));
+  }
+
+  private broadcastRaw(message: string): void {
     for (const ws of this.ctx.getWebSockets()) {
       try {
         ws.send(message);

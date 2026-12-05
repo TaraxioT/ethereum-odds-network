@@ -2,6 +2,7 @@
 // all of it or part of it, and pay in USDC or in ETH swapped through Uniswap.
 
 import { useEffect, useState } from 'react';
+import { PaySteps, usePayDefault, useEthQuote, swapWords } from '../live/pay';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { OfferResponse, TakeResponse } from '../../core/api';
 import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
@@ -30,13 +31,20 @@ export function OfferPage() {
   const navigate = useNavigate();
   const [amount, setAmount] = useState<string | null>(null);
   const [pay, setPay] = useState<'usdc' | 'eth'>('usdc');
+  const [payTouched, setPayTouched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState(0);
 
   useEffect(() => {
     if (res.state === 'ready') syncClock(res.value.now);
   }, [res]);
 
   const offer = res.state === 'ready' ? res.value.offer : null;
+  const takeOpts = res.state === 'ready' ? res.value.takeOptions : [];
+  const stakeNow = offer ? takeQuote(offer, amount && takeOpts.includes(amount) ? amount : (takeOpts[0] ?? remaining(offer).toString())).stake : null;
+  const live = me?.data === 'live';
+  usePayDefault(me, stakeNow, payTouched, setPay);
+  const ethQuote = useEthQuote(live && pay === 'eth' ? stakeNow : null, me?.user?.address ?? null);
   const feeds = offer ? feedsOf(offer.params) : [];
   const [chartFrom] = useState(() => Date.now() - 45 * 60_000);
   const series = usePrices(feeds, chartFrom, offer ? offer.deadline : null, 5_000);
@@ -62,7 +70,8 @@ export function OfferPage() {
   const state = blocked ? (offer.status === 'taken' ? 'taken' : 'closed') : 'open';
   const ethIn = (Number(quote.stake) / 1e6 / ethUsd) * 1.003;
   const p = people[offer.offerer.ensName];
-  const payWords = pay === 'eth' ? `paying about ${ethIn.toFixed(5)} ETH through Uniswap` : 'paying in USDC';
+  const ethWords = live ? (ethQuote ? `${ethQuote.eth} ETH through Uniswap (${ethQuote.rateLabel})` : 'ETH through Uniswap (testnet rate)') : `${ethIn.toFixed(5)} ETH through Uniswap`;
+  const payWords = pay === 'eth' ? `paying about ${ethWords}` : 'paying in USDC';
 
   async function take() {
     if (!me?.user) {
@@ -72,15 +81,16 @@ export function OfferPage() {
     }
     setBusy(true);
     try {
-      const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen, pay });
-      const swap = r.swap ? ` Swapped ${r.swap.ethIn} ETH to ${formatUsd(r.swap.usdcOut)} USDC through Uniswap.` : '';
-      announce(`You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}.${swap} Bet ${r.bet.id} is live.`);
+      setStep(1);
+      const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen, pay }, (n) => setStep(n));
+      announce(`${swapWords(r.swap)}You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}. Bet ${r.bet.id} is live.`);
       navigate(`/bet/${r.bet.id}`);
     } catch (err) {
       announce(`Not taken: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
       res.reload();
     } finally {
       setBusy(false);
+      setStep(0);
     }
   }
 
@@ -166,15 +176,20 @@ export function OfferPage() {
                   Pay with
                 </span>
                 <div className="segmented" role="group" aria-labelledby="pay-label">
-                  <button type="button" aria-pressed={pay === 'usdc'} data-action="pay-with" data-pay="usdc" aria-label="Pay with USDC" onClick={() => setPay('usdc')}>
+                  <button type="button" aria-pressed={pay === 'usdc'} data-action="pay-with" data-pay="usdc" aria-label="Pay with USDC" onClick={() => (setPay('usdc'), setPayTouched(true))}>
                     USDC
                   </button>
-                  <button type="button" aria-pressed={pay === 'eth'} data-action="pay-with" data-pay="eth" aria-label="Pay with ETH, swapped to USDC through Uniswap" onClick={() => setPay('eth')}>
+                  <button type="button" aria-pressed={pay === 'eth'} data-action="pay-with" data-pay="eth" aria-label="Pay with ETH, swapped to USDC through Uniswap" onClick={() => (setPay('eth'), setPayTouched(true))}>
                     ETH via Uniswap
                   </button>
                 </div>
                 <p className="hint">
-                  {pay === 'eth' ? (
+                  {pay === 'eth' && live ? (
+                    <>
+                      About <b className="num">{ethQuote ? ethQuote.eth : '…'} ETH</b> <span className="rate-label">({ethQuote?.rateLabel ?? 'testnet rate'})</span> swaps to exactly{' '}
+                      <b className="num">{formatUsd(quote.stake)}</b> USDC on Uniswap, then you take the bet. Sepolia pools aren't priced like mainnet, so this is not a price.
+                    </>
+                  ) : pay === 'eth' ? (
                     <>
                       About <b className="num">{ethIn.toFixed(5)} ETH</b> swaps to <b className="num">{formatUsd(quote.stake)}</b> USDC in the same approval, at ETH{' '}
                       <span className="num">${ethUsd.toLocaleString('en-US', { maximumFractionDigits: 0 })}</span>.
@@ -183,6 +198,7 @@ export function OfferPage() {
                     <>Your USDC goes into escrow in the odds contract until the deadline.</>
                   )}
                 </p>
+                {pay === 'eth' && live && <PaySteps steps={['Swap ETH → USDC on Uniswap', 'Take the bet']} current={busy ? step : 0} />}
               </div>
               <div className="take-row">
                 <span className="take-lab">Take:</span>

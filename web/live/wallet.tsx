@@ -4,20 +4,38 @@
 // Fixtures mode and test sign-in never load Privy unless it is configured.
 
 import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from 'react';
-import type { ConfigResponse, SignRequest } from '../../core/api';
+import type { ConfigResponse, LiveAction, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { getJson } from '../lib/api';
 import './live.css';
 
 export type LoginMethod = 'passkey' | 'google' | 'twitter' | 'wallet';
 
+/** Progress of a multi-step send: step n of total, in plain words. */
+export type OnStep = (n: number, total: number, label: string) => void;
+
+/** The last step of each live write, as the UI names it. */
+export const ACTION_STEP: Record<LiveAction, string> = {
+  take: 'Take the bet',
+  post: 'Post the offer',
+  cancel: 'Cancel the offer',
+  side: 'Place the side bet',
+  claim: 'Claim',
+};
+
 export interface WalletApi {
   /** Privy has loaded and can open its sign-in. */
   ready: boolean;
   login: (method: LoginMethod) => void;
   logout: () => Promise<void>;
-  /** Sign and send with the embedded wallet: the approval first (if any), then the call. Returns the call's hash. */
-  send: (req: SignRequest) => Promise<Hex>;
+  /**
+   * Sign and send with the embedded wallet, one transaction after another: the
+   * steps (a Uniswap swap for pay=eth), the approval (if any), then the call.
+   * Returns the call's hash and the steps' hashes.
+   */
+  send: (req: SignRequest, onStep?: OnStep) => Promise<{ hash: Hex; stepHashes: Hex[] }>;
+  /** Send transactions in order, waiting for each (payouts: approve, then the swap). */
+  sendSteps: (chainId: number, steps: SignStep[], onStep?: OnStep) => Promise<Hex[]>;
   /** Signing in (Privy done, waiting for the wallet or the Worker session). */
   busy: boolean;
 }

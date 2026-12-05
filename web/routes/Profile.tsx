@@ -16,6 +16,7 @@ import { useLive } from '../lib/api';
 import { useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 import { NotFound } from './NotFound';
+import { PaidIn } from '../live/payout';
 
 function NameList({ title, names, people, empty }: { title: string; names: string[]; people: Record<string, PersonSummary>; empty: string }) {
   return (
@@ -149,6 +150,7 @@ export function ProfilePage() {
       <div className="profile-grid">
         <RecordList name={profile.name} records={records} resolver={resolver} />
         <aside className="profile-side">
+          {isMe && me?.data === 'live' && <PaidIn name={profile.name} />}
           {lineage && (
             <section className="lineage panel" aria-label="Lineage">
               <h3>Lineage</h3>

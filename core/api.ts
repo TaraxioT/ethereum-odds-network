@@ -118,6 +118,8 @@ export interface PostOfferRequest {
   deadline: number;
   expiresAt: number;
   challengeTo?: string;
+  /** DATA=live: "eth" swaps ETH to exactly the stake in USDC through Uniswap first. */
+  pay?: 'usdc' | 'eth';
 }
 
 /** POST /api/offers/:id/take */

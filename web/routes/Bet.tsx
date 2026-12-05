@@ -18,6 +18,7 @@ import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
+import { ClaimPayout } from '../live/payout';
 import { betState, leanLine, usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -183,6 +184,7 @@ export function BetPage() {
             people={people}
           />
         )}
+        {settled && me?.data === 'live' && viewer && viewer === (bet.outcome === 'offerer' ? bet.offer.offerer.ensName : bet.taker.ensName) && <ClaimPayout betId={bet.id} name={viewer} />}
       </section>
 
       <div className="bet-grid">

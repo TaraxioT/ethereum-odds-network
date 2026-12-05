@@ -70,3 +70,93 @@
     opacity: 0.35;
   }
 }
+
+/* ---- Uniswap: pay with ETH, payouts in the preferred token (S4g) ---- */
+
+.rate-label {
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.pay-steps {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.pay-steps li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.pay-steps li .num {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-1);
+  font-size: 11px;
+}
+
+.pay-steps[data-state='ready'] li,
+.pay-steps li[data-state='active'] {
+  color: var(--text-1);
+}
+
+.pay-steps li[data-state='active'] .num {
+  border-color: var(--offer);
+  color: var(--offer);
+  box-shadow: var(--offer-glow);
+}
+
+.pay-steps li[data-state='done'] .num {
+  border-color: var(--offer);
+  background: var(--offer-dim);
+}
+
+.compose-pay {
+  margin: 12px 0;
+}
+
+.claim-payout {
+  margin-top: 12px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.claim-payout p {
+  margin: 0;
+}
+
+.claim-payout a {
+  color: var(--offer);
+  margin-right: 8px;
+}
+
+.paid-in {
+  padding: 14px 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.paid-in h3,
+.paid-in p {
+  margin: 0;
+}
+
+.segmented button[aria-checked='true'] {
+  background: var(--offer-dim);
+  color: var(--text-1);
+  box-shadow: inset 0 -2px 0 var(--offer);
+}
+
+.segmented button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

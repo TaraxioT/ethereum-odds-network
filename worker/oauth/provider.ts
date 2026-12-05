@@ -3,6 +3,10 @@
 // authorization server and its only protected resource, /mcp.
 //
 //   /mcp                                        protected: an OAuth access token, or an eon_ API token
+//   /mcp/<ens name>                             one agent's own MCP server (worker/mcp/agent.ts). The provider
+//                                               prefix-matches it, so a request WITH a token (or ?signin=1) is
+//                                               checked here like /mcp (the token's resource <origin>/mcp covers
+//                                               it); worker/index.ts sends signed-out readers straight to the app
 //   /.well-known/oauth-protected-resource/mcp   RFC 9728 metadata (served by the provider)
 //   /.well-known/oauth-authorization-server     RFC 8414 metadata (served by the provider)
 //   /oauth/register                             RFC 7591 dynamic client registration
@@ -20,6 +24,7 @@
 
 import { OAuthProvider, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { handleMcp } from '../mcp/server';
+import { handleAgentMcp } from '../mcp/agent';
 import type { TokenOwner } from '../tokens/store';
 import { lookupApiToken } from '../tokens/routes';
 
@@ -39,6 +44,25 @@ export function oauthOrigin(url: URL): string | null {
 
 export const resourceFor = (origin: string): string => `${origin}/mcp`;
 
+/** "/mcp/versus.agent.oddsdesk.eth" -> "versus.agent.oddsdesk.eth"; null for /mcp itself or anything else. */
+export function agentMcpName(pathname: string): string | null {
+  const m = /^\/mcp\/([^/]+)\/?$/.exec(pathname);
+  return m ? m[1]! : null;
+}
+
+/** Where a request goes: per-agent MCP reads without a token skip the provider so they work signed out. */
+export function bypassProvider(request: Request, url: URL): boolean {
+  if (agentMcpName(url.pathname) === null) return false;
+  if (request.method === 'OPTIONS') return false;
+  return !request.headers.has('authorization') && !url.searchParams.has('signin');
+}
+
+/** RFC 9728 path-derived metadata for /mcp/<name>: the base resource's own document (its resource covers the sub-path). */
+export const PRM_PREFIX = '/.well-known/oauth-protected-resource';
+export function agentMetadataPath(pathname: string): boolean {
+  return pathname.startsWith(`${PRM_PREFIX}/mcp/`);
+}
+
 /** Props for a request that reached /mcp through the provider (OAuth or API token). */
 export function ownerFromProps(props: unknown): TokenOwner | null {
   if (!props || typeof props !== 'object') return null;
@@ -53,6 +77,8 @@ const mcpApi: ExportedHandler<Env> & { fetch: NonNullable<ExportedHandler<Env>['
     const owner = ownerFromProps((ctx as ExecutionContext & { props?: unknown }).props);
     // The provider only calls us with a validated token, so missing props is a bug, not a visitor.
     if (!owner) return new Response(JSON.stringify({ ok: false, error: 'token without an owner' }), { status: 401, headers: { 'content-type': 'application/json' } });
+    const agent = agentMcpName(new URL(request.url).pathname);
+    if (agent !== null) return handleAgentMcp(request as Request, env, agent, owner);
     return handleMcp(request as Request, env, owner);
   },
 };

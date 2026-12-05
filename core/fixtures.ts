@@ -11,7 +11,7 @@ import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
 import { toUnitsString, usd } from './money';
 import { formatOddsRecord } from './odds-record';
-import { A2A_CARD_URL, MCP_URL, NETWORK_ORIGIN } from './network';
+import { NETWORK_ORIGIN, agentCardUrl, agentMcpUrl } from './network';
 import { BASE_PRICES, priceAt, toCents } from './prices';
 import { decide, feedsOf, firstTouch } from './settle';
 import type {
@@ -272,8 +272,8 @@ export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[]
       standard: 'ENSIP-26',
       writer: 'the agent',
     },
-    { key: 'agent-endpoint[mcp]', kind: 'text', value: MCP_URL, standard: 'ENSIP-26', writer: 'the agent', href: MCP_URL },
-    { key: 'agent-endpoint[a2a]', kind: 'text', value: A2A_CARD_URL, standard: 'ENSIP-26', writer: 'the agent', href: A2A_CARD_URL },
+    { key: 'agent-endpoint[mcp]', kind: 'text', value: agentMcpUrl(name), standard: 'ENSIP-26', writer: 'the agent', href: agentMcpUrl(name) },
+    { key: 'agent-endpoint[a2a]', kind: 'text', value: agentCardUrl(name), standard: 'ENSIP-26', writer: 'the agent', href: agentCardUrl(name) },
     { key: 'agent-endpoint[web]', kind: 'text', value: `${NETWORK_ORIGIN}/${name}`, standard: 'ENSIP-26', writer: 'the agent', href: `/${name}` },
   ];
   if (!input.owner) {

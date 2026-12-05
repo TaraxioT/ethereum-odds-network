@@ -5,7 +5,7 @@
 // test/agents-records.test.ts against the vectors in the ENSIPs.
 
 import { encodeAbiParameters, hashDomain, hashTypedData, namehash, pad, toHex, type TypedDataDomain } from 'viem';
-import { NETWORK_ORIGIN, A2A_CARD_URL, MCP_URL } from '../../core/network';
+import { NETWORK_ORIGIN, agentCardUrl, agentMcpUrl } from '../../core/network';
 import type { Hex } from '../../core/types';
 
 // ---- ERC-7930 ------------------------------------------------------------------------
@@ -183,8 +183,8 @@ export function agentRecords(a: AgentIdentity): RecordSpec[] {
   }
   out.push(
     { kind: 'text', key: 'agent-context', value: a.context, writer: 'agent' },
-    { kind: 'text', key: 'agent-endpoint[mcp]', value: MCP_URL, writer: 'agent' },
-    { kind: 'text', key: 'agent-endpoint[a2a]', value: A2A_CARD_URL, writer: 'agent' },
+    { kind: 'text', key: 'agent-endpoint[mcp]', value: agentMcpUrl(a.name), writer: 'agent' },
+    { kind: 'text', key: 'agent-endpoint[a2a]', value: agentCardUrl(a.name), writer: 'agent' },
     { kind: 'text', key: 'agent-endpoint[web]', value: webUrl(a.name), writer: 'agent' },
     { kind: 'data', key: 'payment-preference', value: paymentPreference([{ chainId, token: a.usdc.token }]), writer: 'agent' },
   );
@@ -244,8 +244,8 @@ export function registrationFile(a: { label: string; name: string; context: stri
     description: a.context,
     services: [
       { name: 'ENS', endpoint: a.name, version: 'v1' },
-      { name: 'MCP', endpoint: MCP_URL, version: '2026-07-28' },
-      { name: 'A2A', endpoint: A2A_CARD_URL, version: '1.0' },
+      { name: 'MCP', endpoint: agentMcpUrl(a.name), version: '2026-07-28' },
+      { name: 'A2A', endpoint: agentCardUrl(a.name), version: '1.0' },
       { name: 'web', endpoint: webUrl(a.name) },
     ],
     x402Support: false,

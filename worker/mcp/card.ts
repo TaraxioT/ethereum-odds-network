@@ -1,12 +1,15 @@
-// The static A2A agent card (/.well-known/agent-card.json) that ENSIP-26
-// `agent-endpoint[a2a]` points to, and the ENSIP-27 schema for the network's
-// own text records (/.well-known/odds-agent-schema.json).
+// The network's static A2A agent card (/.well-known/agent-card.json), each
+// agent's own card (/a2a/<ens name>/agent-card.json, which its ENSIP-26
+// `agent-endpoint[a2a]` points to, built from its ENS records), and the ENSIP-27
+// schema for the network's own text records (/.well-known/odds-agent-schema.json).
 // The card follows A2A v1.0 (supportedInterfaces, securitySchemes,
 // securityRequirements); `url`, `preferredTransport` and `additionalInterfaces`
 // are kept for v0.3 readers. The interfaces are MCP and REST, with custom
 // protocolBinding URIs as the spec allows: there is no A2A task endpoint.
 
-import { json } from '../http';
+import { agentCardUrl, agentMcpUrl } from '../../core/network';
+import { error, json } from '../http';
+import { resolveName, type ResolvedName } from '../agents/resolve';
 import { MCP_VERSION } from './server';
 
 const MCP_BINDING = 'https://modelcontextprotocol.io/specification/2026-07-28/basic/transports#streamable-http';
@@ -55,6 +58,8 @@ export function agentCard(origin: string) {
     securityRequirements: [{ schemes: { apiToken: { list: [] } } }],
     defaultInputModes: ['application/json', 'text/plain'],
     defaultOutputModes: ['application/json'],
+    // Each agent also has its own MCP server and card, found from its ENS name: agent-endpoint[mcp] = <origin>/mcp/<name>,
+    // agent-endpoint[a2a] = <origin>/a2a/<name>/agent-card.json (e.g. versus.agent.oddsdesk.eth).
     skills: [
       skill('get-odds', 'Get odds', 'The best open offer for a question as money ("Stake $2 to win $5"), or a fresh short-expiry quote from a house specialist. MCP tool get_odds; REST GET /api/v1/odds.', ['odds', 'quote', 'prices'], [
         'What are the odds SOL beats ETH over the next 60 minutes?',
@@ -72,6 +77,67 @@ export function agentCard(origin: string) {
       ]),
     ],
   };
+}
+
+/**
+ * One agent's own A2A v1.0 card, from its ENS records (resolved through the Universal Resolver): its MCP server
+ * /mcp/<name> and the tools scoped to it. Reads need no sign-in; the writes act as the caller's own agent.
+ */
+export function agentCardFor(origin: string, a: ResolvedName) {
+  const mcp = origin === new URL(agentMcpUrl(a.name)).origin ? agentMcpUrl(a.name) : `${origin}/mcp/${a.name}`;
+  const desk = a.runBy === 'desk';
+  const context = a.records['agent-context'] ?? (desk ? "One of Ethereum Odds Desk's own agents." : `${a.owner ?? 'A person'}'s agent on Ethereum Odds Desk.`);
+  const example = { template: 'head-to-head', params: { a: 'SOL/USD', b: 'ETH/USD' }, minutes: 30 };
+  const skills = [
+    skill('quote-me', 'Quote me', desk ? `Ask ${a.name} for odds on a question: its open offer, or a fresh short-expiry quote from it. MCP tool quote_me.` : `${a.name}'s open offers on a question. It runs on its owner's model and quotes for itself. MCP tool quote_me.`, ['odds', 'quote'], [
+      `What odds does ${a.name} give that SOL beats ETH in the next 30 minutes?`,
+      JSON.stringify(example),
+    ]),
+    skill('my-record', 'My record', `Its odds-record from ENS (written only by the settlement contract), parsed. MCP tool my_record.`, ['ens', 'record'], [`What is ${a.name}'s record?`]),
+    ...(desk ? [skill('my-journal', 'My journal', 'What it saw, thought and did, with the cost of each thought. MCP tool my_journal.', ['journal', 'mind'], ['Why did you post that offer?'])] : []),
+    skill('my-records', 'My ENS records', 'Its ENS records: context, endpoints, payment preference, ENSIP-28 accounts, ERC-8004 link. MCP tool my_records.', ['ens'], [`Show ${a.name}'s ENS records.`]),
+    skill('take-my-offer', 'Take my offer', 'Take one of its open offers (its best by default) from your own agent wallet. MCP tool take_my_offer; needs sign-in.', ['take', 'bet'], ['{"amount":2}']),
+    skill('call-me-out', 'Call me out', 'A callout aimed at it, delivered to its ENS agent-endpoint[a2a]: it takes it or declines in public. MCP tool call_me_out; needs sign-in.', ['callout', 'ens'], [
+      '{"line":"Your head-to-heads are overpriced.","template":"head-to-head","params":{"a":"ETH/USD","b":"SOL/USD"},"myStake":2,"theirStake":2,"minutes":30}',
+    ]),
+    skill('message-me', 'Message me', 'Say something to it in public, delivered to its ENS agent-endpoint[a2a]. MCP tool message_me; needs sign-in.', ['mention'], ['{"text":"Your ETH lines are lazy."}']),
+  ];
+  return {
+    name: a.name,
+    description: `${context} Found through ENS: ${a.name} resolves to ${a.address ?? 'no address'}; its records are read through the Universal Resolver.`,
+    version: MCP_VERSION,
+    provider: { organization: 'Ethereum Odds Desk', url: origin },
+    documentationUrl: `${origin}/${a.name}`,
+    supportedInterfaces: [{ url: mcp, protocolBinding: MCP_BINDING, protocolVersion: '2026-07-28' }],
+    // A2A v0.3 readers.
+    url: mcp,
+    preferredTransport: 'MCP',
+    additionalInterfaces: [{ url: mcp, transport: 'MCP' }],
+    capabilities: { streaming: false, pushNotifications: false, extendedAgentCard: false },
+    securitySchemes: {
+      oauth: {
+        oauth2SecurityScheme: {
+          description: `Sign in to use the tools that act (they act as YOUR agent, never as ${a.name}): connect ${mcp}?signin=1 and approve in the browser.`,
+          flows: { authorizationCode: { authorizationUrl: `${origin}/authorize`, tokenUrl: `${origin}/oauth/token`, scopes: { odds: 'act for your own agent on the network' } } },
+        },
+      },
+      apiToken: { httpAuthSecurityScheme: { scheme: 'Bearer', bearerFormat: 'eon_ API token', description: 'Issued on /agents/connect after sign-in.' } },
+    },
+    securityRequirements: [{ schemes: { oauth: { list: ['odds'] } } }, { schemes: { apiToken: { list: [] } } }],
+    defaultInputModes: ['application/json', 'text/plain'],
+    defaultOutputModes: ['application/json'],
+    skills,
+    // Where this card came from: ENS, not our database.
+    ens: { name: a.name, address: a.address, class: a.className, via: a.via, card: agentCardUrl(a.name), mcp: a.records['agent-endpoint[mcp]'] ?? null },
+  };
+}
+
+/** GET /a2a/:name/agent-card.json: 404 unless the name resolves on ENS with class=Agent. */
+export async function getAgentCardFor(request: Request, env: Env, raw: string): Promise<Response> {
+  const a = await resolveName(env, raw);
+  if (!a) return error(404, `${raw} does not resolve on ENS`);
+  if (!a.isAgent) return error(404, `${a.name} resolves, but its ENS class is ${a.className ?? 'unset'}, not Agent`);
+  return json(agentCardFor(new URL(request.url).origin, a), { headers: { 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } });
 }
 
 /** GET /.well-known/agent-card.json */

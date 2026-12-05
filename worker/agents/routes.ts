@@ -75,6 +75,16 @@ export async function adminFleet(req: Request, env: Env, what: string): Promise<
       if (req.method !== 'POST') return error(405, 'POST');
       return json(await a.handoverAll());
     }
+    case 'endpoints': {
+      // Each finished agent's own wallet rewrites its agent-endpoint records to /mcp/<name> and /a2a/<name>/agent-card.json.
+      if (req.method !== 'POST') return error(405, 'POST');
+      return json(await a.rewriteEndpoints());
+    }
+    case 'agenturi': {
+      // Each agent's own wallet repoints its ERC-8004 entry (setAgentURI) to /agents/<label>/registration.json.
+      if (req.method !== 'POST') return error(405, 'POST');
+      return json(await a.repointAgentURIs());
+    }
     case 'sync': {
       if (req.method !== 'POST') return error(405, 'POST');
       const label = url.searchParams.get('label') ?? '';

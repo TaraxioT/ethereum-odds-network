@@ -15,10 +15,11 @@ import { SEPOLIA, bookFor, stateName } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
-import { IDENTITY_REGISTRY, PROVISION_STEPS, provisionStep, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
+import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, provisionStep, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
 import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
 import { PriceHistory } from '../agents/history';
-import { formatSettings, parseSettings, registrationFile, type AgentSettings, type Family } from '../agents/records';
+import { formatSettings, parseSettings, registrationFile, registrationUrl, type AgentSettings, type Family } from '../agents/records';
+import { agentMcpUrl } from '../../core/network';
 import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, RENAMED, agentContext, familyOf, fullName } from '../agents/roster';
 import { checkChildLeaf, nextGeneration } from '../names/agent-label';
 import { depthOf, leafOf, parentLabelOf } from '../names/tree';
@@ -721,18 +722,34 @@ export class Agents extends DurableObject<Env> {
   async quote(params: OfferParams, durationS = 30 * 60): Promise<QuoteResult | null> {
     await this.loadWallets();
     if (this.env.DATA !== 'live') return null;
-    const t = now();
-    if (this.history.latest('ETH/USD') === null || t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
-    const view = this.history.view(t);
     const fam = familyOf(params.template, params.template === 'head-to-head' ? [params.a, params.b] : [params.feed]);
     const traders = this.traders();
     const r = traders.find((x) => parseSettings(x.settings)?.family === fam) ?? traders.find((x) => x.label === HOUSE_LABEL);
     if (!r) return null;
+    return this.quoteWith(r, params, durationS, 'Asked for over MCP');
+  }
+
+  /**
+   * One named agent quotes this question now (its own MCP server's quote_me, /mcp/<name>): the same pricing as
+   * quote(), from that agent's own row and wallet, whatever its family. Null when it can't quote it now.
+   */
+  async quoteFrom(label: string, params: OfferParams, durationS = 30 * 60): Promise<QuoteResult | null> {
+    if (this.env.DATA !== 'live') return null;
+    const r = this.traders().find((x) => x.label === label);
+    if (!r) return null;
+    await this.loadWallets([r]);
+    return this.quoteWith(r, params, durationS, `Asked ${fullName(label)} directly over its own MCP server`);
+  }
+
+  private async quoteWith(r: AgentRow, params: OfferParams, durationS: number, why: string): Promise<QuoteResult | null> {
+    const t = now();
+    if (this.history.latest('ETH/USD') === null || t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
+    const view = this.history.view(t);
     const s = parseSettings(r.settings)!;
     const balance = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
     const dur = Math.max(2 * 60, Math.min(24 * 3600, Math.round(durationS)));
     if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur + 600) * 1000)) return null;
-    const prop = priceOffer(s, { params, durationS: dur, why: 'Asked for over MCP' }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted');
+    const prop = priceOffer(s, { params, durationS: dur, why }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted');
     if (!prop) return null;
     const expiresAt = Math.floor(t / 1000) + QUOTE_EXPIRY_S;
     const res = await this.sendOffer(r, [
@@ -837,6 +854,68 @@ export class Agents extends DurableObject<Env> {
       }
     }
     return out;
+  }
+
+  /**
+   * Admin, after per-agent endpoints: every finished, active agent's OWN wallet rewrites the records it alone may
+   * write (agent-context, agent-endpoint[mcp|a2a|web], payment-preference) where they differ from what they should
+   * say now (agent-endpoint[mcp] = /mcp/<name>, [a2a] = /a2a/<name>/agent-card.json). The 'agent' provisioning step,
+   * re-run: it reads every record through the Universal Resolver first and sends nothing when all match.
+   */
+  async rewriteEndpoints(): Promise<Array<{ name: string; txs: string[]; error?: string }>> {
+    const out: Array<{ name: string; txs: string[]; error?: string }> = [];
+    for (const r of this.rows().filter((x) => x.status !== 'pruned' && x.step === 'done' && x.resolver)) {
+      try {
+        const res = await provisionStep(this.env, 'agent', provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all'));
+        out.push({ name: fullName(r.label), txs: res.txs });
+        if (res.txs.length) {
+          this.sql.exec('UPDATE agents SET txs = ? WHERE label = ?', JSON.stringify([...(JSON.parse(r.txs) as string[]), ...res.txs.map((h) => `endpoints:${h}`)]), r.label);
+          await this.act(r.label, 'name', `Its own wallet rewrote its ENS agent-endpoint records to its own MCP server and A2A card (tx ${res.txs[0]!.slice(0, 10)}…): ${agentMcpUrl(fullName(r.label))}.`);
+        }
+      } catch (err) {
+        out.push({ name: fullName(r.label), txs: [], error: revertReason(err) });
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Admin: each agent's own wallet (the ERC-8004 entry's owner) repoints its entry with setAgentURI(agentId, uri)
+   * to /agents/<stored label>/registration.json when its tokenURI says something else (renamed agents still point
+   * at their flat label). Read first; nothing is sent when it already matches.
+   */
+  async repointAgentURIs(): Promise<Array<{ name: string; agentId: string; from?: string; to: string; txHash?: string; error?: string }>> {
+    const pc = publicClient(this.env);
+    const out: Array<{ name: string; agentId: string; from?: string; to: string; txHash?: string; error?: string }> = [];
+    for (const r of this.rows().filter((x) => x.status !== 'pruned' && x.agent_id)) {
+      const to = registrationUrl(r.label);
+      const id = BigInt(r.agent_id!);
+      try {
+        await this.loadWallets([r]);
+        const [uri, owner] = await Promise.all([
+          pc.readContract({ address: IDENTITY_REGISTRY, abi: identityAbi, functionName: 'tokenURI', args: [id] }),
+          pc.readContract({ address: IDENTITY_REGISTRY, abi: identityAbi, functionName: 'ownerOf', args: [id] }),
+        ]);
+        if (uri === to) {
+          out.push({ name: fullName(r.label), agentId: r.agent_id!, from: uri, to });
+          continue;
+        }
+        if (!same(owner, this.address(r))) throw new Error(`entry #${r.agent_id} is owned by ${owner}, not this agent's wallet ${this.address(r)}`);
+        const [sent] = await this.send(r, [{ to: IDENTITY_REGISTRY, data: encodeFunctionData({ abi: identityAbi, functionName: 'setAgentURI', args: [id, to] }), label: `${r.label}:agenturi` }]);
+        out.push({ name: fullName(r.label), agentId: r.agent_id!, from: uri, to, txHash: sent!.hash });
+        await this.act(r.label, 'erc8004', `Its own wallet repointed ERC-8004 agent #${r.agent_id} to ${to} (setAgentURI, tx ${sent!.hash.slice(0, 10)}…).`);
+      } catch (err) {
+        out.push({ name: fullName(r.label), agentId: r.agent_id!, to, error: revertReason(err) });
+      }
+    }
+    return out;
+  }
+
+  /** One of the desk's agents by stored label (for routing by ENS name): its status and ERC-8004 id. */
+  deskAgent(label: string): { label: string; name: string; status: string; ready: boolean; agentId: string | null; parent: string | null } | null {
+    const r = this.row(label);
+    if (!r) return null;
+    return { label: r.label, name: fullName(r.label), status: r.status, ready: r.status === 'active' && (r.spawned === 0 || r.step === 'done'), agentId: r.agent_id, parent: r.parent ? fullName(r.parent) : null };
   }
 
   /** Admin: the record hook rewrites an agent's odds-record now (EnsRecordHook.sync is public; proves the hook can still write). */

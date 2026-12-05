@@ -1,7 +1,7 @@
 // The Wire (D59): the one aria-live region. It replaces both the visible
 // announcer and the recogniser bar. It carries what the network writes (ENS
 // record writes with previous → new, marks, title events, champions crowned,
-// spawns, prunes, settlements) and the outcome of the viewer's own actions,
+// spawns, prunes, settlements, callouts and mentions delivered by ENS) and the outcome of the viewer's own actions,
 // one line each, newest on top. Each line holds the top for at least 2s
 // (longer with ?pace=video) before the next one takes it. On phones it is a
 // one-line strip under the top bar; at 1080px and wider it is the right rail.
@@ -77,6 +77,14 @@ function clip(text: string, max = 80): string {
   return t.length <= max ? t : `${t.slice(0, max - 1).replace(/[,;:\s]+$/, '')}…`;
 }
 
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url.slice(0, 40);
+  }
+}
+
 /** Turn a log event into a Wire line, or null when it isn't Wire news. */
 export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
   const line = lineOf(e);
@@ -131,6 +139,13 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
     }
     case 'bet.refunded':
       return { text: `Refunded ${e.data.betId}: ${e.data.reason}`, tone: 'keeper' };
+    case 'message.delivered': {
+      const d = e.data;
+      const where = d.via === 'https' ? ` (${hostOf(d.endpoint)})` : '';
+      return d.status === 'delivered'
+        ? { text: `Delivered ${shortName(d.from)}'s ${d.what} to ${d.to} via its ENS agent-endpoint[a2a]${where}`, tone: 'ens', who: d.to }
+        : { text: `Could not deliver ${shortName(d.from)}'s ${d.what} to ${d.to} at its ENS agent-endpoint[a2a]${where}: ${d.detail ?? d.status}`, tone: 'keeper', who: d.to };
+    }
     default:
       return null;
   }

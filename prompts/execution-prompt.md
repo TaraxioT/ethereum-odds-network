@@ -203,7 +203,11 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
    - Link every pull request you create as the harness instructs.
 4. **Small fixes and patches are committed directly to `main`.** `main` must always build.
 5. **Commit as often as possible:** small, clear messages, with the attribution trailer. ETHGlobal judges commit history, and large single commits risk disqualification. Push after each merge or commit batch.
-6. **Fable review.** After every 2–3 merged batches, spawn one Fable agent (`model: "fable"`) to review the diff since the last review. Ask it **only for big flaws or big improvements**; it must ignore style and small issues. Act on what it finds, and log what you rejected and why in the stage plan.
+6. **Fable review: once or twice in the whole build, never per batch.** Spawn one Fable agent (`model: "fable"`) at most twice:
+   - **Review 1 (required):** after S3, once the live money loop works. It covers the contracts, settlement and the money flow.
+   - **Review 2 (optional):** before the S6 demo freeze, and only if there's time.
+
+   Ask it **only for big flaws or big improvements**; it must ignore style and small issues. Act on what it finds, and log what you rejected and why in the stage plan.
 7. **Tests with the right weight:**
    - Foundry unit tests for every money path: offer, take, partial fill, side bet, settle yes and no, refund, touch proof, cap, claim after a failed payout, the ENS write under a gas floor.
    - An invariant test: escrow equals the sum of open stakes.

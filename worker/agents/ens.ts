@@ -1,0 +1,402 @@
+// An agent's ENS name and records on Sepolia, step by step, signed by the
+// relayer (registry operator, hook owner, resolver admin) and by the agent's
+// own key for the records it is allowed to edit. The subname itself is issued
+// with the same steps as people's names (worker/names/issue.ts), with class
+// "Agent" and a short lease. Every step reads the chain first, so a retry resumes.
+//
+//   gas        0.01 ETH from the relayer if the agent has none
+//   fund       spawned agents: USDC from the house agent
+//   erc8004    IdentityRegistry.register(agentURI) from the agent's key (ERC-8004)
+//   resolver   its own PermissionedResolver (issue.ts)
+//   role       odds-record setter role for EnsRecordHook (issue.ts)
+//   register   the subname, leased to the agent (issue.ts)
+//   link       EnsRecordHook.link(agent, resolver, dnsName) (issue.ts)
+//   records    the network's records, in one resolver multicall
+//   grants     setter roles: the agent's own keys to the agent; `settings` to the house agent
+//   agent      the agent's key writes its context, endpoints and payment preference
+//   sync       EnsRecordHook.sync(agent) writes the first odds-record
+//   verify     read back every record through the Universal Resolver, plus role checks by eth_call
+
+import {
+  decodeAbiParameters,
+  decodeEventLog,
+  decodeFunctionResult,
+  encodeFunctionData,
+  erc20Abi,
+  keccak256,
+  namehash,
+  parseAbi,
+  parseEther,
+  recoverTypedDataAddress,
+  toBytes,
+  type Hex as ViemHex,
+} from 'viem';
+import { ensRecordHookAbi } from '../../core/abi';
+import { SEPOLIA, dnsEncode } from '../../core/chain';
+import type { Hex } from '../../core/types';
+import deployment from '../../deployments/sepolia.json';
+import { derivedAccount, publicClient, relayerAccount } from '../live/clients';
+import { sendAs, sendCalls, type Call } from '../live/tx';
+import { labelHash, registryAbi as issueRegistryAbi, resolverAbi as issueResolverAbi, runStep } from '../names/issue';
+import {
+  AGENT_DATA_KEYS,
+  AGENT_TEXT_KEYS,
+  CONSENT_FOR,
+  agentRecords,
+  consentTypedData,
+  type AgentIdentity,
+  type AgentSettings,
+  registrationUrl,
+  type RecordSpec,
+} from './records';
+import { HOUSE_LABEL, SPAWN_FUNDING, SPECIALIST_LEASE_S, agentContext, fullName } from './roster';
+
+export const IDENTITY_REGISTRY = deployment.erc8004.identityRegistry as Hex;
+export const CHAIN_ID = 11155111;
+
+export const resolverAbi = [
+  ...issueResolverAbi,
+  ...parseAbi([
+    'function setData(bytes name, string key, bytes value)',
+    'function multicall(bytes[] calls) returns (bytes[] results)',
+  ]),
+] as const;
+
+export const registryAbi = [
+  ...issueRegistryAbi,
+  ...parseAbi([
+    'function getExpiry(uint256 anyId) view returns (uint64)',
+    'function renew(uint256 anyId, uint64 newExpiry)',
+    'function unregister(uint256 anyId)',
+  ]),
+] as const;
+
+export const identityAbi = parseAbi([
+  'function register(string agentURI) returns (uint256 agentId)',
+  'function balanceOf(address owner) view returns (uint256)',
+  'function ownerOf(uint256 tokenId) view returns (address)',
+  'function tokenURI(uint256 tokenId) view returns (string)',
+  'event Registered(uint256 indexed agentId, string agentURI, address indexed owner)',
+]);
+
+const urAbi = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes, address)']);
+const readAbi = parseAbi([
+  'function text(bytes32 node, string key) view returns (string)',
+  'function data(bytes32 node, string key) view returns (bytes)',
+  'function addr(bytes32 node) view returns (address)',
+]);
+
+export const ROLE_SET_TEXT = 1n << 4n;
+export const ROLE_SET_DATA = 1n << 24n;
+const ZERO: Hex = '0x0000000000000000000000000000000000000000';
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+const resource = (key: string) => BigInt(keccak256(toBytes(key)));
+
+export const PROVISION_STEPS = ['gas', 'fund', 'erc8004', 'resolver', 'role', 'register', 'link', 'records', 'grants', 'agent', 'sync', 'verify'] as const;
+export type ProvisionStep = (typeof PROVISION_STEPS)[number];
+
+/** What the Agents object stores per agent while provisioning. */
+export interface ProvisionState {
+  label: string;
+  index: number;
+  settings: AgentSettings;
+  parent: string | null;
+  topic: string;
+  resolver: Hex | null;
+  agentId: string | null;
+  /** True for agents spawned at run time (funded by the house, short lease). */
+  spawned: boolean;
+}
+
+export interface ProvisionResult {
+  txs: Hex[];
+  resolver?: Hex;
+  agentId?: string;
+  /** For `verify`: the read-back report. */
+  report?: VerifyReport;
+}
+
+export function identityOf(env: Env, s: ProvisionState, consent?: { expiresAt: bigint; signature: Hex }): AgentIdentity {
+  const address = derivedAccount(env, s.index).address;
+  return {
+    name: fullName(s.label),
+    address,
+    context: agentContext({ label: s.label, settings: s.settings, topic: s.topic, parent: s.parent }),
+    settings: s.settings,
+    parent: s.parent ? fullName(s.parent) : null,
+    ...(s.agentId ? { registration: { chainId: CHAIN_ID, registry: IDENTITY_REGISTRY, agentId: BigInt(s.agentId) } } : {}),
+    ...(consent ? { consent } : {}),
+    usdc: { chainId: CHAIN_ID, token: SEPOLIA.usdc },
+  };
+}
+
+/** The agent's EIP-712 consent (ENSIP-28) to being listed on its own name, signed locally with its key. */
+export async function signConsent(env: Env, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
+  const account = derivedAccount(env, s.index);
+  const expiresAt = nowS + CONSENT_FOR;
+  const signature = await account.signTypedData(consentTypedData(fullName(s.label), CHAIN_ID, CHAIN_ID, account.address, expiresAt));
+  return { expiresAt, signature };
+}
+
+// ---- reads through the Universal Resolver ------------------------------------------------
+
+async function urCall(env: Env, name: string, data: ViemHex): Promise<ViemHex | null> {
+  try {
+    const [res] = await publicClient(env).readContract({ address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
+    return res;
+  } catch {
+    return null; // not resolvable (no resolver, unregistered)
+  }
+}
+
+/** Read one record (as RecordSpec describes it) through the Universal Resolver. Null when unresolvable. */
+export async function readRecord(env: Env, name: string, r: Pick<RecordSpec, 'kind'> & { key?: string }): Promise<string | null> {
+  const node = namehash(name);
+  if (r.kind === 'addr') {
+    const raw = await urCall(env, name, encodeFunctionData({ abi: readAbi, functionName: 'addr', args: [node] }));
+    return raw ? decodeFunctionResult({ abi: readAbi, functionName: 'addr', data: raw }) : null;
+  }
+  const fn = r.kind === 'text' ? 'text' : 'data';
+  const raw = await urCall(env, name, encodeFunctionData({ abi: readAbi, functionName: fn, args: [node, r.key!] }));
+  if (!raw) return null;
+  return decodeFunctionResult({ abi: readAbi, functionName: fn, data: raw }) as string;
+}
+
+const matches = (r: RecordSpec, got: string | null) => got !== null && (r.kind === 'text' ? got === r.value : same(got, r.value));
+
+function setterCall(dns: Hex, r: RecordSpec): ViemHex {
+  if (r.kind === 'text') return encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, r.key, r.value] });
+  if (r.kind === 'data') return encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, r.key, r.value] });
+  return encodeFunctionData({ abi: resolverAbi, functionName: 'setAddress', args: [dns, 60n, r.value] });
+}
+
+// ---- registry state (records alone are not trusted: an expired name's records still resolve) --------
+
+export interface RegistryState {
+  owner: Hex;
+  expiry: number;
+  resolver: Hex;
+  /** Registered, unexpired and owned. */
+  live: boolean;
+}
+
+export async function registryState(env: Env, label: string): Promise<RegistryState> {
+  const pc = publicClient(env);
+  const id = labelHash(label);
+  const [owner, expiry, resolver] = await Promise.all([
+    pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getOwner', args: [id] }),
+    pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getExpiry', args: [id] }),
+    pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [label] }),
+  ]);
+  const exp = Number(expiry);
+  return { owner, expiry: exp, resolver, live: !same(owner, ZERO) && exp * 1000 > Date.now() };
+}
+
+/** Renew a specialist's lease to now + lease (relayer holds root ROLE_RENEW). */
+export async function renewLease(env: Env, label: string, leaseS = SPECIALIST_LEASE_S): Promise<Hex> {
+  const block = await publicClient(env).getBlock();
+  const [tx] = await sendCalls(env, relayerAccount(env), [
+    { to: SEPOLIA.userRegistry, data: encodeFunctionData({ abi: registryAbi, functionName: 'renew', args: [labelHash(label), block.timestamp + leaseS] }), label: `${label}:renew` },
+  ]);
+  return tx!.hash;
+}
+
+/** Unregister a pruned specialist's name (clears its resolver pointer; expiry becomes now). */
+export async function unregisterName(env: Env, label: string): Promise<Hex> {
+  const [tx] = await sendCalls(env, relayerAccount(env), [
+    { to: SEPOLIA.userRegistry, data: encodeFunctionData({ abi: registryAbi, functionName: 'unregister', args: [labelHash(label)] }), label: `${label}:unregister` },
+  ]);
+  return tx!.hash;
+}
+
+// ---- provisioning steps ------------------------------------------------------------------------
+
+export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionState): Promise<ProvisionResult> {
+  const pc = publicClient(env);
+  const relayer = relayerAccount(env);
+  const agent = derivedAccount(env, s.index);
+  const name = fullName(s.label);
+  const dns = dnsEncode(name);
+  const isHouse = s.label === HOUSE_LABEL;
+  const relay = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
+  const asAgent = async (calls: Call[]) => (await sendAs(env, s.index, calls)).map((t) => t.hash);
+  // An agent registered earlier keeps its resolver (the house's was deployed by the deployer).
+  let resolver = s.resolver;
+  if (!resolver) {
+    const current = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [s.label] });
+    if (!same(current, ZERO)) resolver = current;
+  }
+  const issue = { label: s.label, address: agent.address, resolver, noDrip: true, className: 'Agent', leaseSeconds: isHouse ? 365n * 24n * 3600n : SPECIALIST_LEASE_S };
+
+  switch (step) {
+    case 'gas': {
+      const bal = await pc.getBalance({ address: agent.address });
+      if (bal >= parseEther('0.003')) return { txs: [] };
+      return { txs: await relay([{ to: agent.address, data: '0x', value: parseEther('0.01').toString(), label: `${s.label}:gas` }]) };
+    }
+    case 'fund': {
+      if (!s.spawned) return { txs: [] };
+      const bal = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [agent.address] });
+      if (bal >= SPAWN_FUNDING / 2n) return { txs: [] };
+      const txs = (
+        await sendAs(env, 0, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [agent.address, SPAWN_FUNDING] }), label: `${s.label}:fund` }])
+      ).map((t) => t.hash);
+      return { txs };
+    }
+    case 'erc8004': {
+      if (s.agentId) return { txs: [], agentId: s.agentId };
+      const txs = await asAgent([
+        { to: IDENTITY_REGISTRY, data: encodeFunctionData({ abi: identityAbi, functionName: 'register', args: [registrationUrl(s.label)] }), label: `${s.label}:erc8004` },
+      ]);
+      const receipt = await pc.getTransactionReceipt({ hash: txs[0]! });
+      for (const log of receipt.logs) {
+        if (!same(log.address, IDENTITY_REGISTRY)) continue;
+        try {
+          const ev = decodeEventLog({ abi: identityAbi, topics: log.topics as [ViemHex, ...ViemHex[]], data: log.data });
+          if (ev.eventName === 'Registered') return { txs, agentId: ev.args.agentId.toString() };
+        } catch {
+          /* another event */
+        }
+      }
+      throw new Error('ERC-8004 register: no Registered event in the receipt');
+    }
+    case 'resolver':
+    case 'role':
+    case 'register':
+    case 'link': {
+      const r = await runStep(env, step, issue);
+      return { txs: r.txs, ...(r.resolver ? { resolver: r.resolver } : {}) };
+    }
+    case 'records':
+    case 'agent': {
+      if (!resolver) throw new Error('no resolver yet');
+      const nowS = BigInt(Math.floor(Date.now() / 1000));
+      // Keep a still-valid consent rather than re-signing on every retry.
+      const consent = await currentConsent(env, s, nowS);
+      const wanted = agentRecords(identityOf(env, s, consent)).filter((r) => r.writer === (step === 'records' ? 'network' : 'agent'));
+      const reads = await Promise.all(wanted.map((r) => readRecord(env, name, r)));
+      const missing = wanted.filter((r, i) => !matches(r, reads[i]!));
+      if (missing.length === 0) return { txs: [], resolver };
+      const call: Call = {
+        to: resolver,
+        data: encodeFunctionData({ abi: resolverAbi, functionName: 'multicall', args: [missing.map((r) => setterCall(dns, r))] }),
+        label: `${s.label}:${step}(${missing.length})`,
+      };
+      return { txs: step === 'records' ? await relay([call]) : await asAgent([call]), resolver };
+    }
+    case 'grants': {
+      if (!resolver) throw new Error('no resolver yet');
+      const want: Array<{ setter: ViemHex; account: Hex; key: string; bit: bigint }> = [
+        ...AGENT_TEXT_KEYS.map((key) => ({ key, bit: ROLE_SET_TEXT, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] }) })),
+        ...AGENT_DATA_KEYS.map((key) => ({ key, bit: ROLE_SET_DATA, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, '0x'] }) })),
+      ];
+      if (!isHouse) {
+        // Agents share rights: the house agent may edit each specialist's settings.
+        const house = derivedAccount(env, 0).address;
+        want.push({ key: 'settings', bit: ROLE_SET_TEXT, account: house, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'settings', ''] }) });
+      }
+      const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver!, abi: resolverAbi, functionName: 'roles', args: [resource(w.key), w.account] })));
+      const missing = want.filter((w, i) => (have[i]! & w.bit) === 0n);
+      if (missing.length === 0) return { txs: [], resolver };
+      return {
+        txs: await relay([
+          {
+            to: resolver,
+            data: encodeFunctionData({
+              abi: resolverAbi,
+              functionName: 'multicall',
+              args: [missing.map((w) => encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [w.setter, w.account] }))],
+            }),
+            label: `${s.label}:grants(${missing.length})`,
+          },
+        ]),
+        resolver,
+      };
+    }
+    case 'sync': {
+      const rec = await readRecord(env, name, { kind: 'text', key: 'odds-record' });
+      if (rec) return { txs: [] };
+      return { txs: await relay([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [agent.address] }), label: `${s.label}:sync` }]) };
+    }
+    case 'verify': {
+      return { txs: [], report: await verifyAgent(env, s) };
+    }
+  }
+}
+
+/** The consent already on the name if it is still good for 30 days, else a fresh one. */
+async function currentConsent(env: Env, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
+  const agent = derivedAccount(env, s.index).address;
+  const raw = await readRecord(env, fullName(s.label), { kind: 'data', key: `accounts[${CHAIN_ID}][${agent.toLowerCase()}]` });
+  if (raw && raw !== '0x') {
+    try {
+      const [expiresAt, signature] = decodeAbiParameters([{ type: 'uint256' }, { type: 'bytes' }], raw as ViemHex);
+      const signer = await recoverTypedDataAddress({ ...consentTypedData(fullName(s.label), CHAIN_ID, CHAIN_ID, agent, expiresAt), signature });
+      if (same(signer, agent) && expiresAt > nowS + 30n * 86400n) return { expiresAt, signature };
+    } catch {
+      /* re-sign */
+    }
+  }
+  return signConsent(env, s, nowS);
+}
+
+// ---- verification ---------------------------------------------------------------------------------
+
+export interface VerifyReport {
+  name: string;
+  at: number;
+  registry: RegistryState;
+  records: Array<{ key: string; writer: string; ok: boolean; value: string | null }>;
+  /** Consent recovers to the agent's address. */
+  consentOk: boolean;
+  /** eth_call simulations of writes from the agent's key (and the house key for `settings`). */
+  roles: Array<{ who: string; key: string; allowed: boolean; expected: boolean }>;
+  oddsRecord: string | null;
+  ok: boolean;
+}
+
+async function canWrite(env: Env, resolver: Hex, from: Hex, dns: Hex, key: string): Promise<boolean> {
+  try {
+    await publicClient(env).call({ account: from, to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, 'probe'] }) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function verifyAgent(env: Env, s: ProvisionState): Promise<VerifyReport> {
+  const name = fullName(s.label);
+  const dns = dnsEncode(name);
+  const agent = derivedAccount(env, s.index).address;
+  const registry = await registryState(env, s.label);
+  const nowS = BigInt(Math.floor(Date.now() / 1000));
+  const consent = await currentConsent(env, s, nowS);
+  const wanted = agentRecords(identityOf(env, s, consent));
+  const reads = await Promise.all(wanted.map((r) => readRecord(env, name, r)));
+  const records = wanted.map((r, i) => ({ key: r.kind === 'addr' ? 'addr(60)' : r.key, writer: r.writer, ok: matches(r, reads[i]!), value: reads[i]! }));
+  const consentOk = same(await recoverTypedDataAddress({ ...consentTypedData(name, CHAIN_ID, CHAIN_ID, agent, consent.expiresAt), signature: consent.signature }), agent);
+  const resolver = registry.resolver;
+  const house = derivedAccount(env, 0).address;
+  const checks: Array<{ who: string; from: Hex; key: string; expected: boolean }> = [
+    { who: 'agent', from: agent, key: 'agent-context', expected: true },
+    { who: 'agent', from: agent, key: 'agent-endpoint[mcp]', expected: true },
+    { who: 'agent', from: agent, key: 'odds-record', expected: false },
+    { who: 'agent', from: agent, key: 'settings', expected: false },
+    { who: 'agent', from: agent, key: 'class', expected: false },
+    { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'odds-record', expected: true },
+    { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'agent-context', expected: false },
+  ];
+  if (s.label !== HOUSE_LABEL) checks.push({ who: 'house', from: house, key: 'settings', expected: true }, { who: 'house', from: house, key: 'odds-record', expected: false });
+  const roles = await Promise.all(checks.map(async (c) => ({ who: c.who, key: c.key, expected: c.expected, allowed: same(resolver, ZERO) ? false : await canWrite(env, resolver, c.from, dns, c.key) })));
+  const oddsRecord = await readRecord(env, name, { kind: 'text', key: 'odds-record' });
+  return {
+    name,
+    at: Date.now(),
+    registry,
+    records,
+    consentOk,
+    roles,
+    oddsRecord,
+    ok: registry.live && records.every((r) => r.ok) && consentOk && roles.every((r) => r.allowed === r.expected),
+  };
+}

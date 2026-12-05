@@ -71,14 +71,9 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     error ZeroAddress();
     error HookGasTooLow();
 
-    constructor(
-        IERC20 usdc,
-        address owner_,
-        address treasury_,
-        uint16 feeBps_,
-        uint256 maxPot_,
-        uint256 hookGas
-    ) Ownable(owner_) {
+    constructor(IERC20 usdc, address owner_, address treasury_, uint16 feeBps_, uint256 maxPot_, uint256 hookGas)
+        Ownable(owner_)
+    {
         if (address(usdc) == address(0) || treasury_ == address(0)) revert ZeroAddress();
         if (feeBps_ > MAX_FEE_BPS) revert FeeTooHigh();
         USDC = usdc;
@@ -240,8 +235,7 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     function settle(uint256 betId, bytes calldata proof) external nonReentrant {
         Bet storage b = _bets[betId];
         if (b.status != BetStatus.Live) revert BetNotLive();
-        Outcome outcome =
-            ISettlementSource(b.source).resolve(_offers[b.offerId].params, b.startAt, b.deadline, proof);
+        Outcome outcome = ISettlementSource(b.source).resolve(_offers[b.offerId].params, b.startAt, b.deadline, proof);
         if (outcome == Outcome.Pending) revert OutcomePending();
 
         address offerer = b.offerer;

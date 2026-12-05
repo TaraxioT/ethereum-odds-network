@@ -68,8 +68,7 @@ abstract contract PythSourceBase is ISettlementSource {
         ids[0] = idA;
         ids[1] = idB;
         uint256 fee = PYTH.getUpdateFee(data);
-        PythStructs.PriceFeed[] memory feeds =
-            PYTH.parsePriceFeedUpdatesUnique{value: fee}(data, ids, minTime, maxTime);
+        PythStructs.PriceFeed[] memory feeds = PYTH.parsePriceFeedUpdatesUnique{value: fee}(data, ids, minTime, maxTime);
         return (feeds[0].price, feeds[1].price);
     }
 

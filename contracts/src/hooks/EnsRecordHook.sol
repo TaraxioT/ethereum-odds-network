@@ -131,8 +131,7 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
     function _usd(int128 micro) internal pure returns (string memory) {
         uint256 abs = uint256(int256(micro < 0 ? -micro : micro));
         uint256 cents = (abs % 1e6) / 1e4;
-        return string.concat(
-            micro < 0 ? "-" : "+", (abs / 1e6).toString(), ".", cents < 10 ? "0" : "", cents.toString()
-        );
+        return
+            string.concat(micro < 0 ? "-" : "+", (abs / 1e6).toString(), ".", cents < 10 ? "0" : "", cents.toString());
     }
 }

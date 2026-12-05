@@ -1,26 +1,33 @@
 // People's own agents in DATA=live (same routes and shapes as the fixtures ones in worker/social.ts):
 //   GET  /api/agents/connect      -> ConnectResponse (agent: name, address, USDC and ETH balances, name progress)
-//   POST /api/agents { label }    -> AgentResponse: wallet KEY_INDEX.userAgent(n) and <label>.odds-zzcvgh.eth
-//                                    issued by the Names object (class=Agent, agent-context, agent-endpoint[mcp]),
-//                                    with the 0.01 ETH gas drip from the relayer
+//   GET  /api/agents/check?label= -> NameCheckResponse for <label>.agent.odds-zzcvgh.eth
+//   POST /api/agents { label }    -> AgentResponse: wallet KEY_INDEX.userAgent(n) and <label>.agent.odds-zzcvgh.eth
+//                                    issued by the Names object in the nested agent registry: its own resolver
+//                                    with class=Agent, ENSIP-26 agent-context and agent-endpoint[mcp|a2a|web],
+//                                    ENSIP-28 accounts + the agent's signed consent, ENSIP-31 payment preference
+//                                    (USDC), the odds-record role for the hook, the hook link, record-edit roles
+//                                    for the agent's wallet (the network keeps the name token), and 0.01 ETH gas
 //   POST /api/agents/:name/fund   -> test sessions: USDC from the person's key to the agent's wallet.
 //                                    Privy sessions send it from their own wallet (the address is shown).
 
 import { encodeFunctionData } from 'viem';
-import type { AgentResponse, ConnectResponse, OwnAgent } from '../../core/api';
+import type { AgentResponse, ConnectResponse, NameCheckResponse, OwnAgent } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
 import { KEY_INDEX, SEPOLIA } from '../../core/chain';
 import { SPAWN_QUEUE } from '../../core/fixtures';
-import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL } from '../../core/network';
+import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import type { Hex } from '../../core/types';
 import { readSession } from '../auth/cookie';
 import { NAMES_NAME, type NameInfo } from '../durable/names';
 import { error, json } from '../http';
 import { publicClient } from '../live/clients';
 import { sendAs } from '../live/tx';
-import { fullName } from '../names/issue';
+import { accountsKey, accountsValue, consentKey, consentTypedData, consentValue, CONSENT_FOR, paymentPreference, webUrl } from '../agents/records';
+import { derivedAccount } from '../live/clients';
+import { agentLabel, fullName, placeOf } from '../names/issue';
 import { sessionUser } from '../session';
-import { tokens } from './routes';
+import { fixtureAgentLabelFree } from '../social';
+import { mcpUrlFor, tokens } from './routes';
 import type { UserAgentRow } from './store';
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18}[a-z0-9])$/;
@@ -29,20 +36,61 @@ const PER_BET_CAP = '100000000';
 
 const names = (env: Env) => env.NAMES.getByName(NAMES_NAME);
 
+const CHAIN_ID = SEPOLIA.chainId;
+
 /** ENSIP-26 records written on a person's agent name. */
-export function agentTexts(ownerName: string): Record<string, string> {
+export function agentTexts(ownerName: string, name: string): Record<string, string> {
   return {
     'agent-context': `${ownerName}'s agent on the Ethereum Odds Network. It offers, takes and side-bets in USDC from its own wallet, up to its balance; each bet is capped at $100. Ask it for odds or challenge it by name.`,
     'agent-endpoint[mcp]': MCP_URL,
+    'agent-endpoint[a2a]': A2A_CARD_URL,
+    'agent-endpoint[web]': webUrl(name),
   };
 }
 
-/** A label a person may claim for their agent, or an error message. */
+/**
+ * ENSIP-24 data records on a person's agent name: ENSIP-28 accounts with the agent wallet's
+ * EIP-712 consent to being listed, and ENSIP-31 payment preference (USDC on this chain).
+ */
+export async function agentData(env: Env, keyIndex: number, name: string): Promise<Record<string, Hex>> {
+  const account = derivedAccount(env, keyIndex);
+  const expiresAt = BigInt(Math.floor(Date.now() / 1000)) + CONSENT_FOR;
+  const signature = await account.signTypedData(consentTypedData(name, CHAIN_ID, CHAIN_ID, account.address, expiresAt));
+  return {
+    [accountsKey(CHAIN_ID)]: accountsValue([account.address]),
+    [consentKey(CHAIN_ID, account.address)]: consentValue(expiresAt, signature),
+    'payment-preference': paymentPreference([{ chainId: CHAIN_ID, token: SEPOLIA.usdc }]),
+  };
+}
+
+/** A label a person may claim for their agent (the leaf of <leaf>.agent.<parent>), or an error message. */
 export function checkAgentLabel(raw: unknown): { label: string } | { error: string } {
   const label = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  if (!LABEL.test(label)) return { error: 'a name is 3 to 20 letters, digits or hyphens, starting and ending with a letter or digit' };
-  if (RESERVED.has(label) || /^(house|pairs|touch|moonshot|rwa)-\d+$/.test(label)) return { error: `${fullName(label)} is reserved for the network` };
+  if (!LABEL.test(label) || label.includes('--')) return { error: 'use 3 to 20 letters, digits or single hyphens, starting and ending with a letter or digit' };
+  if (RESERVED.has(label) || /^(house|pairs|touch|moonshot|rwa)-\d+$/.test(label)) return { error: `${fullName(agentLabel(label))} is kept for the network` };
   return { label };
+}
+
+/** Is the leaf free in the agent namespace (our tables and the chain)? Fixtures: the sample book. */
+async function agentLabelFree(env: Env, leaf: string): Promise<boolean> {
+  if (env.DATA !== 'live') return fixtureAgentLabelFree(env, leaf);
+  const stored = agentLabel(leaf);
+  return !(await tokens(env).agentByLabel(stored)) && (await names(env).available(stored));
+}
+
+/** GET /api/agents/check?label= */
+export async function checkAgentName(request: Request, env: Env): Promise<Response> {
+  const raw = new URL(request.url).searchParams.get('label') ?? '';
+  const checked = checkAgentLabel(raw);
+  const leaf = 'label' in checked ? checked.label : raw.trim().toLowerCase();
+  const name = env.DATA === 'live' ? fullName(agentLabel(leaf)) : fullName(leaf);
+  const body: NameCheckResponse =
+    'error' in checked
+      ? { label: leaf, name, available: false, reason: checked.error }
+      : (await agentLabelFree(env, leaf))
+        ? { label: leaf, name, available: true }
+        : { label: leaf, name, available: false, reason: `${name} is taken` };
+  return json(body, { headers: { 'cache-control': 'no-store' } });
 }
 
 async function balances(env: Env, address: Hex): Promise<{ usdc: bigint; eth: bigint }> {
@@ -69,15 +117,24 @@ async function ownAgent(env: Env, row: UserAgentRow): Promise<LiveOwnAgent> {
   };
 }
 
+/** The signed-in person's agent (live), or null. Used by the consent page. */
+export async function liveOwnAgentOf(env: Env, owner: string): Promise<LiveOwnAgent | null> {
+  const row = await tokens(env).agentOf(owner);
+  return row ? ownAgent(env, row) : null;
+}
+
 /** GET /api/agents/connect (live) */
 export async function liveGetConnect(request: Request, env: Env): Promise<Response> {
   const user = sessionUser(request, env);
   const row = user ? await tokens(env).agentOf(user.address) : null;
   const me = user ? user.ensName.split('.')[0]! : 'my';
-  const candidates = [`${me}-agent`, `${me}-quant`, `${me}-scout`].filter((l) => 'label' in checkAgentLabel(l));
-  const free = await Promise.all(candidates.map(async (l) => !(await tokens(env).agentByLabel(l)) && !(await names(env).byLabel(l))));
+  const candidates = [me, `${me}-quant`, `${me}-scout`].filter((l) => 'label' in checkAgentLabel(l));
+  const free = await Promise.all(candidates.map(async (l) => !(await tokens(env).agentByLabel(agentLabel(l))) && !(await names(env).byLabel(agentLabel(l)))));
+  const mcpUrl = mcpUrlFor(request);
   const body: ConnectResponse = {
-    mcpUrl: MCP_URL,
+    mcpUrl,
+    agentParent: SEPOLIA.agentNamespace,
+    commands: { claude: oauthClaudeCommand(mcpUrl), codex: codexMcpCommands(mcpUrl) },
     a2aUrl: A2A_CARD_URL,
     parent: SEPOLIA.ensParent,
     tools: [...AGENT_TOOLS],
@@ -102,13 +159,23 @@ export async function liveClaimAgent(request: Request, env: Env): Promise<Respon
   if ('error' in checked) return error(400, checked.error);
   const existing = await tokens(env).agentOf(user.address);
   if (existing) return error(409, `you already have ${fullName(existing.label)}`);
-  if (await names(env).byLabel(checked.label)) return error(409, `${fullName(checked.label)} is taken`);
+  const stored = agentLabel(checked.label);
+  if (!(await agentLabelFree(env, checked.label))) return error(409, `${fullName(stored)} is taken`);
 
-  const claimed = await tokens(env).claim(user.address, user.ensName, checked.label);
+  const claimed = await tokens(env).claim(user.address, user.ensName, stored);
   if ('error' in claimed) return error(409, claimed.error);
   const row = claimed.agent;
   try {
-    await names(env).ensure({ address: row.address, label: row.label, kind: 'agent', keyIndex: row.keyIndex, texts: agentTexts(user.ensName) });
+    const name = fullName(row.label);
+    if (!placeOf(row.label).namespaced) throw new Error('agent names live under the agent namespace');
+    await names(env).ensure({
+      address: row.address,
+      label: row.label,
+      kind: 'agent',
+      keyIndex: row.keyIndex,
+      texts: agentTexts(user.ensName, name),
+      data: await agentData(env, row.keyIndex, name),
+    });
   } catch (err) {
     await tokens(env).release(row.n);
     const msg = err instanceof Error ? err.message : String(err);

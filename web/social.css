@@ -961,3 +961,98 @@
     gap: 2px;
   }
 }
+
+/* ---- names: pick, mint, progress (states, never wallet pop-ups) ---- */
+
+.ports > .agent-setup {
+  display: contents;
+}
+
+.authorize-page .agent-setup {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+
+.name-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.name-check[data-state='available'] {
+  color: var(--offer);
+}
+
+.name-check[data-state='taken'] {
+  color: var(--other);
+}
+
+.tx-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin: 4px 0 0;
+}
+
+.tx-bar {
+  flex: 0 0 72px;
+  height: 3px;
+  background: var(--line-1);
+}
+
+.tx-bar i {
+  display: block;
+  height: 100%;
+  background: var(--offer);
+  transition: width 0.4s ease;
+}
+
+.tx-progress[data-state='failed'] .tx-bar i {
+  background: var(--other);
+}
+
+.tx-progress a {
+  color: var(--offer);
+}
+
+.authorize-page {
+  max-width: 980px;
+}
+
+.consent-terms ul {
+  margin: 8px 0 0;
+  padding-left: 18px;
+}
+
+.consent-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.token-alt summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.token-alt[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .authorize-page .agent-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tx-bar i {
+    transition: none;
+  }
+}

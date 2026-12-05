@@ -3,6 +3,7 @@
 
 import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
+import type { TxProgress } from './grid';
 import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
@@ -99,6 +100,10 @@ export interface MeResponse {
   nameReady?: boolean;
   /** Issuance progress of the person's name (Privy sessions). */
   name?: NameProgress | null;
+  /** Signed in with Privy but no name minted yet: browse freely; actions ask for a name first. */
+  needsName?: boolean;
+  /** The signed-in wallet, also while it has no name yet. */
+  address?: Hex;
   /** DATA=live: what the signed-in person holds (pay with ETH when USDC is short). */
   balances?: Balances;
 }
@@ -260,6 +265,8 @@ export interface OwnAgent {
   address: Hex;
   /** Its balance: the most it can spend. */
   balance: UsdcUnits;
+  /** DATA=live: issuance of its ENS name, step by step. */
+  nameProgress?: NameProgress | null;
 }
 
 /** GET /api/agents/connect */
@@ -274,6 +281,27 @@ export interface ConnectResponse {
   agent: OwnAgent | null;
   /** Suggested labels for a new agent name. */
   suggestions: string[];
+  /** Where agent names go, e.g. "agent.odds-zzcvgh.eth". */
+  agentParent?: string;
+  /** Connect commands that sign in through the browser (OAuth), no token to paste. */
+  commands?: { claude: string; codex: string[] };
+}
+
+/** GET /api/names/check?label= (a person's name) and GET /api/agents/check?label= (an agent's) */
+export interface NameCheckResponse {
+  label: string;
+  /** The full name it would be. */
+  name: string;
+  available: boolean;
+  /** Why not, in plain words. */
+  reason?: string;
+}
+
+/** POST /api/names { label }: mint the signed-in person's own name. */
+export interface MintNameResponse {
+  ok: true;
+  user: Party;
+  name: NameProgress;
 }
 
 /** POST /api/tokens */
@@ -318,6 +346,8 @@ export interface NameProgress {
   resolver: Hex | null;
   error: string | null;
   txs: Hex[];
+  /** The same progress as one TxProgress (core/grid.ts), for the progress line. */
+  progress?: TxProgress;
 }
 
 /** GET /api/config: what the web app needs at start (no build-time env). */
@@ -338,8 +368,10 @@ export interface SessionRequest {
 
 export interface SessionResponse {
   ok: true;
-  user: Party;
-  name: NameProgress;
+  /** Null until the person mints a name (POST /api/names). */
+  user: Party | null;
+  name: NameProgress | null;
+  needsName?: boolean;
 }
 
 export type LiveAction = 'post' | 'take' | 'cancel' | 'side' | 'claim';
@@ -391,7 +423,7 @@ export interface Balances {
 
 /** One transaction a Privy session sends before (or instead of) the OddsBook call. */
 export interface SignStep {
-  kind: 'swap' | 'approve' | 'claim';
+  kind: 'swap' | 'approve' | 'claim' | 'transfer';
   to: Hex;
   data: Hex;
   /** Wei, as a decimal string. */

@@ -8,6 +8,7 @@ import { WalletProvider } from './live/wallet';
 import { BetPage } from './routes/Bet';
 import { ComposePage } from './routes/Compose';
 import { ConnectPage } from './routes/Connect';
+import { AuthorizePage } from './routes/Authorize';
 import { DesignPage } from './routes/Design';
 import { FeedPage } from './routes/Feed';
 import { FleetPage } from './routes/Fleet';
@@ -33,6 +34,7 @@ const router = createBrowserRouter([
       { path: 'fleet', Component: FleetPage },
       { path: 'agents/connect', Component: ConnectPage },
       { path: 'hedera', Component: HederaPage },
+      { path: 'authorize', Component: AuthorizePage },
       { path: ':name', Component: ProfilePage },
       { path: '*', Component: NotFound },
     ],

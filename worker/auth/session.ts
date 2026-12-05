@@ -1,8 +1,9 @@
-// People's sessions: POST /api/session (Privy access token -> signed cookie and a
-// name reserved for issuance), GET /api/config, the name fields of GET /api/me,
-// and the dev-only POST /dev/issue-name.
+// People's sessions: POST /api/session (Privy access token -> signed cookie),
+// GET /api/names/check and POST /api/names (the person picks and mints their own
+// name; until then they can browse but not act), GET /api/config, the name fields
+// of GET /api/me, and the dev-only POST /dev/issue-name.
 
-import type { ConfigResponse, MeResponse, SessionResponse } from '../../core/api';
+import type { ConfigResponse, MeResponse, MintNameResponse, NameCheckResponse, SessionResponse } from '../../core/api';
 import { SEPOLIA } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { getMe } from '../api';
@@ -11,6 +12,8 @@ import { bearerMatches, error, json } from '../http';
 import { derivedAddress } from '../live/clients';
 import { balancesOf } from '../live/pay';
 import { testLoginEnabled } from '../session';
+import { checkPersonLabel } from '../names/label';
+import { fullName } from '../names/issue';
 import { SESSION_MAX_AGE, expiresIn, readSession, sessionCookie, sessionKey, signSession } from './cookie';
 import { fetchPrivyUser, verifyPrivyToken } from './privy';
 
@@ -62,16 +65,67 @@ export async function createSession(request: Request, env: Env): Promise<Respons
   }
   if (!user.embeddedWallet) return error(409, 'wallet-not-ready');
 
-  const name = await names(env).ensure({ address: user.embeddedWallet, handle: user.twitter, privyId: userId });
-  const value = signSession(key, { v: 1, k: 'privy', sub: userId, a: user.embeddedWallet, name: name.name, exp: expiresIn() });
-  const body: SessionResponse = { ok: true, user: { ensName: name.name, address: user.embeddedWallet, kind: 'person' }, name };
+  // A returning person keeps their name (a failed issuance resumes); a new person picks one next.
+  const existing = await names(env).get(user.embeddedWallet);
+  const name = existing ? await names(env).ensure({ address: user.embeddedWallet, privyId: userId }) : null;
+  const value = signSession(key, { v: 1, k: 'privy', sub: userId, a: user.embeddedWallet, name: name?.name ?? '', exp: expiresIn() });
+  const body: SessionResponse = name
+    ? { ok: true, user: { ensName: name.name, address: user.embeddedWallet, kind: 'person' }, name }
+    : { ok: true, user: null, name: null, needsName: true };
   return json(body, { headers: { 'set-cookie': sessionCookie(value, SESSION_MAX_AGE, new URL(request.url).protocol === 'https:') } });
+}
+
+/** GET /api/names/check?label=  (a person's own name; agents use /api/agents/check) */
+export async function checkName(request: Request, env: Env): Promise<Response> {
+  const raw = new URL(request.url).searchParams.get('label') ?? '';
+  const checked = checkPersonLabel(raw);
+  const label = 'label' in checked ? checked.label : raw.trim().toLowerCase();
+  const body: NameCheckResponse =
+    'error' in checked
+      ? { label, name: fullName(label), available: false, reason: checked.error }
+      : (await names(env).available(label, env.DATA === 'live'))
+        ? { label, name: fullName(label), available: true }
+        : { label, name: fullName(label), available: false, reason: `${fullName(label)} is taken` };
+  return json(body, { headers: { 'cache-control': 'no-store' } });
+}
+
+/** POST /api/names { label }: mint the signed-in person's own name; the session then carries it. */
+export async function mintName(request: Request, env: Env): Promise<Response> {
+  const session = readSession(request, env);
+  if (!session || session.k !== 'privy') return error(401, 'sign in first');
+  const key = sessionKey(env);
+  if (!key) return error(500, 'sessions are not configured');
+  let raw: unknown;
+  try {
+    raw = ((await request.json()) as { label?: unknown }).label;
+  } catch {
+    return error(400, 'expected a JSON body');
+  }
+  let name = await names(env).get(session.a);
+  if (!name) {
+    const checked = checkPersonLabel(raw);
+    if ('error' in checked) return error(400, checked.error);
+    try {
+      name = await names(env).ensure({ address: session.a, label: checked.label, privyId: session.sub });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return error(/taken/.test(msg) ? 409 : 502, msg.slice(0, 200));
+    }
+  }
+  const value = signSession(key, { ...session, name: name.name, exp: expiresIn() });
+  const body: MintNameResponse = { ok: true, user: { ensName: name.name, address: session.a, kind: 'person' }, name };
+  return json(body, { status: 201, headers: { 'set-cookie': sessionCookie(value, SESSION_MAX_AGE, new URL(request.url).protocol === 'https:') } });
 }
 
 /** GET /api/me: the fixtures answer plus the session kind and name issuance progress. */
 export async function getMeWithName(request: Request, env: Env): Promise<Response> {
   const base = (await (await getMe(request, env)).json()) as MeResponse;
   const session = readSession(request, env);
+  if (session?.k === 'privy' && !base.user) {
+    // Signed in, no name yet (or the session predates the mint): show the pick-a-name step.
+    const name = await names(env).get(session.a);
+    return json({ ...base, session: 'privy', needsName: !name, address: session.a, name, nameReady: name?.status === 'ready' } satisfies MeResponse);
+  }
   if (!base.user || !session) return json(base);
   const body: MeResponse = { ...base, session: session.k };
   if (session.k === 'privy') {

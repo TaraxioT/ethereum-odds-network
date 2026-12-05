@@ -327,6 +327,11 @@ function labelFree(state: BookState, label: string): boolean {
   return !RESERVED.has(label) && !state.people[fixtureName(label)] && !state.social.fleet.has(fixtureName(label));
 }
 
+/** Fixtures: is this agent label free (GET /api/agents/check)? */
+export async function fixtureAgentLabelFree(env: Env, label: string): Promise<boolean> {
+  return LABEL.test(label) && labelFree(await loadBook(env), label);
+}
+
 /** GET /api/agents/connect */
 export function getConnect(request: Request, env: Env): Promise<Response> {
   return run(env, async () => {

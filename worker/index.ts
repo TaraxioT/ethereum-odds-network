@@ -21,7 +21,7 @@ import { health } from './health';
 import { bearerMatches, error, json } from './http';
 import { devLogin, logout } from './session';
 import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, react, setFollow } from './social';
-import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
+import { checkName, createSession, devIssueName, getConfig, getMeWithName, mintName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
 import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pay';
@@ -30,7 +30,9 @@ import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from
 import { getAgentCard } from './mcp/card';
 import { V1_ROUTES, runV1 } from './mcp/rest';
 import { handleMcp } from './mcp/server';
-import { liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
+import { checkAgentName, liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
+import { authorizeGet, authorizePost } from './oauth/authorize';
+import { oauthOrigin, providerFor } from './oauth/provider';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 
 import { AGENTS_NAME } from './durable/agents';
@@ -72,6 +74,10 @@ const routes: Route[] = [
   route('POST', '/api/claim', (req, env) => (isLive(env) ? liveClaim(req, env) : json({ ok: true, claimed: '0' }))),
   route('POST', '/api/tx', (req, env) => reportTx(req, env)),
   route('POST', '/api/session', (req, env) => createSession(req, env)),
+  route('GET', '/api/names/check', (req, env) => checkName(req, env)),
+  route('POST', '/api/names', (req, env) => mintName(req, env)),
+  route('GET', '/authorize', (req, env) => authorizeGet(req, env)),
+  route('POST', '/authorize', (req, env) => authorizePost(req, env)),
   route('GET', '/api/config', (_req, env) => getConfig(env)),
   route('POST', '/dev/issue-name', (req, env) => devIssueName(req, env)),
   route('GET', '/api/profiles/:name', (req, env, _ctx, p) => getProfile(req, env, decodeURIComponent(p.name!))),
@@ -79,6 +85,7 @@ const routes: Route[] = [
   route('POST', '/api/profiles/:name/unfollow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), false)),
   route('GET', '/api/fleet', (_req, env) => (isLive(env) ? liveFleet(env) : getFleet(env))),
   route('GET', '/api/agents/connect', (req, env) => (isLive(env) ? liveGetConnect(req, env) : getConnect(req, env))),
+  route('GET', '/api/agents/check', (req, env) => checkAgentName(req, env)),
   route('POST', '/api/agents', (req, env) => (isLive(env) ? liveClaimAgent(req, env) : claimAgent(req, env))),
   route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => (isLive(env) ? liveFundAgent : fundAgent)(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/tokens', (req, env) => issueApiToken(req, env)),
@@ -118,8 +125,9 @@ const routes: Route[] = [
 
 let agentsKicked = false;
 
-export default {
-  async fetch(request, env, ctx): Promise<Response> {
+/** The app's own router: every route above, plus the agents' loop kick. */
+const app = {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     // DATA=live: make sure the agents' loop is armed (once per isolate; the alarm keeps itself going).
     // AGENTS_ENABLED=false (local dev against Sepolia) leaves the fleet to the deployed Worker.
@@ -144,6 +152,16 @@ export default {
     }
     if (methodMismatch) return error(405, 'method not allowed');
     return error(404, 'not found');
+  },
+} satisfies ExportedHandler<Env> & { fetch: (r: Request, e: Env, c: ExecutionContext) => Promise<Response> };
+
+export default {
+  // On https (and loopback) the OAuth provider fronts the app: it guards /mcp and serves the
+  // OAuth metadata, registration and token endpoints; everything else reaches the router.
+  async fetch(request, env, ctx): Promise<Response> {
+    const origin = oauthOrigin(new URL(request.url));
+    if (!origin) return app.fetch(request, env, ctx);
+    return providerFor(origin, app).fetch(request, env, ctx);
   },
 
   // Cron (every minute): keep the keeper's alarm scheduled after deploys. No-op unless DATA=live.

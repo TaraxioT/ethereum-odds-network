@@ -13,18 +13,24 @@ import { bearerToken, cleanLabel, hashToken, isTokenShape, newToken } from './to
 
 export const tokens = (env: Env) => env.TOKENS.getByName(TOKENS_NAME);
 
+/** The owner of a live eon_ API token, or null. */
+export async function lookupApiToken(env: Env, token: string): Promise<TokenOwner | null> {
+  if (!isTokenShape(token)) return null;
+  return tokens(env).lookup(await hashToken(token));
+}
+
 /** The token's owner; null when there is no bearer header; "invalid" when one is sent but isn't a live token. */
 export async function tokenOwner(request: Request, env: Env): Promise<TokenOwner | null | 'invalid'> {
   const token = bearerToken(request);
   if (token === null) return null;
-  if (!isTokenShape(token)) return 'invalid';
-  return (await tokens(env).lookup(await hashToken(token))) ?? 'invalid';
+  return (await lookupApiToken(env, token)) ?? 'invalid';
 }
 
 /** The MCP address on this origin (local dev, previews) or the network's. */
 export function mcpUrlFor(request: Request): string {
   const url = new URL(request.url);
-  return url.hostname === 'localhost' || url.hostname === '127.0.0.1' ? `${url.origin}/mcp` : MCP_URL;
+  // Tokens are bound to the origin they were issued on, so point agents at this one (https, or loopback in dev).
+  return url.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(url.hostname) ? `${url.origin}/mcp` : MCP_URL;
 }
 
 /** POST /api/tokens */

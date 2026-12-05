@@ -74,3 +74,13 @@ export async function pickLabel(handle: string | null | undefined, isTaken: (lab
     if (await free(l)) return l;
   }
 }
+
+const PICK = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/;
+
+/** A label a person typed for their own name, or why it can't be used (plain words). */
+export function checkPersonLabel(raw: unknown): { label: string } | { error: string } {
+  const label = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (!PICK.test(label) || label.includes('--')) return { error: 'use 3 to 24 letters, digits or single hyphens, starting and ending with a letter or digit' };
+  if (RESERVED_LABELS.has(label) || /^(house|pairs|touch|moonshot|rwa|bells?)(-\d+)?$/.test(label)) return { error: 'that name is kept for the network' };
+  return { label };
+}

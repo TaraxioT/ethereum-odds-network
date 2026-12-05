@@ -5,6 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { NameProgress } from '../../core/api';
+import type { TxProgress } from '../../core/grid';
 import type { Hex, PartyKind } from '../../core/types';
 import { EVENT_LOG_NAME } from './event-log';
 import { pickLabel } from '../names/label';
@@ -35,6 +36,8 @@ export interface EnsureInput {
   kind?: PartyKind;
   /** Extra text records written with the resolver (ENSIP-26 agent-context, agent-endpoint[mcp], ...). */
   texts?: Record<string, string>;
+  /** Data records written with the resolver (ENSIP-28 accounts and consent, ENSIP-31 payment preference). */
+  data?: Record<string, Hex>;
 }
 
 type Row = {
@@ -54,6 +57,7 @@ type Row = {
   created_at: number;
   updated_at: number;
   texts: string | null;
+  data: string | null;
 };
 
 function info(r: Row): NameInfo {
@@ -70,6 +74,31 @@ function info(r: Row): NameInfo {
     resolver: (r.resolver as Hex | null) ?? null,
     error: r.error,
     txs: JSON.parse(r.txs) as Hex[],
+    progress: progressOf(r.status as NameStatus, idx, r.step, (JSON.parse(r.txs) as Hex[]).at(-1), r.error),
+  };
+}
+
+/** Plain words for each issuing step, as the progress line shows it. */
+export const STEP_LABELS: Record<IssueStep, string> = {
+  resolver: 'Deploying its own resolver',
+  role: 'Letting settlements write its record',
+  register: 'Registering the name',
+  link: 'Linking it to the record hook',
+  grants: "Giving the agent's wallet its record-edit roles",
+  gas: 'Sending a little gas',
+};
+
+/** Name issuance as one TxProgress (core/grid.ts): states, never wallet pop-ups. */
+export function progressOf(status: NameStatus, done: number, step: string, txHash: Hex | undefined, error: string | null): TxProgress {
+  const total = STEPS.length;
+  if (status === 'ready') return { phase: 'confirmed', step: total, total, label: 'Name ready', ...(txHash ? { txHash } : {}) };
+  if (status === 'failed') return { phase: 'failed', step: Math.min(done + 1, total), total, label: STEP_LABELS[step as IssueStep] ?? 'Issuing the name', error: error ?? 'failed' };
+  return {
+    phase: done === 0 && !txHash ? 'preparing' : 'mining',
+    step: Math.min(done + 1, total),
+    total,
+    label: STEP_LABELS[step as IssueStep] ?? 'Issuing the name',
+    ...(txHash ? { txHash } : {}),
   };
 }
 
@@ -101,6 +130,7 @@ export class Names extends DurableObject<Env> {
       this.ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS names_privy ON names (privy_id)');
       const cols = this.ctx.storage.sql.exec<{ name: string }>('PRAGMA table_info(names)').toArray();
       if (!cols.some((c) => c.name === 'texts')) this.ctx.storage.sql.exec('ALTER TABLE names ADD COLUMN texts TEXT');
+      if (!cols.some((c) => c.name === 'data')) this.ctx.storage.sql.exec('ALTER TABLE names ADD COLUMN data TEXT');
     });
   }
 
@@ -117,6 +147,17 @@ export class Names extends DurableObject<Env> {
   byLabel(label: string): NameInfo | null {
     const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
     return r ? info(r) : null;
+  }
+
+  /** Is this stored label free here and on chain? (Reserved words are checked by the caller.) */
+  async available(label: string, chain = true): Promise<boolean> {
+    if (this.ctx.storage.sql.exec('SELECT 1 FROM names WHERE label = ?', label).toArray().length > 0) return false;
+    if (!chain) return true;
+    try {
+      return !(await labelTakenOnChain(this.env, label));
+    } catch {
+      return true; // RPC down: the register step re-checks before it registers
+    }
   }
 
   list(): NameInfo[] {
@@ -152,8 +193,8 @@ export class Names extends DurableObject<Env> {
     if (raced) return info(raced);
     const now = Date.now();
     this.ctx.storage.sql.exec(
-      `INSERT INTO names (address, label, kind, privy_id, key_index, status, step, no_drip, created_at, updated_at, texts)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
+      `INSERT INTO names (address, label, kind, privy_id, key_index, status, step, no_drip, created_at, updated_at, texts, data)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
       input.address.toLowerCase(),
       label,
       input.kind ?? 'person',
@@ -164,6 +205,7 @@ export class Names extends DurableObject<Env> {
       now,
       now,
       input.texts ? JSON.stringify(input.texts) : null,
+      input.data ? JSON.stringify(input.data) : null,
     );
     await this.ctx.storage.setAlarm(now);
     return info(this.row(input.address)!);
@@ -202,6 +244,7 @@ export class Names extends DurableObject<Env> {
           noDrip: r.no_drip === 1,
           kind: r.kind === 'agent' ? 'agent' : 'person',
           ...(r.texts ? { texts: JSON.parse(r.texts) as Record<string, string> } : {}),
+          ...(r.data ? { data: JSON.parse(r.data) as Record<string, Hex> } : {}),
         });
         const txs = [...(JSON.parse(r.txs) as Hex[]), ...res.txs];
         this.ctx.storage.sql.exec(

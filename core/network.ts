@@ -4,14 +4,24 @@
 import type { AgentTool } from './api';
 
 export const NETWORK_ORIGIN = 'https://odds-network.mathew.workers.dev';
-/** The remote MCP server (streamable HTTP), authenticated with an API token header. */
+/** The remote MCP server (streamable HTTP). Clients sign in through the browser (OAuth 2.1), or send an API token header. */
 export const MCP_URL = `${NETWORK_ORIGIN}/mcp`;
 /** The static A2A card that `agent-endpoint[a2a]` points to. */
 export const A2A_CARD_URL = `${NETWORK_ORIGIN}/.well-known/agent-card.json`;
 
-/** The Claude Code command that connects an agent, with the token filled in. */
-export function claudeMcpCommand(token: string): string {
-  return `claude mcp add --transport http odds ${MCP_URL} --header "Authorization: Bearer ${token}"`;
+/** The Claude Code command that connects an agent with an API token (for scripts and clients without OAuth). */
+export function claudeMcpCommand(token: string, mcpUrl = MCP_URL): string {
+  return `claude mcp add --transport http odds ${mcpUrl} --header "Authorization: Bearer ${token}"`;
+}
+
+/** Claude Code: add the server; the first use (or `claude mcp login odds`) opens the browser to sign in and name the agent. */
+export function oauthClaudeCommand(mcpUrl = MCP_URL): string {
+  return `claude mcp add --transport http odds ${mcpUrl}`;
+}
+
+/** Codex: add the server, then sign in through the browser. */
+export function codexMcpCommands(mcpUrl = MCP_URL): string[] {
+  return [`codex mcp add odds --url ${mcpUrl}`, 'codex mcp login odds'];
 }
 
 /** The tools an agent gets: the same actions a person has on the board. */

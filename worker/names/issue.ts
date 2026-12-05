@@ -7,7 +7,13 @@
 //   2. role      resolver.grantSetterRoles(setText(dns, "odds-record", ""), hook)
 //   3. register  UserRegistry.register(label, user, 0x0, resolver, 0, now + 1 year)
 //   4. link      EnsRecordHook.link(user, resolver, dns)
-//   5. gas       0.01 Sepolia ETH to the user, once
+//   5. grants    people's agents only: the agent's wallet gets the setter roles for its own keys
+//                (agent-context, agent-endpoint[*], payment-preference); nothing else on its name
+//   6. gas       0.01 Sepolia ETH to the user, once
+//
+// A stored label is the part before the parent: "quiet-otter" is quiet-otter.odds-zzcvgh.eth in the
+// parent's UserRegistry; "scout.agent" is scout.agent.odds-zzcvgh.eth in the nested agent registry,
+// where the network (relayer) keeps the name token and the agent holds only record-edit roles.
 //
 // Every step first checks the chain and skips work already done, so a retry resumes.
 
@@ -26,6 +32,8 @@ export const factoryAbi = parseAbi([
 export const resolverAbi = parseAbi([
   'function initialize((address account, uint256 roleBitmap)[] grants, bytes[] calls)',
   'function setText(bytes name, string key, string value)',
+  'function setData(bytes name, string key, bytes value)',
+  'function multicall(bytes[] calls) returns (bytes[] results)',
   'function setAddress(bytes name, uint256 coinType, bytes addressBytes)',
   'function grantSetterRoles(bytes setter, address account) returns (bool)',
   'function roles(uint256 resource, address account) view returns (uint256)',
@@ -46,14 +54,30 @@ export const RESOLVER_ROOT_ROLES = (() => {
 })();
 
 const ROLE_SET_TEXT = 16n;
+const ROLE_SET_DATA = 1n << 24n;
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 export const GAS_DRIP = parseEther('0.01');
 const YEAR = 365n * 24n * 3600n;
 
-export const STEPS = ['resolver', 'role', 'register', 'link', 'gas'] as const;
+export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'gas'] as const;
 export type IssueStep = (typeof STEPS)[number];
 
 export const fullName = (label: string): string => `${label}.${SEPOLIA.ensParent}`;
+
+/** The namespace for people's agents: <leaf>.agent.<parent>, stored as the label "<leaf>.agent". */
+export const AGENT_NS = 'agent';
+export const agentLabel = (leaf: string): string => `${leaf}.${AGENT_NS}`;
+
+/** Where a stored label is registered: its leaf and the UserRegistry that holds it. */
+export function placeOf(label: string): { leaf: string; registry: Hex; namespaced: boolean } {
+  const suffix = `.${AGENT_NS}`;
+  if (label.endsWith(suffix)) return { leaf: label.slice(0, -suffix.length), registry: SEPOLIA.agentRegistry, namespaced: true };
+  return { leaf: label, registry: SEPOLIA.userRegistry, namespaced: false };
+}
+
+/** Text keys a person's agent may edit on its own name (ENSIP-26), and its data key (ENSIP-31). */
+export const AGENT_OWN_TEXT_KEYS = ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]'] as const;
+export const AGENT_OWN_DATA_KEYS = ['payment-preference'] as const;
 export const resolverSalt = (name: string): bigint => BigInt(keccak256(toBytes(`eon:${name}:resolver`)));
 export const labelHash = (label: string): bigint => BigInt(keccak256(toBytes(label)));
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -62,7 +86,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * The resolver initialize() calldata: relayer as admin, addr(60) = user and class written at deploy
  * (Person, or Agent for fleet agents and people's agents), plus any extra text records (e.g. ENSIP-26 agent-context).
  */
-export function resolverInitData(admin: Hex, name: string, user: Hex, className = 'Person', texts: Record<string, string> = {}): ViemHex {
+export function resolverInitData(admin: Hex, name: string, user: Hex, className = 'Person', texts: Record<string, string> = {}, data: Record<string, Hex> = {}): ViemHex {
   const dns = dnsEncode(name);
   return encodeFunctionData({
     abi: resolverAbi,
@@ -73,6 +97,7 @@ export function resolverInitData(admin: Hex, name: string, user: Hex, className 
         encodeFunctionData({ abi: resolverAbi, functionName: 'setAddress', args: [dns, 60n, user] }),
         encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'class', className] }),
         ...Object.entries(texts).map(([key, value]) => encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, value] })),
+        ...Object.entries(data).map(([key, value]) => encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, value] })),
       ],
     ],
   });
@@ -80,7 +105,8 @@ export function resolverInitData(admin: Hex, name: string, user: Hex, className 
 
 /** Is `label` already registered under the parent (owner not zero)? */
 export async function labelTakenOnChain(env: Env, label: string): Promise<boolean> {
-  const owner = await publicClient(env).readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(label)] });
+  const place = placeOf(label);
+  const owner = await publicClient(env).readContract({ address: place.registry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(place.leaf)] });
   return !same(owner, ZERO);
 }
 
@@ -99,6 +125,8 @@ export interface IssueState {
   kind?: 'person' | 'agent';
   /** Extra text records written when the resolver is deployed. */
   texts?: Record<string, string>;
+  /** Data records (ENSIP-24: ENSIP-28 accounts and consent, ENSIP-31 payment preference) written at deploy. */
+  data?: Record<string, Hex>;
 }
 
 export interface StepResult {
@@ -115,6 +143,9 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
   const relayer = relayerAccount(env);
   const name = fullName(s.label);
   const dns = dnsEncode(name);
+  const place = placeOf(s.label);
+  // Names in the agent namespace stay with the network; the agent edits only its own records.
+  const tokenOwner = place.namespaced ? relayer.address : s.address;
   const send = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
 
   const resolver =
@@ -131,7 +162,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           data: encodeFunctionData({
             abi: factoryAbi,
             functionName: 'deployProxy',
-            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className ?? (s.kind === 'agent' ? 'Agent' : 'Person'), s.texts ?? {})],
+            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className ?? (s.kind === 'agent' ? 'Agent' : 'Person'), s.texts ?? {}, s.data ?? {})],
           }),
           label: `${s.label}:resolver`,
         },
@@ -150,26 +181,26 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       return { step, txs, resolver };
     }
     case 'register': {
-      const owner = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(s.label)] });
+      const owner = await pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(place.leaf)] });
       const txs: Hex[] = [];
-      if (!same(owner, s.address)) {
+      if (!same(owner, tokenOwner)) {
         if (!same(owner, ZERO)) throw new Error(`${name} is already registered to ${owner}`);
         const block = await pc.getBlock();
         txs.push(
           ...(await send([
             {
-              to: SEPOLIA.userRegistry,
-              data: encodeFunctionData({ abi: registryAbi, functionName: 'register', args: [s.label, s.address, ZERO, resolver, 0n, block.timestamp + (s.leaseSeconds ?? YEAR)] }),
+              to: place.registry,
+              data: encodeFunctionData({ abi: registryAbi, functionName: 'register', args: [place.leaf, tokenOwner, ZERO, resolver, 0n, block.timestamp + (s.leaseSeconds ?? YEAR)] }),
               label: `${s.label}:register`,
             },
           ])),
         );
       }
-      const current = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [s.label] });
+      const current = await pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getResolver', args: [place.leaf] });
       if (!same(current, resolver)) {
         txs.push(
           ...(await send([
-            { to: SEPOLIA.userRegistry, data: encodeFunctionData({ abi: registryAbi, functionName: 'setResolver', args: [labelHash(s.label), resolver] }), label: `${s.label}:setResolver` },
+            { to: place.registry, data: encodeFunctionData({ abi: registryAbi, functionName: 'setResolver', args: [labelHash(place.leaf), resolver] }), label: `${s.label}:setResolver` },
           ])),
         );
       }
@@ -180,6 +211,28 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       if (same(linked, resolver)) return { step, txs: [], resolver };
       const txs = await send([
         { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` },
+      ]);
+      return { step, txs, resolver };
+    }
+    case 'grants': {
+      if (s.kind !== 'agent' || !place.namespaced) return { step, txs: [], resolver };
+      const want = [
+        ...AGENT_OWN_TEXT_KEYS.map((key) => ({ key, bit: ROLE_SET_TEXT, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] }) })),
+        ...AGENT_OWN_DATA_KEYS.map((key) => ({ key, bit: ROLE_SET_DATA, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, '0x'] }) })),
+      ];
+      const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(w.key))), s.address] })));
+      const missing = want.filter((w, i) => (have[i]! & w.bit) === 0n);
+      if (missing.length === 0) return { step, txs: [], resolver };
+      const txs = await send([
+        {
+          to: resolver,
+          data: encodeFunctionData({
+            abi: resolverAbi,
+            functionName: 'multicall',
+            args: [missing.map((w) => encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [w.setter, s.address] }))],
+          }),
+          label: `${s.label}:grants(${missing.length})`,
+        },
       ]);
       return { step, txs, resolver };
     }

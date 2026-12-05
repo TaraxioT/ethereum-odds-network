@@ -1,0 +1,83 @@
+// The house agent and its starting specialists, and what each family quotes.
+// Spawned agents (HD index 5 and up) are added at run time by the fleet loop.
+
+import { SEPOLIA } from '../../core/chain';
+import type { TemplateId } from '../../core/types';
+import { formatSettings, type AgentSettings, type Family } from './records';
+
+export const PARENT = SEPOLIA.ensParent;
+export const fullName = (label: string): string => `${label}.${PARENT}`;
+
+export const HOUSE_LABEL = 'house';
+export const HOUSE_NAME = fullName(HOUSE_LABEL);
+
+/** Specialists hold a short lease that the network renews while they stay above the keep line. */
+export const SPECIALIST_LEASE_S = 24n * 3600n;
+/** What the house funds a newly spawned specialist with (USDC base units). */
+export const SPAWN_FUNDING = 5_000_000n;
+
+export interface AgentDef {
+  label: string;
+  /** HD index of its key in AGENT_MNEMONIC (house 0, specialists 1..99). */
+  index: number;
+  settings: AgentSettings;
+  /** Parent agent's label; null for the house agent. */
+  parent: string | null;
+  /** Short topic for the fleet tile. */
+  topic: string;
+}
+
+export const CORE_AGENTS: readonly AgentDef[] = [
+  { label: 'house', index: 0, settings: { family: 'all', margin: 0.05, maxPot: 10 }, parent: null, topic: 'every template' },
+  { label: 'pairs', index: 1, settings: { family: 'head-to-head', margin: 0.04, maxPot: 10 }, parent: 'house', topic: 'head-to-head pairs' },
+  { label: 'touch', index: 2, settings: { family: 'touch', margin: 0.04, maxPot: 10 }, parent: 'house', topic: 'touches and big moves' },
+  { label: 'moonshot', index: 3, settings: { family: 'moonshot', margin: 0.06, maxPot: 10 }, parent: 'house', topic: 'moonshots: small stakes on far lines' },
+  { label: 'rwa', index: 4, settings: { family: 'rwa', margin: 0.05, maxPot: 10 }, parent: 'house', topic: 'equities, metals and FX, when their markets are open' },
+];
+
+export const FAMILY_TOPIC: Record<Family, string> = {
+  all: 'every template',
+  'head-to-head': 'head-to-head pairs',
+  touch: 'touches and big moves',
+  moonshot: 'moonshots: small stakes on far lines',
+  rwa: 'equities, metals and FX, when their markets are open',
+  bell: 'above or below at the bell, and ranges',
+};
+
+/** Label stem for a specialist spawned for a family. */
+export const FAMILY_LABEL: Record<Family, string> = {
+  all: 'house',
+  'head-to-head': 'pairs',
+  touch: 'touch',
+  moonshot: 'moonshot',
+  rwa: 'rwa',
+  bell: 'bells',
+};
+
+const CRYPTO = new Set(['BTC/USD', 'ETH/USD', 'SOL/USD', 'DOGE/USD', 'XRP/USD', 'BNB/USD', 'HYPE/USD']);
+
+/** The family a question belongs to, for demand counting and who takes what. */
+export function familyOf(template: TemplateId, symbols: string[]): Family {
+  if (symbols.some((s) => !CRYPTO.has(s))) return 'rwa';
+  switch (template) {
+    case 'head-to-head':
+      return 'head-to-head';
+    case 'touch':
+    case 'big-move':
+      return 'touch';
+    case 'moonshot':
+      return 'moonshot';
+    case 'above-below':
+    case 'range':
+      return 'bell';
+  }
+}
+
+/** The plain-words description written to `agent-context` (ENSIP-26). */
+export function agentContext(def: { label: string; settings: AgentSettings; topic: string; parent: string | null }): string {
+  const who =
+    def.parent === null
+      ? 'The house agent of Ethereum Odds Network on Sepolia. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists under it.'
+      : `A specialist of Ethereum Odds Network on Sepolia for ${def.topic}, spawned by ${fullName(def.parent)}.`;
+  return `${who} Prices come from recent Pyth prices and volatility plus a margin. Settings: ${formatSettings(def.settings)}. Bet against it by taking its open offers on the board, over MCP or REST. Its results are in odds-record, written only by the settlement contract.`;
+}

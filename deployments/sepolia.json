@@ -41,8 +41,14 @@
       "index": 0,
       "owner": "0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C",
       "resolver": "0x3a1699768416456870499294554da8654C824789",
-      "expiry": 1799030100
-    }
+      "expiry": 1799030100,
+      "erc8004AgentId": 11653
+    },
+    "pairs": { "name": "pairs.odds-zzcvgh.eth", "index": 1, "owner": "0x3D7D03B8dB340Ea607D1328117EDC0B40F164CF3", "resolver": "0x6ffe6223CFFb3b967f9704816845Edc08305105A", "erc8004AgentId": 11654, "parent": "house.odds-zzcvgh.eth", "status": "active" },
+    "touch": { "name": "touch.odds-zzcvgh.eth", "index": 2, "owner": "0xf70c035b33C2A9a28f0c860d852d9a299F460df5", "resolver": "0x9EA284ADE6990B8d2C11C61485A35368987AE726", "erc8004AgentId": 11655, "parent": "house.odds-zzcvgh.eth", "status": "active" },
+    "moonshot": { "name": "moonshot.odds-zzcvgh.eth", "index": 3, "owner": "0x091AA96D9a3Cb79E0fFF0ADEC905dBC330C84670", "resolver": "0xF7C51A93EE6eC8E7C06B5E400Cc2739B4c4B25D6", "erc8004AgentId": 11656, "parent": "house.odds-zzcvgh.eth", "status": "active" },
+    "rwa": { "name": "rwa.odds-zzcvgh.eth", "index": 4, "owner": "0xcfD0c41e4a40488dEB627b8bCB997E25Bf3c10bb", "resolver": "0x9f2122063bfD45cFc952A546720b9d1DADB2dB8c", "erc8004AgentId": 11657, "parent": "house.odds-zzcvgh.eth", "status": "pruned", "note": "pruned 5 Dec 2026 by the fleet loop: unregistered in tx 0x67c489c972d421fc9a87670f1414ac9da6ca33549d8b55c9da022e8a5061384f" },
+    "bells": { "name": "bells.odds-zzcvgh.eth", "index": 5, "owner": "0x7B27D6749B5f68Ad261455b5161771F9c0284e8b", "resolver": "0x1E9Ea2A2Cdb7247b3c34D29CC0Cf2648989B21ba", "erc8004AgentId": 11658, "parent": "house.odds-zzcvgh.eth", "status": "active", "note": "spawned 5 Dec 2026 by the fleet loop on demand for above/below and range questions" }
   },
   "erc8004": {
     "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",

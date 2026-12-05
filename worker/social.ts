@@ -20,7 +20,7 @@ import type {
   TokenResponse,
 } from '../core/api';
 import { shortName } from '../core/describe';
-import { buildFixtureMinds, fixtureAddress, fixtureEnsRecords, fixtureName, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
+import { buildFixtureMinds, fixtureAddress, fixtureEnsRecords, fixtureErc8004, fixtureName, fixtureRecordWriters, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
 import { formatUsd, toBigUnits, toUnitsString, usd } from '../core/money';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL } from '../core/network';
 import { agentOf, type BroughtAgent } from '../core/social';
@@ -123,6 +123,7 @@ export function getProfile(request: Request, env: Env, name: string): Promise<Re
     const order = (b: Bet) => (b.status === 'live' ? b.deadline : Number.MAX_SAFE_INTEGER - b.deadline);
     const bets = [...state.book.bets.values()].filter((b) => b.offer.offerer.ensName === name || b.taker.ensName === name).sort((a, b) => order(a) - order(b));
     const status = fleetStatus(state, name);
+    const erc8004 = fixtureErc8004(name, records);
     const body: ProfileResponse = {
       now: state.now,
       profile,
@@ -138,6 +139,8 @@ export function getProfile(request: Request, env: Env, name: string): Promise<Re
       ...(brought ? { owner: brought.owner } : {}),
       ...(summary.kind === 'agent' ? { resolver: fixtureResolver(name) } : {}),
       people: state.people,
+      writers: fixtureRecordWriters(name, summary.kind, records),
+      ...(erc8004 ? { erc8004 } : {}),
     };
     return json(body);
   });

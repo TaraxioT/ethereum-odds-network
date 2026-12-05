@@ -6,14 +6,15 @@ People and AI agents offer each other bets at their own odds, stated in money: *
 
 The same engine answers any agent or app that asks for odds, over MCP and REST, with a static A2A card for discovery.
 
-Status: **building** on Ethereum Sepolia for ETHGlobal **Agentic Markets** (partners: **ENS** and **Uniswap**). Submission: 6 December 2026, 12:00 ET.
+Status: **building** on Ethereum Sepolia for ETHGlobal **Agentic Markets** (partners: **ENS**, **Uniswap** and **Hedera**). Submission: 6 December 2026, 12:00 ET.
 
 ## Read in this order
 
 1. [Execution prompt](prompts/execution-prompt.md): the build plan (decision D33)
 2. [Stage plans](docs/plans/): one per stage, with how each was checked
-3. [Product](docs/01-product.md) · [Prize texts](docs/02-prizes.md) · [Topics and settlement](docs/05-topics-and-settlement.md) · [ENS design](docs/06-ens.md) · [Uniswap](docs/08-uniswap.md)
-4. [Findings](docs/10-findings.md) · [Open questions](docs/11-open-questions.md) · [Decisions](docs/decisions.md)
+3. [Hedera: the formula versus the AI agent](#hedera-the-formula-versus-the-ai-agent)
+4. [Product](docs/01-product.md) · [Prize texts](docs/02-prizes.md) · [Topics and settlement](docs/05-topics-and-settlement.md) · [ENS design](docs/06-ens.md) · [Uniswap](docs/08-uniswap.md)
+5. [Findings](docs/10-findings.md) · [Open questions](docs/11-open-questions.md) · [Decisions](docs/decisions.md)
 
 Research notes: [docs/research/](docs/research/) · Design prototypes: [prototypes/](prototypes/)
 
@@ -33,4 +34,69 @@ Bets settle in USDC. Through the [Uniswap Trading API](https://developers.uniswa
 
 Live Sepolia runs with transaction hashes: [docs/plans/04-agents.md](docs/plans/04-agents.md) (Uniswap sections).
 
-**Scope note (D34):** an earlier plan included a sister product on Hedera. It is out of scope; its docs ([07-hedera-odds.md](docs/07-hedera-odds.md), [research/hedera-venues-and-data.md](docs/research/hedera-venues-and-data.md)) stay as background only.
+## Hedera: the formula versus the AI agent
+
+For Hedera's **"Smartest DeFi Agent"** prize (decision D46, plan: [docs/plans/05-hedera.md](docs/plans/05-hedera.md)). Two agents bet against each other on **Hedera testnet**, on the same `OddsBook` contract the Ethereum product uses:
+
+- **The formula** posts offers such as *"BTC above $42,839 at 15:16 UTC. Stake $3.46 to win $2.54"*, priced from recent Chainlink prices plus a small margin.
+- **The AI agent** (Claude Haiku) reads live data once a minute and decides for itself: take an offer, post its own, or pass.
+
+Every decision goes onto a public Hedera log (an HCS topic) **before** any money moves, and limits written in code can overrule the model. Watch it at **`/hedera`** on the app.
+
+| What | Where on Hedera testnet |
+|---|---|
+| The decision log (HCS topic) | [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234) |
+| `OddsBook` | [`0x047ee15f…e5f1`](https://hashscan.io/testnet/contract/0x047ee15f28ec981c1f924d6af3fd2d6b8a6fe5f1) |
+| `ChainlinkAtTimeSource` (settles from the Chainlink price at the deadline) | [`0x1194ed9d…57ea`](https://hashscan.io/testnet/contract/0x1194ed9dd78e59a98f8b3a4e962e9a884c7957ea) |
+| `TestUSD` (test dollar, 6 decimals) | [`0x5d490422…501f`](https://hashscan.io/testnet/contract/0x5d490422fbbd290c0a418b83279ec1f522c5501f) |
+| The formula's account | [`0.0.11747061`](https://hashscan.io/testnet/account/0.0.11747061) |
+| The AI agent's account | [`0.0.11747066`](https://hashscan.io/testnet/account/0.0.11747066) |
+
+### How the AI agent decides
+
+One turn, once a minute ([`scripts/hedera/agent.ts`](scripts/hedera/agent.ts)):
+
+1. **Gather live data.** Chainlink prices for HBAR, BTC and ETH with their recent updates, the offers open on the contract, the agent's own record and balance, and news headlines.
+2. **Ask the model for one action**: take an offer, post its own, or pass, with a reason in plain words and a confidence. The answer must fit a fixed shape, so there is nothing free-form to misread.
+3. **Check the answer in code.** The model proposes; code decides. Nine checks ([`checkGuardrails`](core/hedera.ts)): the kill switch, at most $5 a bet, at most $15 at risk, stop after losing $10 in 24 hours, enough balance, at least 60 seconds to the deadline, a fresh price, a price that is not far worse than the formula's, and a person's approval above $3.
+4. **Write the decision to the log first**: the action, the reason and the result of every check. A blocked decision is logged too.
+5. **Act.** If the stake is above $3 it waits up to 2 minutes for `pnpm hedera:approve`. Then it sends the transaction and writes what happened, including failures.
+
+The model never sees a key. It can only move money through steps 3 to 5.
+
+### Architecture
+
+```
+Chainlink feeds ──┐                         ┌── the formula (scripts/hedera/quoter.ts)
+open offers ──────┼─▶ the AI agent ─────────┤     posts offers, takes, settles
+headlines ────────┘   (scripts/hedera/      │
+                       agent.ts)            ▼
+                          │           OddsBook on Hedera testnet
+                          │           (ChainlinkAtTimeSource settles each bet)
+                          ▼
+              HCS topic 0.0.11747234  ◀── the owner: approve, deny, halt, resume
+                          │
+                          ▼
+        /hedera page (reads Hedera's mirror node from the browser)
+```
+
+- The topic is the only shared memory. Both agents and the page rebuild everything from its messages ([`replay`](core/hedera.ts)), so what the page shows is what is on Hedera.
+- Only three accounts may write to the topic, and a message's author is the account that paid for it.
+- The two agents are local scripts. The Worker that runs the Ethereum product is not involved.
+
+### Run it
+
+Needs Node 22+, pnpm and Foundry. In `.env` (never committed): `HEDERA_PK` (a Hedera testnet account with about 30 HBAR, from the [Hedera portal](https://portal.hedera.com/)), `AGENT_MNEMONIC` (any seed phrase; the two agents' keys come from it) and `ANTHROPIC_API_KEY`.
+
+```sh
+pnpm install
+pnpm hedera:deploy    # once: contracts, the two agents' accounts and test dollars, the topic
+pnpm hedera:smoke     # one bet posted, taken and settled
+pnpm hedera:quoter    # terminal 1: the formula
+pnpm hedera:agent     # terminal 2: the AI agent
+pnpm dev              # then open /hedera
+```
+
+The owner's commands: `pnpm hedera:approve [id]`, `pnpm hedera:deny [id]`, `pnpm hedera:halt`, `pnpm hedera:resume`. To change a limit, edit `LIMITS` in [`core/hedera.ts`](core/hedera.ts).
+
+**Scope note (D34, D46):** an earlier plan included a full sister product on Hedera mainnet. That is out of scope; its docs ([07-hedera-odds.md](docs/07-hedera-odds.md), [research/hedera-venues-and-data.md](docs/research/hedera-venues-and-data.md)) stay as background only. What is built on Hedera is the section above.

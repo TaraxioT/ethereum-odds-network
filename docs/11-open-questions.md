@@ -23,6 +23,13 @@ These are things to check, not tasks to schedule. Each says what it decides.
 - SaucerSwap and Stader data: which values can be read trustlessly on-chain, and which need a signed value posted to HCS.
 - Bonzo relaunch: watch for a date; liquidation questions return only when it reopens.
 
+## Hedera testnet agents (D46)
+
+- Where the two agents run during judging: they are local scripts, so a laptop has to stay on. Moving them into the Worker is not planned before the deadline.
+- How long 10 HBAR per agent lasts: about 1.1 HBAR a bet, plus a fraction of a cent per log message.
+- Whether the AI agent stays ahead now that the formula replaces offers when the price moves. The page's score since the change is the measure.
+- Not started: scheduled settlement (HIP-1215), x402 for paid data, and an on-chain identity (ERC-8004 or HCS-14).
+
 ## Interfaces
 Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md). Still open:
 - whether the MCP WebSocket transport proposal lands (WebSocket is not a standard MCP transport today, though Claude Code accepts it);

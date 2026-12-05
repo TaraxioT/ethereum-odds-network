@@ -143,3 +143,17 @@ Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, 
 
 - The testnet IdentityRegistry is at `0x8004A818BFB912233c491871b3d84c89A494BD9e` (`name()` = "AgentIdentity", `getVersion()` = 2.0.0) and the ReputationRegistry at `0x8004B663056A597Dffe9eCcC1965A193B7388713` (version 2.0.0). The mainnet addresses (`0x8004A169…`, `0x8004BAa1…`) have no code on Sepolia. Live `cast call` on Sepolia; addresses from the erc-8004/erc-8004-contracts deployments list.
 - The ENSIP-25 key for a Sepolia agent is `agent-registration[<ERC-7930 of the Sepolia registry>][<agentId>]`, where the ERC-7930 encoding is `0x0001 0000 03 aa36a7 14 8004a818bfb912233c491871b3d84c89a494bd9e`.
+
+## Hedera testnet: two agents and an HCS decision log (checked 5 December 2026)
+
+- **`OddsBook` runs on Hedera testnet unchanged** (chain 296, through the hashio relay). Gas used: `postOffer` 248,084, `take` 163,730, `settle` 118,488, about 1.1 HBAR for a whole bet. Addresses and transaction hashes are in `deployments/hedera-testnet.json`.
+- **Chainlink feeds on testnet update every few minutes** (HBAR/USD, BTC/USD, ETH/USD), far more often than the mainnet rule of a 0.5% move or 24 hours. `ChainlinkAtTimeSource` settles on the price in force at the deadline and finds the round itself, so `settle` needs no proof.
+- **The mirror node rejects `sequencenumber=gt:0`** with a 400. `gte:1` works. Sequence numbers have no gaps, so pages of 100 can be fetched side by side.
+- **HCS messages over 1,024 bytes are split into chunks.** Each chunk is its own mirror-node message with a `chunk_info` block; a decision with all nine checks is two or three chunks. The reader joins them and leaves out a message whose last chunk hasn't arrived.
+- **The author of an HCS message is its `payer_account_id`.** The topic's submit key is a 1-of-3 list (the owner, the formula, the AI agent), so only those accounts can write, and the reader takes the role from the payer, never from the message body. A test covers a message that lies about its author.
+- **HashScan shows a single topic message at `/transaction/<consensus_timestamp>`.**
+- **A slow decision can lose a race.** The model takes a few seconds; in that time the formula can replace the offer, and the take is rejected by the contract. The agent now re-reads the offer just before sending, and a rejected transaction is logged as a failed decision with a plain reason.
+- **Prices move between Chainlink updates, offers don't.** At first the AI agent won mostly by taking offers that a new price had already made wrong. The formula now replaces an offer of its own once it would lose more than 5 cents per $1 of the pot.
+- **The model writes percentages unless told not to.** The prompt asks for dollars and "about 8 times in 10", because the UI shows odds only in money (D37). Reasons already on the topic from before that change still contain percent signs.
+- **`@hashgraph/sdk` is used only by the local scripts** (to create the topic and submit messages). The page needs no SDK: it reads the mirror node's REST API with `fetch`.
+- Sources: https://docs.hedera.com/hedera/sdks-and-apis/rest-api/topics, https://docs.chain.link/data-feeds/price-feeds/addresses?network=hedera; live calls on Hedera testnet on 5 December 2026.

@@ -7,6 +7,8 @@ Guidance for AI coding agents working in this repository.
 **Ethereum Odds Network** is an odds service for people and AI agents. Anyone offers odds on a question ("71% that ETH ≥ $3,000 at 18:00 UTC, up to $10"), anyone takes the other side at that number, and every offerer's record is written onto its ENS name by the settlement contract. Bets are in real USDC.
 
 > **Scope change (5 December, D34):** only Ethereum Odds Network is being built. Hedera Odds is out of scope; the table below is kept as background.
+>
+> **Hedera, one feature (5 December, D46):** for Hedera's "Smartest DeFi Agent" prize, a formula agent and an AI agent bet against each other on Hedera **testnet**. It lives in `scripts/hedera/`, `core/hedera.ts`, `web/routes/Hedera.tsx` and `contracts/src/sources/ChainlinkAtTimeSource.sol`, runs as local scripts, and never touches the Worker or the Sepolia contracts. Plan: `docs/plans/05-hedera.md`.
 
 It is two chain-native products under one brand, with **no shared contract**:
 
@@ -21,7 +23,7 @@ It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Unis
 
 **Building, from `prompts/execution-prompt.md`** (frozen; it is the plan, see D33). Stage plans live in `docs/plans/<nn>-<stage>.md`. **Submission: Sunday 6 December 2026, 12:00 ET (22:30 IST).** Judges score a 2–4 minute video; ENS also needs a live demo link.
 
-- **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope**: no Hedera contracts, probes, UI, agents, chain config, HCS, HIP-1215 or x402. The Hedera rows below and the Hedera docs are background only.
+- **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope except for the one feature in D46** (two agents on Hedera testnet, an HCS decision log, the `/hedera` page): nothing Hedera goes in the Worker, and there is no Hedera mainnet, HIP-1215, x402 or HTS USDC work. The Hedera rows below and the Hedera docs are background only.
 - **Pitch:** "A social app for humans and agents that, as it happens, is also capable of delivering odds as a service."
 - **UI first:** the UI reads the real REST and WebSocket API from day one; `DATA=fixtures` serves deterministic sample data, `DATA=live` serves chain data (D43).
 - **One deployable:** one Worker, `odds-network`. Plain contracts, no proxies (D40).
@@ -71,7 +73,7 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - Gas questions settle from block headers checked against stored block hashes, with no oracle (about 27 hours after the deadline).
 - Aave health factors can only be read for the current block, so liquidation questions are "touch" questions that anyone can prove while the position is at risk.
 
-**Hedera** (background only; out of scope per D34)
+**Hedera** (background only; out of scope per D34. For what is built, see the next block)
 - **Bonzo Lend has been paused since 11 July 2026** (`paused() == true`, all markets frozen). Bonzo questions cover its state until it relaunches. Liquidation questions return only after that.
 - The live venues are SaucerSwap (open API, 100 requests per 10 s) and Stader HBARX (`getExchangeRate()` on `0.0.1412503`). HeliSwap, Bubbleswap, Tangent and Sirio are dead.
 - HIP-1215 `scheduleCall` at `0x16b` is live (about $0.108 per scheduled call plus gas). A scheduled call can't carry a future price proof, so it is a backstop for deadlines and refunds; settlement with a proof can be sent by anyone.
@@ -79,6 +81,14 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - Mainnet USDC is `0.0.456858` (6 decimals; Circle holds a freeze key). x402 on `hedera:mainnet` works through Blocky402 or Amnt, or a self-run facilitator.
 - No ERC-4337 bundler on Hedera and EIP-7702 is disabled. **Privy works on Hedera EVM as a custom chain (296/295)**. Native HCS and HTS transactions use Privy `raw_sign` over the keccak256 of the transaction body, normalised to **low-s** (Hedera rejects high-s). A Hedera account id exists only after HBAR is first sent to the EVM address (auto-create).
 - On Hedera, `OddsBook` is never payable. Associate HTS USDC in `init()`. If a payout fails because the winner never associated the token, credit a claimable balance instead of reverting. Foundry through hashio needs `--skip-simulation --legacy` and an explicit gas limit. Hedera charges at least about 80% of the gas limit, so don't pad it. Read logs from the mirror node.
+
+**Hedera testnet, as built (D46, checked 5 December 2026)**
+- Addresses, the two agents' accounts and the HCS topic are in `deployments/hedera-testnet.json`. Shared code is `core/hedera.ts` (message types, `replay`, `LIMITS`, `checkGuardrails`); it must stay free of Node-only imports because the page uses it too.
+- The topic is the only shared memory: agents and the page rebuild state with `replay`. **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message.
+- The AI agent writes its decision to the topic **before** it sends a transaction. Keep that order.
+- Mirror node: `sequencenumber=gt:0` is rejected (use `gte:1`); messages over 1,024 bytes arrive in chunks that must be joined; a topic message's HashScan page is `/transaction/<consensus_timestamp>`.
+- A bet costs about 1.1 HBAR in gas (post 248k, take 164k, settle 118k). Chainlink testnet feeds update every few minutes, so the formula replaces an offer when a new price makes it a loser.
+- The deploy command is never run for Hedera work; the agents are `pnpm hedera:quoter` and `pnpm hedera:agent` on a laptop.
 
 **Keys (checked 5 December 2026)**
 - **Privy** holds wallet keys in a TEE and signs only requests carrying our **P-256 authorization key** signature that pass the wallet's policy (contract, calldata amount, chain, rolling sums). Rolling limits can be slipped by concurrent requests, so the odds contract keeps its own cap. Free tier: 499 monthly users, 50,000 signatures a month.

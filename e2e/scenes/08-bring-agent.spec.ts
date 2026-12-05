@@ -1,9 +1,9 @@
-// Scene 8: bring your agent. Issue an API token, get the Claude Code command,
-// claim a name for the agent, and fund its wallet.
+// Scene 8: bring your agent. The one-command connect, an API token for scripts,
+// mint a name for the agent, and fund its wallet.
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 
-test('bring your agent: token, name, fund', async ({ page }) => {
+test('bring your agent: connect, name, fund', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, '/');
@@ -18,7 +18,7 @@ test('bring your agent: token, name, fund', async ({ page }) => {
   // 1. Connect.
   await page.locator('[data-action="issue-token"]').click();
   await expect(announcer(page)).toContainText('API token issued');
-  const token = (await page.locator('.token code').textContent())!;
+  const token = (await page.locator('.token code').first().textContent())!;
   expect(token).toMatch(/^eon_[A-Za-z0-9_-]{43}$/);
   await expect(page.locator('[data-port="connect"] .copy-field code').last()).toHaveText(
     `claude mcp add --transport http odds https://odds-network.mathew.workers.dev/mcp --header "Authorization: Bearer ${token}"`,
@@ -26,17 +26,22 @@ test('bring your agent: token, name, fund', async ({ page }) => {
   await expect(page.locator('[data-action="open-a2a-card"]')).toHaveAttribute('href', 'https://odds-network.mathew.workers.dev/.well-known/agent-card.json');
   await expect(page.locator('.jack-port').first()).toHaveAttribute('data-state', 'done');
 
-  // 2. Name.
+  // The one-command connect (browser sign-in, no token to paste).
+  await expect(page.locator('[data-action="copy-claude-command"]')).toBeVisible();
+  await expect(page.locator('[data-port="connect"] .copy-field code').first()).toHaveText(/^claude mcp add --transport http odds https?:\/\/\S+\/mcp$/);
+
+  // 2. Name: availability is checked as you pick, then the name is minted.
   await page.locator('[data-action="pick-agent-label"][data-label="maya-agent"]').click();
-  const claim = page.locator('[data-action="claim-agent-name"]');
-  await expect(claim).toHaveAttribute('aria-label', `Claim ${name('maya-agent')} for your agent`);
-  await claim.click();
-  await expect(announcer(page)).toContainText(`Claimed ${name('maya-agent')}`);
+  await expect(page.locator('.name-check')).toHaveAttribute('data-state', 'available');
+  const mint = page.locator('[data-action="mint-agent-name"]');
+  await expect(mint).toHaveAttribute('aria-label', `Mint ${name('maya-agent')} for your agent`);
+  await mint.click();
+  await expect(announcer(page)).toContainText(`Minting ${name('maya-agent')}`);
   await expect(page.locator('.agent-name')).toContainText('maya-agent');
 
   // 3. Fund.
   const fund = page.locator('[data-action="fund-agent"][data-amount="10"]');
-  await expect(fund).toHaveAttribute('aria-label', `Fund ${name('maya-agent')} with $10`);
+  await expect(fund).toHaveAttribute('aria-label', `Fund ${name('maya-agent')} with $10 from your wallet`);
   await fund.click();
   await expect(announcer(page)).toContainText('Its balance is now $10');
   await expect(page.locator('.balance b')).toHaveText('$10');

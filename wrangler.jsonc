@@ -4,8 +4,7 @@
   "account_id": "a22fe9411b81705409eb7cdf9be367e3",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  // global_fetch_strictly_public: the OAuth provider fetches clients' metadata documents (CIMD) safely.
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "compatibility_flags": ["nodejs_compat"],
   "observability": {
     "enabled": true,
     "traces": { "enabled": true }

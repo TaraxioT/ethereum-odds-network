@@ -1034,12 +1034,7 @@
   margin-top: 8px;
 }
 
-.token-alt summary {
-  cursor: pointer;
-  color: var(--text-2);
-}
-
-.token-alt[open] {
+.token-alt {
   display: flex;
   flex-direction: column;
   gap: 10px;

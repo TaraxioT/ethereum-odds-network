@@ -86,8 +86,8 @@ export function ConnectPage() {
           ))}
           <span className="field-label">MCP server</span>
           <CopyField value={c?.mcpUrl ?? ''} label="the MCP server address" action="copy-mcp-url" />
-          <details className="token-alt" open={!!token}>
-            <summary className="small">Or an API token (scripts, clients without browser sign-in)</summary>
+          <div className="token-alt">
+            <span className="field-label">Or an API token (scripts, clients without browser sign-in)</span>
             {token ? (
               <div className="token" data-state="issued">
                 <span className="field-label">Your token, shown once</span>
@@ -100,7 +100,7 @@ export function ConnectPage() {
                 Issue API token
               </button>
             )}
-          </details>
+          </div>
           <p className="small">
             A2A card:{' '}
             <a href={c?.a2aUrl} target="_blank" rel="noreferrer" data-action="open-a2a-card" aria-label="Open the A2A agent card">

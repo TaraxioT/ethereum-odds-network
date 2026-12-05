@@ -73,7 +73,10 @@ export function providerFor(origin: string, app: ExportedHandler<Env>): OAuthPro
     clientRegistrationEndpoint: '/oauth/register',
     scopesSupported: [OAUTH_SCOPE, 'offline_access'],
     requiredScopes: [OAUTH_SCOPE],
-    clientIdMetadataDocumentEnabled: true,
+    // Dynamic client registration only. Client ID Metadata Documents are off: Codex's document
+    // (chatgpt.com) answers a Worker's fetch with 403 (checked 5 Dec 2026), and clients that see
+    // CIMD advertised pick it over DCR. Claude Code and Codex both register dynamically.
+    clientIdMetadataDocumentEnabled: false,
     accessTokenTTL: 3600,
     refreshTokenTTL: 30 * 24 * 3600,
     resourceMetadata: { resource, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Ethereum Odds Network' },

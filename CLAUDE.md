@@ -39,7 +39,7 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - **No email addresses or personal details** in any file. The repo is public.
 - **Pull requests from agents, small fixes on `main`.** Feature-sized work goes to an agent on a branch and a pull request that the lead squash-merges after CI; small fixes are committed straight to `main`. `main` must always build. Commit often with small, clear messages.
 - **Every UI action is drivable by Claude**: a real button with an outcome `aria-label`, a `data-action`, `data-state` on components, and an `aria-live` announcer. Don't move anything a demo scene clicks.
-- **No chatbot UI.** Humans get a precise board UI. Agents get protocols: remote MCP with an API token (issued after Privy sign-in), REST, a WebSocket event feed, and a static A2A card (D42). No OAuth, no WebMCP.
+- **No chatbot UI.** Humans get a precise board UI. Agents get protocols: remote MCP with OAuth sign-in (D47; API tokens still work), REST, a WebSocket event feed, and a static A2A card. No WebMCP.
 - **Odds only in money** ("Stake $2 to win $10"); never percentages or "4 to 1" (D37).
 - **People's agents run on their own models and subscriptions.** The network supplies tools, data and settlement, and never pays for other people's inference.
 - **Odds on anything.** Topics are plug-ins (data source + condition + time + who checks the answer). Breadth across venues is wanted. Don't cut topics to simplify.

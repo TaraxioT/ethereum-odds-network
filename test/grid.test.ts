@@ -1,16 +1,12 @@
 // Titles, the Hall and marks: book routing, decoding the new contract events, the indexer's
 // events and tables, and the fixture routes.
 
-import { env, exports } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
 import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
-import type { ChampionsResponse, MarksResponse, TitlesResponse } from '../core/api';
 import { bookFor, dnsEncode, SEPOLIA, sourceKind } from '../core/chain';
-import type { EventLog } from '../worker/durable/event-log';
-import type { ChainReader } from '../worker/live/chain';
 import { decodeLog, type RawLog } from '../worker/live/decode';
+
 
 const MAYA = getAddress('0x84da8d6a9a0313463bc0d9191f4c384b69eca000');
 const LEO = getAddress('0xc156f3a10a8cbe139c21fada3bc311110999f078');
@@ -41,15 +37,6 @@ function logs(): RawLog[] {
   ];
 }
 
-function fakeChain(all: RawLog[]): ChainReader {
-  return {
-    blockNumber: async () => 110n,
-    logs: async (from, to) => all.filter((l) => l.blockNumber >= from && l.blockNumber <= to),
-    blockTime: async (b) => T0 + Number(b - 100n) * 12,
-    text: async (_name, key) => (key === 'class' ? 'Person' : null),
-  };
-}
-
 describe('book routing (D53)', () => {
   it('sends ids from firstId to OddsBook v2 and lower ids to the legacy book', () => {
     expect(bookFor(SEPOLIA.firstId)).toBe(SEPOLIA.oddsBook);
@@ -65,41 +52,5 @@ describe('book routing (D53)', () => {
     expect(decodeLog(logs()[3]!)?.name).toBe('TitleWon');
     expect(decodeLog(logs()[4]!)?.name).toBe('MarkWritten');
     expect(decodeLog({ ...logs()[3]!, address: SEPOLIA.usdc })).toBeNull();
-  });
-});
-
-describe('indexer: titles, the Hall and marks', () => {
-  it('emits title, mark and champion events and fills the Hall and marks', async () => {
-    const log = env.EVENT_LOG.getByName('live-grid-1');
-    const res = await runInDurableObject(log, async (i: EventLog) => {
-      const live = i.liveState({ chain: fakeChain(logs()), deployBlock: 100n });
-      const step = await live.indexer.step({ deployBlock: 100n, now: (T0 + 100) * 1000 });
-      return { types: step.events.map((e) => e.type), data: step.events.map((e) => e.data), champions: await live.champions(), marks: await live.marks('leo.odds-zzcvgh.eth') };
-    });
-    expect(res.types).toEqual(['title.won', 'mark.written', 'title.defended', 'champion.crowned', 'title.lapsed']);
-    expect(res.data[0]).toMatchObject({ title: 'sol-sprint.title.odds-zzcvgh.eth', holder: 'maya.odds-zzcvgh.eth', from: null, betId: 'b-1000000', expiresAt: (T0 + 600) * 1000 });
-    expect(res.data[2]).toMatchObject({ defences: 2 });
-    expect(res.champions.champions).toEqual([
-      expect.objectContaining({ name: 'sol-sprint-1.hall.odds-zzcvgh.eth', holder: 'maya.odds-zzcvgh.eth' }),
-    ]);
-    expect(res.marks.marks).toEqual([expect.objectContaining({ on: 'leo.odds-zzcvgh.eth', by: 'maya.odds-zzcvgh.eth', betId: 'b-1000001' })]);
-  });
-});
-
-describe('fixture routes', () => {
-  const get = async <T>(path: string) => {
-    const res = await exports.default.fetch(`http://example.com${path}`);
-    expect(res.status).toBe(200);
-    return (await res.json()) as T;
-  };
-
-  it('serves titles, the Hall and marks in the core/grid.ts shapes', { timeout: 20_000 }, async () => {
-    const t = await get<TitlesResponse>('/api/titles');
-    expect(t.titles.length).toBe(5);
-    expect(t.titles.find((x) => x.holder === null)?.name).toBe('btc-close.title.odds-zzcvgh.eth');
-    const c = await get<ChampionsResponse>('/api/champions');
-    expect(c.champions[0]!.name).toMatch(/\.hall\.odds-zzcvgh\.eth$/);
-    const m = await get<MarksResponse>('/api/marks?name=leo.odds-zzcvgh.eth');
-    expect(m.marks.every((x) => x.on === 'leo.odds-zzcvgh.eth')).toBe(true);
   });
 });

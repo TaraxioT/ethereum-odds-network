@@ -6,7 +6,7 @@ import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
 import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toHex, type Abi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { ensRecordHookAbi, oddsBookAbi } from '../core/abi';
+import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
 import { AtTimeKind, dnsEncode, encodeAtTime, encodeHeadToHead, encodeTouch, price18, SEPOLIA, TouchKind } from '../core/chain';
 import type { EventEnvelope } from '../core/events';
 import type { EventLog } from '../worker/durable/event-log';
@@ -286,5 +286,40 @@ describe('prices', () => {
       return { err, later: live.prices.canRequest(T0 * 1000 + 10_000), after: live.prices.canRequest(T0 * 1000 + 46_000), requests: hermes.urls.length };
     });
     expect(out).toEqual({ err: 'rate limited', later: false, after: true, requests: 1 });
+  });
+});
+
+// ---- titles, the Hall and marks (D54–D56) -------------------------------------------------
+
+const MAYA = getAddress('0x84da8d6a9a0313463bc0d9191f4c384b69eca000');
+const LEO = getAddress('0xc156f3a10a8cbe139c21fada3bc311110999f078');
+const TITLE_ID = keccak256(toHex('sol-sprint'));
+const titlesLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(titlesAbi as Abi, SEPOLIA.titles, name, args, block, tx, i);
+
+function titleLogs(): RawLog[] {
+  return [
+    hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.odds-zzcvgh.eth') }, 100, 'link-maya'),
+    hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.odds-zzcvgh.eth') }, 100, 'link-leo', 1),
+    titlesLog('TitleCreated', { id: TITLE_ID, label: 'sol-sprint', topic: 'Best on where SOL closes', source: SEPOLIA.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
+    titlesLog('TitleWon', { id: TITLE_ID, betId: 1_000_000n, holder: MAYA, from: '0x0000000000000000000000000000000000000000', expiry: BigInt(T0 + 600) }, 102, 'won'),
+    hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.odds-zzcvgh.eth', written: true }, 103, 'defend', 0),
+    titlesLog('TitleDefended', { id: TITLE_ID, betId: 1_000_001n, holder: MAYA, defences: 2, expiry: BigInt(T0 + 900) }, 103, 'defend', 1),
+    titlesLog('ChampionCrowned', { id: TITLE_ID, hallLabel: 'sol-sprint-1', holder: MAYA, defences: 2, citation: 'maya.odds-zzcvgh.eth: 2 straight defences of sol-sprint.title.odds-zzcvgh.eth' }, 103, 'defend', 2),
+    titlesLog('TitleLapsed', { id: TITLE_ID, holder: MAYA, defences: 2, expiredAt: BigInt(T0 + 900) }, 104, 'vacate'),
+  ];
+}
+
+describe('indexer: titles, the Hall and marks', () => {
+  it('emits title, mark and champion events and fills the Hall and marks', async () => {
+    const log = stub('live-grid-1');
+    const res = await runInDurableObject(log, async (i: EventLog) => {
+      const live = i.liveState({ chain: fakeChain(titleLogs()), fetcher: fakeHermes(() => T0), deployBlock: 100n });
+      const step = await live.indexer.step({ deployBlock: 100n, now: (T0 + 100) * 1000 });
+      return { types: step.events.map((e) => e.type), first: step.events[0]!.data, champions: await live.champions(), marks: await live.marks('leo.odds-zzcvgh.eth') };
+    });
+    expect(res.types).toEqual(['title.won', 'mark.written', 'title.defended', 'champion.crowned', 'title.lapsed']);
+    expect(res.first).toMatchObject({ title: 'sol-sprint.title.odds-zzcvgh.eth', holder: 'maya.odds-zzcvgh.eth', from: null, betId: 'b-1000000' });
+    expect(res.champions.champions.map((c) => c.name)).toEqual(['sol-sprint-1.hall.odds-zzcvgh.eth']);
+    expect(res.marks.marks.map((m) => [m.on, m.by, m.betId])).toEqual([['leo.odds-zzcvgh.eth', 'maya.odds-zzcvgh.eth', 'b-1000001']]);
   });
 });

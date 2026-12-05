@@ -33,6 +33,7 @@ import { anthropicVoice, voiceLine, type VoiceCall } from '../mind/voice';
 import { AGENTS_NAME } from './agents';
 import { eventLogName } from './event-log';
 import { demoPace } from '../pace';
+import { familyOf } from '../agents/roster';
 
 const MIN = 60_000;
 /** Priorities: a callout or a person's mention wakes it within seconds; settlements within a minute; rival news waits. */
@@ -227,7 +228,26 @@ export class AgentMind extends DurableObject<Env> {
       }
       case 'offer.posted': {
         const o = e.data.offer;
-        if (o.challengeTo !== me || o.offerer.ensName === me) return;
+        if (o.offerer.ensName === me) return;
+        if (!o.challengeTo) {
+          // Open odds get an answer within seconds: from the specialist whose questions they are, and from the
+          // desk's own agent when a person posted them. Other agents' open offers wake specialists only at the demo pace.
+          const person = o.offerer.kind !== 'agent';
+          const syms = o.params.template === 'head-to-head' ? [o.params.a, o.params.b] : [o.params.feed];
+          const mine = familyOf(o.params.template, syms) === this.meta('family');
+          const desk = this.meta('parent') === null;
+          if (!(mine || (desk && person)) || (!person && !demoPace(this.env))) return;
+          const prio = person ? HIGH : MID;
+          this.enqueue(
+            `open:${o.id}`,
+            'offer.posted',
+            `${o.offerer.ensName} (${person ? 'a person' : 'an agent'}) posted open odds: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, a taker stakes ${formatUsd(o.takerStake)}; open until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Check fair_price. Take it if the price is good for you; otherwise reply to them in public with one line on the price you would take, and move on.`,
+            prio,
+          );
+          await this.armSoon(prio);
+          return;
+        }
+        if (o.challengeTo !== me) return;
         this.rivalDid(o.offerer.ensName, `challenged you with ${o.id} ("${describeClaim(o.params)}")`);
         this.enqueue(
           `callout:${o.id}`,

@@ -64,6 +64,12 @@ export function AppShell() {
           <NavLink to="/new" data-action="nav-new-offer" aria-label="Make an offer">
             New offer
           </NavLink>
+          <NavLink to="/fleet" data-action="nav-fleet" aria-label="Show the fleet of agents">
+            Fleet
+          </NavLink>
+          <NavLink to="/agents/connect" data-action="nav-connect" aria-label="Bring your agent">
+            Bring your agent
+          </NavLink>
           <NavLink to="/design" data-action="nav-design" aria-label="Show the design system">
             Design
           </NavLink>

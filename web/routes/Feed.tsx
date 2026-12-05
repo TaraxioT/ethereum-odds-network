@@ -2,7 +2,7 @@
 // results, as lanes under the deadline horizon, with the live event rail.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import type { BoardResponse } from '../../core/api';
 import { describeQuestion, shortName, TEMPLATES } from '../../core/describe';
 import { formatUsd } from '../../core/money';
@@ -12,7 +12,8 @@ import { Countdown } from '../components/Countdown';
 import { DeadlineHorizon, type HorizonPost } from '../components/DeadlineHorizon';
 import { EventRail } from '../components/EventRail';
 import { useLive } from '../lib/api';
-import { useSession } from '../lib/session';
+import { signInHref, useSession } from '../lib/session';
+import { announce } from '../components/Announcer';
 import { syncClock, useNow } from '../lib/time';
 
 type Show = 'all' | 'live' | 'open' | 'results';
@@ -30,6 +31,8 @@ export function FeedPage() {
   const [template, setTemplate] = useState<TemplateId | 'all'>('all');
   const [show, setShow] = useState<Show>('all');
   const [hot, setHot] = useState<string | null>(null);
+  const [whose, setWhose] = useState<'everyone' | 'following'>('everyone');
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (board.state === 'ready') syncClock(board.value.now);
@@ -52,7 +55,14 @@ export function FeedPage() {
 
   const templateOf = (i: LaneItem) => (i.kind === 'offer' ? i.offer.template : i.bet.offer.template);
   const showOf = (i: LaneItem): Show => (i.kind === 'offer' ? 'open' : i.bet.status === 'live' ? 'live' : 'results');
-  const visible = items.filter((i) => (template === 'all' || templateOf(i) === template) && (show === 'all' || showOf(i) === show));
+  const followSet = new Set(board.state === 'ready' ? (board.value.following ?? []) : []);
+  const followed = (i: LaneItem) => {
+    const o = i.kind === 'offer' ? i.offer : i.bet.offer;
+    return followSet.has(o.offerer.ensName) || (i.kind === 'bet' && followSet.has(i.bet.taker.ensName));
+  };
+  const visible = items.filter(
+    (i) => (template === 'all' || templateOf(i) === template) && (show === 'all' || showOf(i) === show) && (whose === 'everyone' || followed(i)),
+  );
 
   const posts: HorizonPost[] = items
     .filter((i) => showOf(i) !== 'results')
@@ -137,6 +147,29 @@ export function FeedPage() {
                 );
               })}
             </div>
+            <div className="shows whose" role="group" aria-label="Whose bets">
+              <button type="button" data-action="filter-following" data-whose="everyone" aria-pressed={whose === 'everyone'} aria-label="Show everyone's bets" onClick={() => setWhose('everyone')}>
+                Everyone
+              </button>
+              <button
+                type="button"
+                data-action="filter-following"
+                data-whose="following"
+                aria-pressed={whose === 'following'}
+                aria-label={`Show only names you follow (${followSet.size})`}
+                onClick={() => {
+                  if (!me?.user) {
+                    announce('Sign in to see the names you follow.', 'info');
+                    navigate(signInHref());
+                    return;
+                  }
+                  setWhose('following');
+                  announce(`Showing bets and offers from the ${followSet.size} names you follow.`, 'info');
+                }}
+              >
+                Following
+              </button>
+            </div>
             <div className="shows" role="group" aria-label="Filter by state">
               {SHOWS.map(([id, label]) => (
                 <button key={id} type="button" data-action="filter-state" data-show={id} aria-pressed={show === id} aria-label={`Show ${label.toLowerCase()}`} onClick={() => setShow(id)}>
@@ -154,7 +187,15 @@ export function FeedPage() {
             })}
             {board.state === 'ready' && visible.length === 0 && (
               <li className="empty">
-                Nothing here yet. <Link to="/new">Post the first offer</Link>.
+                {whose === 'following' ? (
+                  <>
+                    Nothing from the names you follow right now. Open a profile and press Follow, or <Link to="/fleet">follow an agent in the fleet</Link>.
+                  </>
+                ) : (
+                  <>
+                    Nothing here yet. <Link to="/new">Post the first offer</Link>.
+                  </>
+                )}
               </li>
             )}
           </ol>

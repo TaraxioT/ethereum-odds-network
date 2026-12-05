@@ -15,6 +15,7 @@ import { IdentityDisc } from '../components/IdentityDisc';
 import { PriceTrail } from '../components/PriceTrail';
 import { SettlementBurst } from '../components/SettlementBurst';
 import { SidePool } from '../components/SidePool';
+import { Reactions, ShareToX, shareText } from '../components/Social';
 import { ApiError, postJson, useLive } from '../lib/api';
 import { betState, leanLine, usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
@@ -46,7 +47,10 @@ function Side({ party, side, stake, win, claim, people, mark }: { party: Party; 
   );
 }
 
-const REACTIONS = ['🔥', '👀', '😬', '🎯'];
+/** "this hour" when the deadline is under an hour away, else "by 19:12 UTC". */
+function whenWords(deadline: number, now: number): string {
+  return deadline > now && deadline - now <= 60 * 60_000 ? 'this hour' : `by ${formatDeadline(deadline, now)}`;
+}
 
 export function BetPage() {
   const { id = '' } = useParams();
@@ -190,17 +194,27 @@ export function BetPage() {
           busy={busy}
           onSideBet={sideBet}
         />
-        <section className="panel reactions" aria-label="Reactions">
+        <section className="panel reactions" aria-label="Reactions and sharing">
           <h3>Reactions</h3>
-          <div className="react-row">
-            {REACTIONS.map((r) => (
-              <button key={r} type="button" className="react" data-action="react" data-emoji={r} disabled aria-label={`React ${r} to this bet (coming soon)`}>
-                <span aria-hidden="true">{r}</span>
-                <span className="num">{reactions[r] ?? 0}</span>
-              </button>
-            ))}
+          <Reactions betId={bet.id} counts={reactions} mine={res.value.myReactions ?? []} onChange={res.reload} />
+          <div className="share-row">
+            <ShareToX
+              text={shareText({
+                viewer,
+                offerer: bet.offer.offerer.ensName,
+                taker: bet.taker.ensName,
+                claim: describeClaim(bet.offer.params),
+                other: describeOtherSide(bet.offer.params),
+                when: whenWords(bet.deadline, now),
+                offererStake: formatUsd(bet.offer.offererStake),
+                takerStake: formatUsd(bet.offer.takerStake),
+                pot: formatUsd(pot),
+              })}
+              url={`${location.origin}/bet/${bet.id}`}
+              label={`Share this bet to X: ${bet.offer.offerer.ensName} vs ${bet.taker.ensName}`}
+            />
+            <span className="muted small">A post with the bet and its link. No images.</span>
           </div>
-          <p className="muted small">Reactions and share to X arrive with profiles.</p>
           {bet.settleTx && (
             <p className="small">
               Settlement transaction <code className="num">{bet.settleTx.slice(0, 10)}…{bet.settleTx.slice(-6)}</code>

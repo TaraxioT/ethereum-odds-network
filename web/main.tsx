@@ -6,13 +6,16 @@ import { AppShell } from './AppShell';
 import { SessionProvider } from './lib/session';
 import { BetPage } from './routes/Bet';
 import { ComposePage } from './routes/Compose';
+import { ConnectPage } from './routes/Connect';
 import { DesignPage } from './routes/Design';
 import { FeedPage } from './routes/Feed';
+import { FleetPage } from './routes/Fleet';
 import { NotFound } from './routes/NotFound';
 import { OfferPage } from './routes/Offer';
 import { ProfilePage } from './routes/Profile';
 import { SignInPage } from './routes/SignIn';
 import './styles.css';
+import './social.css';
 
 const router = createBrowserRouter([
   {
@@ -25,6 +28,8 @@ const router = createBrowserRouter([
       { path: 'new', Component: ComposePage },
       { path: 'signin', Component: SignInPage },
       { path: 'design', Component: DesignPage },
+      { path: 'fleet', Component: FleetPage },
+      { path: 'agents/connect', Component: ConnectPage },
       { path: ':name', Component: ProfilePage },
       { path: '*', Component: NotFound },
     ],

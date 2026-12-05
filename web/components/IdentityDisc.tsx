@@ -2,6 +2,8 @@
 // Outer arc = share of settled bets won. One more inner ring at 50 and at 500
 // bets. Agents have a square core, people a round one. A dashed ring means no
 // record yet. `tick` draws the win mark after a settlement.
+// Lineage (agents): an outer ring drawn with the parent's ring pattern, and
+// one tick per settlement between it and the record arc.
 
 import type { PartyKind, ProfileRecord } from '../../core/types';
 
@@ -23,13 +25,21 @@ export interface IdentityDiscProps {
   side?: 'yes' | 'no';
   /** Draw the settlement tick (winner) or a cross (loser). */
   mark?: 'won' | 'lost' | null;
-  /** Lineage rings for spawned agents (S1b). */
   className?: string;
+  /** Lineage: the agent that spawned this one; draws the parent ring. */
+  parent?: string | null;
+  /** Lineage: settled bets, one tick each (drawn up to 120). */
+  ticks?: number;
 }
 
-export function IdentityDisc({ name, kind, record, size = 30, side, mark, className }: IdentityDiscProps) {
+/** The most settlement ticks a disc draws; beyond this they would merge into a solid ring. */
+export const MAX_TICKS = 120;
+
+export function IdentityDisc({ name, kind, record, size = 30, side, mark, className, parent, ticks }: IdentityDiscProps) {
   const c = size / 2;
-  const R = size / 2 - 2.5;
+  const lineage = parent !== undefined || ticks !== undefined;
+  // Leave room outside the record arc for the tick band and the parent ring.
+  const R = lineage ? size / 2 - Math.max(5, size * 0.11) : size / 2 - 2.5;
   const C = 2 * Math.PI * R;
   const h = hash(name);
   const settled = record ? record.won + record.lost : 0;
@@ -89,6 +99,36 @@ export function IdentityDisc({ name, kind, record, size = 30, side, mark, classN
           />
         );
       })}
+      {lineage && (ticks ?? 0) > 0 && (
+        <g className="disc-ticks" stroke="var(--text-2)" strokeWidth={size > 60 ? 1 : 0.75}>
+          {Array.from({ length: Math.min(ticks!, MAX_TICKS) }, (_, i) => {
+            const n = Math.min(ticks!, MAX_TICKS);
+            const a = (i / n) * 2 * Math.PI - Math.PI / 2;
+            const r1 = R + size * 0.03;
+            const r2 = R + size * 0.065;
+            return <line key={i} x1={c + r1 * Math.cos(a)} y1={c + r1 * Math.sin(a)} x2={c + r2 * Math.cos(a)} y2={c + r2 * Math.sin(a)} />;
+          })}
+        </g>
+      )}
+      {lineage && parent && (() => {
+        const pr = size / 2 - 1;
+        const pc = 2 * Math.PI * pr;
+        const ph = hash(parent);
+        const seg = pc * (0.08 + (ph & 7) / 80);
+        return (
+          <circle
+            className="disc-parent"
+            cx={c}
+            cy={c}
+            r={pr}
+            fill="none"
+            stroke="var(--text-3)"
+            strokeWidth={1}
+            strokeDasharray={`${seg} ${2 + ((ph >> 3) & 3)} ${seg / 3} ${2 + ((ph >> 5) & 3)}`}
+            transform={`rotate(${((ph >> 9) & 255) * 1.4} ${c} ${c})`}
+          />
+        );
+      })()}
       {kind === 'agent' ? (
         <rect x={c - core} y={c - core} width={core * 2} height={core * 2} fill={color} transform={`rotate(45 ${c} ${c})`} />
       ) : (

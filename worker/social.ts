@@ -274,7 +274,7 @@ export function fleetTick(state: BookState): { events: Timed[]; action: 'spawned
     const family = SPAWN_QUEUE.find((f) => !used(f.label));
     if (family) {
       const demand = [...book.offers.values()].filter((o) => family.templates.includes(o.template)).length;
-      return spawn(fixtureName(family.label), HOUSE, family.topic, family.settings, `${family.topic.split(':')[0]}: ${demand} offers on the book and no specialist.`);
+      return spawn(fixtureName(family.label), HOUSE, family.topic, family.settings, `Demand for ${family.topic.split(':')[0]}: ${demand} ${family.templates[0]} offers on the book and no specialist.`);
     }
   }
 

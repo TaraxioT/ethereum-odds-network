@@ -142,6 +142,9 @@ const FLEET_RECORDS: Record<string, [number, number, number]> = {
   rwa: [9, 8, 2.1],
 };
 
+/** Records of pruned specialists, kept on their (lapsed) names: [won, lost, net in dollars]. */
+export const PRUNED_RECORDS: Record<string, [number, number, number]> = { momentum: [5, 7, -14] };
+
 /** A fresh specialist's funding, in dollars. */
 export const SPAWN_FUNDING = 25;
 

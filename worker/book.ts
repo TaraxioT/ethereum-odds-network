@@ -9,7 +9,7 @@ import { foldBook, type Book } from '../core/book';
 import { describeQuestion, shortName } from '../core/describe';
 import type { EventEnvelope, NewEvent } from '../core/events';
 import { foldSocial, type Social } from '../core/social';
-import { buildFixtures, fakeTx, fixtureParty, FIXTURE_AGENTS, type Fixtures } from '../core/fixtures';
+import { buildFixtures, fakeTx, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
 import { toBigUnits, toUnitsString, usd } from '../core/money';
 import { marketOpenAt, priceAt, toCents } from '../core/prices';
 import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
@@ -67,7 +67,10 @@ function peopleOf(fx: Fixtures, book: Book, social: Social): Record<string, Pers
   const out: Record<string, PersonSummary> = {};
   for (const p of fx.profiles) out[p.name] = { name: p.name, kind: p.kind, record: { ...p.record } };
   // Specialists spawned since (still named, even once pruned) and agents people brought start with no record.
-  const blank = (name: string): PersonSummary => ({ name, kind: 'agent', record: { bets: 0, won: 0, lost: 0, net: '0' } });
+  const blank = (name: string): PersonSummary => {
+    const [won, lost, net] = PRUNED_RECORDS[name.split('.')[0] ?? ''] ?? [0, 0, 0];
+    return { name, kind: 'agent', record: { bets: won + lost, won, lost, net: toUnitsString(usd(net)) } };
+  };
   for (const m of social.fleet.values()) out[m.name] ??= blank(m.name);
   for (const a of social.brought.values()) out[a.name] ??= blank(a.name);
   const seeded = new Set(fx.bets.map((b) => b.id));

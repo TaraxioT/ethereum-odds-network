@@ -19,6 +19,14 @@
     "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts",
     "video": "playwright test -c playwright.video.config.ts",
     "uniswap:demo": "npx tsx scripts/uniswap-demo.ts",
+    "hedera:deploy": "forge build --root contracts && tsx scripts/hedera/deploy.ts",
+    "hedera:smoke": "tsx scripts/hedera/smoke.ts",
+    "hedera:quoter": "tsx scripts/hedera/quoter.ts",
+    "hedera:agent": "tsx scripts/hedera/agent.ts",
+    "hedera:approve": "tsx scripts/hedera/owner.ts approve",
+    "hedera:deny": "tsx scripts/hedera/owner.ts deny",
+    "hedera:halt": "tsx scripts/hedera/owner.ts halt",
+    "hedera:resume": "tsx scripts/hedera/owner.ts resume",
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
@@ -33,8 +41,10 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@cloudflare/vite-plugin": "^1.72.0",
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@hashgraph/sdk": "^2.81.0",
     "@playwright/test": "1.65.2",
     "@pythnetwork/pyth-sdk-solidity": "4.3.1",
     "@types/node": "^26.6.11",

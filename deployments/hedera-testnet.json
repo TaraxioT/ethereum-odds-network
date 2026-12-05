@@ -1,0 +1,50 @@
+{
+  "chainId": 296,
+  "network": "hedera-testnet",
+  "rpc": "https://testnet.hashio.io/api",
+  "mirror": "https://testnet.mirrornode.hedera.com/api/v1",
+  "explorer": "https://hashscan.io/testnet",
+  "contracts": {
+    "testUsd": "0x5d490422fbbd290c0a418b83279ec1f522c5501f",
+    "oddsBook": "0x047ee15f28ec981c1f924d6af3fd2d6b8a6fe5f1",
+    "chainlinkAtTimeSource": "0x1194ed9dd78e59a98f8b3a4e962e9a884c7957ea"
+  },
+  "feeds": {
+    "HBAR/USD": "0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a",
+    "BTC/USD": "0x058fE79CB5775d4b167920Ca6036B824805A9ABd",
+    "ETH/USD": "0xb9d461e0b962aF219866aDfA7DD19C52bB9871b9"
+  },
+  "agents": {
+    "quoter": {
+      "address": "0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C",
+      "index": 0,
+      "accountId": "0.0.11747061",
+      "ready": true
+    },
+    "aiAgent": {
+      "address": "0xDc5338cC463a3019Fd106e5376dDbB372A47c5e2",
+      "index": 300,
+      "accountId": "0.0.11747066",
+      "ready": true
+    }
+  },
+  "txs": {
+    "deploy TestUSD": "0xfb31215857b8bedb1ef6c883b063c53bf892abdb087ca70f4f03ff96d7283b56",
+    "deploy OddsBook": "0xe100e781f6ef2ad5146cf7889e2aa429d47c10f1d7fbd9ea4d8800da508e2e99",
+    "deploy ChainlinkAtTimeSource": "0x3e3eb366f6aa865428aa5ad9e53a7c7a2f43eb47bf2b56c6d991397b5f8775d2",
+    "allow source": "0xf7bf421ef0b4d5d7323169b25e493cdc3886a6d4d4e35110c7e3dd51ae7713a9",
+    "fund quoter": "0xfa22a2fff821d691f381e2937fdecef3a4401e927d75d6c42a80cdb8414272fe",
+    "mint quoter": "0x27df27435d7bb5ca49cd3e82714340ba9e0d85c538dee51e374db646e2036e8e",
+    "approve quoter": "0x183ae6892b4d41f9ab736379802c70d2b26446545d2482634807a2d84aa56ec4",
+    "fund aiAgent": "0xad8236e17c0d168d1fe8c178f09c96ff950123e9697baf658a6e4ccbb9cc92ad",
+    "mint aiAgent": "0x9aac503ebaacdcec3cabceb1d47f3ac1452b9e5bc60dc041cb4ef44d11e32d43",
+    "approve aiAgent": "0x92c087e4fb56d1fbf6dffdfb180a873ace3f95fb13929d5aeb0598a1225baa39",
+    "top up quoter": "0x4827c4c882b6ce52179642b3ec8b4dec8cc12a7136aecc8933540406650afc60",
+    "top up aiAgent": "0x69f6444e5fbc104110b4595a124914a8797e8937aad612cbb74b44756a536d4b"
+  },
+  "owner": {
+    "address": "0xAf48db85270C1040d5a4C275a6C6b8d187F9c2Ae",
+    "accountId": "0.0.11732094"
+  },
+  "decisionTopic": "0.0.11747234"
+}

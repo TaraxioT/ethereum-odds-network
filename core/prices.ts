@@ -78,8 +78,8 @@ function wave(symbol: string, t: number): number {
     0.5 * Math.sin((2 * Math.PI * t) / (23 * MINUTE) + ph(1)) +
     0.8 * Math.sin((2 * Math.PI * t) / (61 * MINUTE) + ph(2)) +
     1.1 * Math.sin((2 * Math.PI * t) / (167 * MINUTE) + ph(3)) +
-    0.35 * smoothNoise(seed, t, 20_000) +
-    0.2 * smoothNoise(seed ^ 0x5bd1e995, t, 4_000)
+    0.3 * smoothNoise(seed, t, 20_000) +
+    0.08 * smoothNoise(seed ^ 0x5bd1e995, t, 6_000)
   );
 }
 

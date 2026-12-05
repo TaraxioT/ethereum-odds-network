@@ -84,6 +84,12 @@ export type OfferParams =
       feed: string;
       /** A far line; the offerer stakes little to win a lot. */
       lineCents: number;
+      /**
+       * When set, the line is relative: the start price plus this many basis
+       * points ("DOGE up 10% today" is 1000). `lineCents` is then 0 and ignored.
+       * Used for assets under $1, where whole cents are too coarse.
+       */
+      moveBps?: number;
     };
 
 export type OfferStatus = 'open' | 'taken' | 'cancelled' | 'expired';
@@ -106,6 +112,11 @@ export interface Offer {
   /** Set when the offer is a direct challenge to one name. */
   challengeTo?: string;
   createdAt: Millis;
+  /**
+   * How much of `takerStake` has been taken so far (partial takes).
+   * Missing means none. The offer is fully taken when this equals `takerStake`.
+   */
+  takenStake?: UsdcUnits;
 }
 
 export type BetStatus = 'live' | 'settled' | 'refunded';

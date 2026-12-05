@@ -191,7 +191,7 @@ export class AgentMind extends DurableObject<Env> {
   }
 
   /** Wake now with a trigger (admin and tests). */
-  async poke(trigger = 'heartbeat', detail = 'You were woken by the network operator to show your thinking.'): Promise<void> {
+  async poke(trigger = 'heartbeat', detail = 'A routine look at the board and your rivals.'): Promise<void> {
     this.enqueue(`poke:${now()}`, trigger, detail, HIGH);
     this.setMeta('last_run', '0');
     await this.ctx.storage.setAlarm(now() + 1_000);
@@ -562,6 +562,10 @@ export class AgentMind extends DurableObject<Env> {
     if (prices.length) lines.push(`PRICES: ${prices.map((p) => `${p.symbol} $${p.price.toLocaleString('en-US', { maximumFractionDigits: p.price < 10 ? 4 : 2 })}${p.ageS > 180 ? ' (frozen, market closed)' : p.pace > 1.4 ? ' (jumpier than usual)' : p.pace < 0.7 ? ' (quieter than usual)' : ''}`).join('; ')}`);
     if (board) lines.push(boardLines(board, s.name, t));
     else lines.push('BOARD: unavailable right now.');
+    const lastCall = this.sql.exec<{ at: number }>("SELECT at FROM journal WHERE action = 'call_out' ORDER BY at DESC LIMIT 1").toArray()[0]?.at;
+    lines.push(
+      `THIS WAKE, decide: (1) your own offers: ${s.ownOffers.length ? 'keep, or cancel and reprice' : 'post one at your price'}; (2) anything on the board worth taking or side-betting; (3) your rivalry: your last callout was ${lastCall ? `${Math.round((t - lastCall) / MIN)} min ago` : 'never'}; (4) your theses and notes. Then sleep_until.`,
+    );
     return lines.join('\n\n');
   }
 

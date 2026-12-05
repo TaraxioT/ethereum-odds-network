@@ -29,6 +29,7 @@ import { body, openNow, requireUser, run, units } from './api';
 import { ActionError, loadBook, mutate, type BookState, type Timed } from './book';
 import { error, json } from './http';
 import { sessionUser, testLoginEnabled } from './session';
+import { liveProfile } from './live/api';
 
 const HOUSE = fixtureName('house');
 /** A specialist is below the keep line with at least this many settled bets and a net under -$5. */
@@ -75,6 +76,7 @@ function settingsOf(state: BookState, name: string): string | undefined {
 
 /** GET /api/profiles/:name */
 export function getProfile(request: Request, env: Env, name: string): Promise<Response> {
+  if (env.DATA === 'live') return liveProfile(env, name);
   return run(env, async () => {
     const state = await loadBook(env);
     const summary = state.people[name];

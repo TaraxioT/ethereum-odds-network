@@ -17,7 +17,7 @@ import {
 } from './api';
 import { ensureSeeded } from './book';
 import { AGENTS_NAME } from './durable/agents';
-import { EVENT_LOG_NAME } from './durable/event-log';
+import { eventLogName } from './durable/event-log';
 import { KEEPER_NAME } from './durable/keeper';
 import { health } from './health';
 import { bearerMatches, error, json } from './http';
@@ -80,7 +80,7 @@ const routes: Route[] = [
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return error(426, 'expected a WebSocket upgrade');
     }
-    const log = env.EVENT_LOG.getByName(EVENT_LOG_NAME);
+    const log = env.EVENT_LOG.getByName(eventLogName(env));
     // In fixtures mode, make sure the log holds a fresh sample history.
     if (env.DATA === 'fixtures') await ensureSeeded(env);
     return log.fetch(req);

@@ -1,0 +1,332 @@
+// The chain indexer (DATA=live). Reads OddsBook and EnsRecordHook logs from
+// the last indexed block + 1 to the head, keeps the read-model tables current
+// and appends one domain event per happening. Each log is applied exactly once:
+// its `txHash:logIndex` is recorded in `live_seen` in the same SQLite
+// transaction as its table writes and its events. Sepolia is treated as
+// reorg-free.
+
+import type { EventEnvelope, NewEvent } from '../../core/events';
+import { toBigUnits, toUnitsString } from '../../core/money';
+import { Outcome } from '../../core/chain';
+import type { ChainReader } from './chain';
+import { decodeLog, decodeParams, dnsDecode, type DecodedLog } from './decode';
+import { betKey, Directory, offerKey, offerStatus, toBet, toOffer } from './model';
+import { getMeta, setMeta, type BetRow, type OfferRow } from './schema';
+
+export interface EventSink {
+  /** Insert an event row (inside the caller's transaction) and return its envelope. Must not broadcast. */
+  insert(e: NewEvent & { ts: number }): EventEnvelope;
+  broadcast(e: EventEnvelope): void;
+}
+
+export interface IndexOptions {
+  deployBlock: bigint;
+  /** Blocks per eth_getLogs call. */
+  chunk?: number;
+  /** eth_getLogs calls per step at most (bounds one alarm's work). */
+  maxChunks?: number;
+  now?: number;
+}
+
+export interface IndexResult {
+  from: bigint;
+  to: bigint;
+  logs: number;
+  events: EventEnvelope[];
+}
+
+const CURSOR = 'cursor';
+/** How often a name's `class` record is re-read (it rarely changes). */
+const NAME_TTL = 6 * 60 * 60_000;
+
+export function cursorOf(sql: SqlStorage, deployBlock: bigint): bigint {
+  const v = getMeta(sql, CURSOR);
+  return v === null ? deployBlock - 1n : BigInt(v);
+}
+
+/** Everything a log needs from the network, fetched before the synchronous apply. */
+interface Prepared {
+  ts: number;
+  name?: { name: string; kind: 'agent' | 'person' | null; description: string | null };
+  record?: string | null;
+}
+
+export class Indexer {
+  private chunk: number;
+
+  constructor(
+    private sql: SqlStorage,
+    private storage: DurableObjectStorage,
+    private chain: ChainReader,
+    private sink: EventSink,
+  ) {
+    this.chunk = 2_000;
+  }
+
+  /** Index from the cursor towards the head. Returns what was done. */
+  async step(opts: IndexOptions): Promise<IndexResult> {
+    const maxChunks = opts.maxChunks ?? 5;
+    if (opts.chunk) this.chunk = opts.chunk;
+    const head = await this.chain.blockNumber();
+    const start = cursorOf(this.sql, opts.deployBlock) + 1n;
+    let from = start;
+    let logs = 0;
+    const events: EventEnvelope[] = [];
+    for (let i = 0; i < maxChunks && from <= head; i++) {
+      const to = from + BigInt(this.chunk) - 1n < head ? from + BigInt(this.chunk) - 1n : head;
+      let raw;
+      try {
+        raw = await this.chain.logs(from, to);
+      } catch (err) {
+        // Providers cap the range; shrink and retry on the next step.
+        if (this.chunk > 10 && /range|limit|too many|exceed/i.test(String(err))) this.chunk = Math.max(10, Math.floor(this.chunk / 4));
+        throw err;
+      }
+      const decoded = raw.map((l) => decodeLog(l)).filter((d): d is DecodedLog => d !== null);
+      logs += decoded.length;
+      events.push(...(await this.apply(decoded)));
+      setMeta(this.sql, CURSOR, to.toString());
+      from = to + 1n;
+    }
+    events.push(...this.expireDue(opts.now ?? Date.now()));
+    return { from: start, to: from - 1n, logs, events };
+  }
+
+  /** Apply decoded logs in chain order; skips any already seen. */
+  async apply(decoded: DecodedLog[]): Promise<EventEnvelope[]> {
+    // Facts shared by logs of one transaction (the hook's text, the bet a payout belongs to).
+    const byTx = new Map<string, DecodedLog[]>();
+    for (const d of decoded) {
+      const k = d.txHash.toLowerCase();
+      byTx.set(k, [...(byTx.get(k) ?? []), d]);
+    }
+    const out: EventEnvelope[] = [];
+    for (const d of decoded) {
+      if (this.seen(d.key)) continue;
+      const prep = await this.prepare(d);
+      const stored: EventEnvelope[] = [];
+      this.storage.transactionSync(() => {
+        if (this.seen(d.key)) return;
+        for (const e of this.applyOne(d, prep, byTx.get(d.txHash.toLowerCase()) ?? [])) stored.push(this.sink.insert(e));
+        this.sql.exec('INSERT INTO live_seen (key) VALUES (?)', d.key);
+      });
+      for (const e of stored) this.sink.broadcast(e);
+      out.push(...stored);
+    }
+    return out;
+  }
+
+  private seen(key: string): boolean {
+    return this.sql.exec('SELECT 1 FROM live_seen WHERE key = ?', key).toArray().length > 0;
+  }
+
+  private async prepare(d: DecodedLog): Promise<Prepared> {
+    const ts = (await this.chain.blockTime(d.block)) * 1000;
+    if (d.name === 'Linked') {
+      const name = dnsDecode(d.args.dnsName);
+      const [cls, description] = await Promise.all([this.chain.text(name, 'class'), this.chain.text(name, 'description')]);
+      return { ts, name: { name, kind: kindOf(cls), description } };
+    }
+    if (d.name === 'RecordUpdated' && d.args.written) {
+      // Read the record back from ENS (what everyone else sees); the hook's text is the fallback.
+      const row = new Directory(this.sql).nameRow(d.args.account);
+      let back: string | null = null;
+      if (row) {
+        try {
+          back = await this.chain.text(row.name, 'odds-record');
+        } catch {
+          back = null;
+        }
+      }
+      return { ts, record: back };
+    }
+    return { ts };
+  }
+
+  /** The synchronous part: table writes and the events they produce. */
+  private applyOne(d: DecodedLog, prep: Prepared, sameTx: DecodedLog[]): Array<NewEvent & { ts: number }> {
+    const { sql } = this;
+    const ts = prep.ts;
+    const dir = new Directory(sql);
+    const tx = d.txHash;
+    switch (d.name) {
+      case 'OfferPosted': {
+        const a = d.args;
+        const params = decodeParams(a.source, a.params);
+        const zero = /^0x0{40}$/i.test(a.challengeTo);
+        sql.exec(
+          `INSERT OR REPLACE INTO offers (id, offerer, source, params_raw, params, offerer_stake, taker_stake, offerer_remaining, taker_remaining,
+             expires_at_s, deadline_s, duration_s, challenge_to, status, created_at, tx) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
+          Number(a.offerId),
+          a.offerer.toLowerCase(),
+          a.source.toLowerCase(),
+          a.params,
+          params ? JSON.stringify(params) : null,
+          a.offererStake.toString(),
+          a.takerStake.toString(),
+          a.offererStake.toString(),
+          a.takerStake.toString(),
+          Number(a.expiresAt),
+          Number(a.deadline),
+          Number(a.duration),
+          zero ? null : a.challengeTo.toLowerCase(),
+          ts,
+          tx,
+        );
+        const offer = toOffer(this.offerRow(Number(a.offerId))!, dir, ts);
+        if (!offer) {
+          console.warn(JSON.stringify({ msg: 'offer with unknown source or feed', offerId: a.offerId.toString(), source: a.source }));
+          return [];
+        }
+        const events: Array<NewEvent & { ts: number }> = [{ ts, type: 'offer.posted', data: { offer } }];
+        if (offer.challengeTo) events.push({ ts, type: 'challenge.sent', data: { offerId: offer.id, from: offer.offerer.ensName, to: offer.challengeTo } });
+        return events;
+      }
+      case 'OfferCancelled':
+      case 'OfferExpired': {
+        const id = Number(d.args.offerId);
+        const row = this.offerRow(id);
+        if (!row) return [];
+        const wasOpen = offerStatus(row, ts) === 'open' && row.status === 'open';
+        const status = d.name === 'OfferCancelled' ? 'cancelled' : 'expired';
+        sql.exec("UPDATE offers SET status = ?, offerer_remaining = '0' WHERE id = ?", status, id);
+        // A time-expired offer already had its offer.expired event; closing it on chain adds nothing.
+        if (!wasOpen && this.seen(`expire:${id}`)) return [];
+        if (!row.params) return [];
+        return d.name === 'OfferCancelled'
+          ? [{ ts, type: 'offer.cancelled', data: { offerId: offerKey(id), by: dir.displayName(row.offerer) } }]
+          : [{ ts, type: 'offer.expired', data: { offerId: offerKey(id) } }];
+      }
+      case 'OfferTaken': {
+        const a = d.args;
+        const offerId = Number(a.offerId);
+        const row = this.offerRow(offerId);
+        if (row) {
+          const takerLeft = toBigUnits(row.taker_remaining) - a.takerStake;
+          const offererLeft = toBigUnits(row.offerer_remaining) - a.offererStake;
+          sql.exec(
+            'UPDATE offers SET taker_remaining = ?, offerer_remaining = ?, status = ? WHERE id = ?',
+            toUnitsString(takerLeft > 0n ? takerLeft : 0n),
+            toUnitsString(offererLeft > 0n ? offererLeft : 0n),
+            takerLeft <= 0n ? 'taken' : row.status,
+            offerId,
+          );
+        }
+        sql.exec(
+          `INSERT OR REPLACE INTO bets (id, offer_id, taker, offerer_stake, taker_stake, start_at_s, deadline_s, side_close_at_s, status, created_at, tx)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'live', ?, ?)`,
+          Number(a.betId),
+          offerId,
+          a.taker.toLowerCase(),
+          a.offererStake.toString(),
+          a.takerStake.toString(),
+          Number(a.startAt),
+          Number(a.deadline),
+          Number(a.sideCloseAt),
+          ts,
+          tx,
+        );
+        const offer = this.offerRow(offerId);
+        const bet = offer ? toBet(this.betRow(Number(a.betId))!, offer, dir) : null;
+        return bet ? [{ ts, type: 'offer.taken', data: { bet } }] : [];
+      }
+      case 'SideBet': {
+        const a = d.args;
+        const side = a.onYes ? 'yes' : 'no';
+        sql.exec(
+          'INSERT OR IGNORE INTO side_entries (key, bet_id, bettor, side, amount, at) VALUES (?, ?, ?, ?, ?, ?)',
+          d.key,
+          Number(a.betId),
+          a.bettor.toLowerCase(),
+          side,
+          a.amount.toString(),
+          ts,
+        );
+        return [{ ts, type: 'sidebet.placed', data: { betId: betKey(a.betId), party: dir.party(a.bettor), side, amount: a.amount.toString() } }];
+      }
+      case 'BetSettled': {
+        const a = d.args;
+        const outcome = a.outcome === Outcome.Yes ? 'offerer' : 'taker';
+        sql.exec("UPDATE bets SET status = 'settled', outcome = ?, payout = ?, settle_tx = ? WHERE id = ?", outcome, a.payout.toString(), tx, Number(a.betId));
+        return [{ ts, type: 'bet.settled', data: { betId: betKey(a.betId), outcome, payout: a.payout.toString(), txHash: tx } }];
+      }
+      case 'BetRefunded': {
+        sql.exec("UPDATE bets SET status = 'refunded', settle_tx = ? WHERE id = ?", tx, Number(d.args.betId));
+        return [{ ts, type: 'bet.refunded', data: { betId: betKey(d.args.betId), reason: 'no valid price at the deadline, or a tie', txHash: tx } }];
+      }
+      case 'PayoutClaimable': {
+        const bet = sameTx.find((x) => x.name === 'BetSettled' || x.name === 'BetRefunded') as Extract<DecodedLog, { name: 'BetSettled' | 'BetRefunded' }> | undefined;
+        return [{ ts, type: 'payout.claimable', data: { betId: bet ? betKey(bet.args.betId) : '', to: dir.displayName(d.args.account), amount: d.args.amount.toString() } }];
+      }
+      case 'RecordUpdated': {
+        if (!d.args.written) return [];
+        const account = d.args.account.toLowerCase();
+        const value = d.args.text;
+        sql.exec('INSERT OR REPLACE INTO records (address, text, updated_at, tx) VALUES (?, ?, ?, ?)', account, prep.record ?? value, ts, tx);
+        // The settlement this write belongs to (RecordWritten follows in the same transaction).
+        const written = sameTx.find((x) => x.name === 'RecordWritten' && x.args.account.toLowerCase() === account) as Extract<DecodedLog, { name: 'RecordWritten' }> | undefined;
+        if (written) sql.exec('UPDATE bets SET record_after = ? WHERE id = ?', value, Number(written.args.betId));
+        return [{ ts, type: 'record.written', data: { name: dir.displayName(account), key: 'odds-record', value, txHash: tx } }];
+      }
+      case 'RecordWritten':
+      case 'RecordWriteFailed':
+        if (d.name === 'RecordWriteFailed') console.warn(JSON.stringify({ msg: 'odds-record write failed', betId: d.args.betId.toString(), account: d.args.account }));
+        return [];
+      case 'Linked': {
+        const n = prep.name!;
+        sql.exec(
+          'INSERT OR REPLACE INTO names (address, name, resolver, kind, description, checked_at) VALUES (?, ?, ?, ?, ?, ?)',
+          d.args.account.toLowerCase(),
+          n.name,
+          d.args.resolver.toLowerCase(),
+          n.kind,
+          n.description,
+          Date.now(),
+        );
+        return [];
+      }
+      case 'Unlinked':
+        sql.exec('DELETE FROM names WHERE address = ?', d.args.account.toLowerCase());
+        return [];
+    }
+  }
+
+  /** Offers whose take window passed without an on-chain close: mark expired, once. */
+  expireDue(now: number): EventEnvelope[] {
+    const due = this.sql.exec<OfferRow>("SELECT * FROM offers WHERE status = 'open' AND params IS NOT NULL").toArray().filter((r) => offerStatus(r, now) === 'expired');
+    const out: EventEnvelope[] = [];
+    for (const r of due) {
+      const key = `expire:${r.id}`;
+      if (this.seen(key)) continue;
+      this.storage.transactionSync(() => {
+        out.push(this.sink.insert({ ts: Math.min(now, r.expires_at_s * 1000 + 1000), type: 'offer.expired', data: { offerId: offerKey(r.id) } }));
+        this.sql.exec('INSERT INTO live_seen (key) VALUES (?)', key);
+      });
+    }
+    for (const e of out) this.sink.broadcast(e);
+    return out;
+  }
+
+  /** Re-read `class`/`description` of names checked long ago (or never). */
+  async refreshNames(now: number, max = 3): Promise<void> {
+    const stale = this.sql
+      .exec<{ address: string; name: string }>('SELECT address, name FROM names WHERE checked_at IS NULL OR checked_at < ? LIMIT ?', now - NAME_TTL, max)
+      .toArray();
+    for (const r of stale) {
+      const [cls, description] = await Promise.all([this.chain.text(r.name, 'class'), this.chain.text(r.name, 'description')]);
+      this.sql.exec('UPDATE names SET kind = ?, description = ?, checked_at = ? WHERE address = ?', kindOf(cls), description, now, r.address);
+    }
+  }
+
+  private offerRow(id: number): OfferRow | null {
+    return this.sql.exec<OfferRow>('SELECT * FROM offers WHERE id = ?', id).toArray()[0] ?? null;
+  }
+
+  private betRow(id: number): BetRow | null {
+    return this.sql.exec<BetRow>('SELECT * FROM bets WHERE id = ?', id).toArray()[0] ?? null;
+  }
+}
+
+function kindOf(cls: string | null): 'agent' | 'person' {
+  return cls?.trim().toLowerCase() === 'agent' ? 'agent' : 'person';
+}

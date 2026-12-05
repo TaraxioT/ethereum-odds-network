@@ -1,0 +1,353 @@
+// The live read model (DATA=live), owned by the EventLog Durable Object: the
+// alarm-driven indexer and price service, and the reads behind the REST API.
+// Every response has the same shape as its fixtures twin in worker/api.ts.
+
+import type { BetResponse, BoardResponse, FeedInfo, FeedResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
+import { SEPOLIA } from '../../core/chain';
+import { assetLabel } from '../../core/describe';
+import type { EventEnvelope } from '../../core/events';
+import { FEEDS } from '../../core/feeds';
+import { toBigUnits } from '../../core/money';
+import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
+import { feedsOf } from '../../core/settle';
+import type { Bet, Offer, Profile } from '../../core/types';
+import { takeOptions } from '../book';
+import { viemChain, type ChainReader } from './chain';
+import { Indexer, type EventSink } from './indexer';
+import { chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
+import { PriceService, type Fetcher } from './prices';
+import { createLiveTables, type BetRow, type OfferRow, type SideRow } from './schema';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** Alarm period while someone is watching or a bet is live, and while idle. */
+export const ACTIVE_EVERY = 4_000;
+export const IDLE_EVERY = 30_000;
+/** Poll prices only while someone has read or listened this recently. */
+const WATCHED_FOR = 2 * MINUTE;
+
+export interface ProfileResponse {
+  now: number;
+  profile: Profile;
+  offers: Offer[];
+  bets: Bet[];
+}
+
+export class NotFound extends Error {}
+
+export interface LiveDeps {
+  chain?: ChainReader;
+  fetcher?: Fetcher;
+  deployBlock?: bigint;
+}
+
+export class LiveState {
+  readonly indexer: Indexer;
+  readonly prices: PriceService;
+  private lastRead = 0;
+  private lastWasPoll = false;
+  private deployBlock: bigint;
+
+  constructor(
+    private ctx: DurableObjectState,
+    env: Env,
+    private sink: EventSink & { sockets(): number },
+    deps: LiveDeps = {},
+  ) {
+    createLiveTables(ctx.storage.sql);
+    this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink);
+    this.prices = new PriceService(ctx.storage.sql, env.PYTH_API_KEY, deps.fetcher);
+    this.deployBlock = deps.deployBlock ?? SEPOLIA.deployBlock;
+  }
+
+  private get sql(): SqlStorage {
+    return this.ctx.storage.sql;
+  }
+
+  /** Mark a read (keeps prices polling) and make sure the alarm is armed. */
+  async touch(now = Date.now()): Promise<void> {
+    this.lastRead = now;
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + 50);
+  }
+
+  private watched(now: number): boolean {
+    return this.sink.sockets() > 0 || now - this.lastRead < WATCHED_FOR;
+  }
+
+  /** One alarm's work. Returns the delay until the next one. Never throws. */
+  async tick(now = Date.now()): Promise<number> {
+    const errors: string[] = [];
+    try {
+      await this.indexer.step({ deployBlock: this.deployBlock, now });
+    } catch (err) {
+      errors.push(`index: ${String(err)}`);
+    }
+    try {
+      const pending = this.pendingBetPrices(now);
+      if (pending && (this.lastWasPoll || !this.watched(now))) {
+        if (this.prices.canRequest(now)) await this.fillBetPrice(pending, now);
+        this.lastWasPoll = false;
+      } else if (this.watched(now)) {
+        await this.prices.poll(now);
+        this.lastWasPoll = true;
+      }
+    } catch (err) {
+      errors.push(`prices: ${String(err)}`);
+    }
+    try {
+      await this.indexer.refreshNames(now);
+    } catch (err) {
+      errors.push(`names: ${String(err)}`);
+    }
+    if (errors.length > 0) console.error(JSON.stringify({ msg: 'live tick', errors }));
+    const live = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bets WHERE status = 'live'").one().n;
+    return this.watched(now) || live > 0 || this.pendingBetPrices(now) ? ACTIVE_EVERY : IDLE_EVERY;
+  }
+
+  // ---- oracle prices at a bet's start and deadline -------------------------
+
+  private pendingBetPrices(now: number): { bet: BetRow; at: 'start' | 'end'; t: number; symbols: string[] } | null {
+    const rows = this.sql
+      .exec<BetRow & { params: string | null }>(
+        `SELECT b.*, o.params AS params FROM bets b JOIN offers o ON o.id = b.offer_id
+         WHERE o.params IS NOT NULL AND b.created_at > ? AND (
+           (b.start_at_s * 1000 <= ? AND NOT EXISTS (SELECT 1 FROM bet_prices p WHERE p.bet_id = b.id AND p.at = 'start')) OR
+           (b.deadline_s * 1000 <= ? AND NOT EXISTS (SELECT 1 FROM bet_prices p WHERE p.bet_id = b.id AND p.at = 'end')))
+         ORDER BY b.id DESC LIMIT 1`,
+        now - 8 * 24 * HOUR,
+        now - 3_000,
+        now - 3_000,
+      )
+      .toArray();
+    const r = rows[0];
+    if (!r) return null;
+    const symbols = feedsOf(JSON.parse(r.params!));
+    const hasStart = this.sql.exec("SELECT 1 FROM bet_prices WHERE bet_id = ? AND at = 'start'", r.id).toArray().length > 0;
+    return hasStart ? { bet: r, at: 'end', t: r.deadline_s, symbols } : { bet: r, at: 'start', t: r.start_at_s, symbols };
+  }
+
+  private async fillBetPrice(p: { bet: BetRow; at: 'start' | 'end'; t: number; symbols: string[] }, now: number): Promise<void> {
+    const got = await this.prices.at(p.symbols, p.t, now);
+    for (const s of p.symbols) {
+      const v = got[s];
+      this.sql.exec('INSERT OR REPLACE INTO bet_prices (bet_id, symbol, at, t, price) VALUES (?, ?, ?, ?, ?)', p.bet.id, s, p.at, v?.t ?? p.t * 1000, v?.price ?? null);
+    }
+  }
+
+  private startPrices(betId: number): Record<string, number> {
+    const rows = this.sql.exec<{ symbol: string; price: number | null }>("SELECT symbol, price FROM bet_prices WHERE bet_id = ? AND at = 'start'", betId).toArray();
+    return Object.fromEntries(rows.filter((r) => r.price !== null).map((r) => [r.symbol, r.price!]));
+  }
+
+  // ---- reads ----------------------------------------------------------------
+
+  private latestSeq(): number {
+    return this.sql.exec<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM events').one().seq;
+  }
+
+  private offerRow(id: number): OfferRow | null {
+    return this.sql.exec<OfferRow>('SELECT * FROM offers WHERE id = ?', id).toArray()[0] ?? null;
+  }
+
+  private bet(row: BetRow, dir: Directory): Bet | null {
+    const offer = this.offerRow(row.offer_id);
+    return offer ? toBet(row, offer, dir, this.startPrices(row.id)) : null;
+  }
+
+  private sidePool(betId: number, dir: Directory) {
+    const entries = this.sql.exec<SideRow>('SELECT * FROM side_entries WHERE bet_id = ? ORDER BY at ASC, key ASC', betId).toArray();
+    return toSidePool(betId, entries, dir);
+  }
+
+  private peopleOf(dir: Directory, addresses: Iterable<string>): Record<string, PersonSummary> {
+    const out: Record<string, PersonSummary> = {};
+    for (const a of addresses) {
+      const s = dir.summary(a);
+      out[s.name] = s;
+    }
+    return out;
+  }
+
+  /** Make sure there is a fresh-enough price to show (a request after an idle spell). */
+  private async freshPrices(now: number): Promise<void> {
+    const eth = this.prices.latest('ETH/USD');
+    if (eth && now - eth.t < 30_000) return;
+    if (!this.prices.canRequest(now)) return;
+    try {
+      await this.prices.poll(now);
+    } catch (err) {
+      console.error(JSON.stringify({ msg: 'price poll failed', error: String(err) }));
+    }
+  }
+
+  private feeds(now: number): FeedInfo[] {
+    return FEEDS.map((f) => {
+      const open = marketOpenAt(f.symbol, now);
+      const next = open ? null : nextMarketOpen(f.symbol, now);
+      const price = this.prices.latest(f.symbol)?.price ?? BASE_PRICES[f.symbol] ?? 0;
+      return {
+        symbol: f.symbol,
+        label: f.label,
+        assetClass: f.assetClass,
+        price,
+        marketOpen: open,
+        ...(next !== null ? { nextOpen: next } : {}),
+        relativeOnly: price < 1,
+      };
+    });
+  }
+
+  private openOffers(dir: Directory, now: number, offerer?: string): Offer[] {
+    const rows = offerer
+      ? this.sql.exec<OfferRow>("SELECT * FROM offers WHERE status = 'open' AND offerer = ?", offerer).toArray()
+      : this.sql.exec<OfferRow>("SELECT * FROM offers WHERE status = 'open'").toArray();
+    return rows
+      .map((r) => toOffer(r, dir, now))
+      .filter((o): o is Offer => o !== null && o.status === 'open' && now < o.deadline)
+      .sort((a, b) => a.deadline - b.deadline);
+  }
+
+  /** GET /api/feed */
+  async feed(after: number, limit: number): Promise<FeedResponse> {
+    await this.touch();
+    const rows = this.sql
+      .exec<{ seq: number; ts: number; type: string; data: string }>('SELECT seq, ts, type, data FROM events WHERE seq > ? ORDER BY seq DESC LIMIT ?', after, limit)
+      .toArray();
+    const events = rows.map((r) => ({ seq: r.seq, ts: r.ts, type: r.type, data: JSON.parse(r.data) }) as EventEnvelope);
+    return { now: Date.now(), latestSeq: this.latestSeq(), events };
+  }
+
+  /** GET /api/offers */
+  async board(): Promise<BoardResponse> {
+    const now = Date.now();
+    await this.touch(now);
+    await this.freshPrices(now);
+    const dir = new Directory(this.sql);
+    const offers = this.openOffers(dir, now);
+    // Live bets and the last 6 hours; on a quiet board, the latest finished bets of the week too.
+    let betRows = this.sql.exec<BetRow>("SELECT * FROM bets WHERE status = 'live' OR deadline_s * 1000 > ? ORDER BY deadline_s ASC", now - 6 * HOUR).toArray();
+    if (betRows.length < 10) {
+      const have = new Set(betRows.map((b) => b.id));
+      const more = this.sql
+        .exec<BetRow>('SELECT * FROM bets WHERE deadline_s * 1000 > ? ORDER BY deadline_s DESC LIMIT ?', now - 7 * 24 * HOUR, 10)
+        .toArray()
+        .filter((b) => !have.has(b.id));
+      betRows = [...betRows, ...more.slice(0, 10 - betRows.length)].sort((a, b) => a.deadline_s - b.deadline_s);
+    }
+    const bets = betRows.map((r) => this.bet(r, dir)).filter((b): b is Bet => b !== null);
+    const addrs = new Set<string>();
+    for (const o of offers) addrs.add(o.offerer.address);
+    for (const b of bets) {
+      addrs.add(b.offer.offerer.address);
+      addrs.add(b.taker.address);
+    }
+    const sidePools = betRows.map((r) => this.sidePool(r.id, dir));
+    for (const p of sidePools) for (const e of p.entries) addrs.add(e.party.address);
+    return { now, latestSeq: this.latestSeq(), offers, bets, sidePools, people: this.peopleOf(dir, addrs), feeds: this.feeds(now) };
+  }
+
+  private blockedReason(o: Offer, now: number): string | undefined {
+    if (o.status === 'taken') return 'This offer has been taken in full.';
+    if (o.status === 'cancelled') return 'The offerer cancelled this offer.';
+    if (o.status === 'expired' || now >= o.expiresAt) return 'This offer has expired.';
+    if (now >= o.deadline) return 'The deadline has passed.';
+    const closed = feedsOf(o.params).find((f) => !marketOpenAt(f, now + START_DELAY_S * 1000));
+    if (closed) return `The ${assetLabel(closed)} market is closed.`;
+    return undefined;
+  }
+
+  /** GET /api/offers/:id */
+  async offer(id: string): Promise<OfferResponse> {
+    const now = Date.now();
+    await this.touch(now);
+    const n = chainId(id, 'o');
+    const row = n === null ? null : this.offerRow(n);
+    const dir = new Directory(this.sql);
+    const offer = row ? toOffer(row, dir, now) : null;
+    if (!row || !offer) throw new NotFound(`no offer ${id}`);
+    await this.freshPrices(now);
+    const blocked = this.blockedReason(offer, now);
+    const bets = this.sql
+      .exec<BetRow>('SELECT * FROM bets WHERE offer_id = ? ORDER BY id ASC', row.id)
+      .toArray()
+      .map((r) => this.bet(r, dir))
+      .filter((b): b is Bet => b !== null);
+    const addrs = [row.offerer, ...bets.map((b) => b.taker.address)];
+    return {
+      now,
+      offer,
+      takeOptions: blocked ? [] : takeOptions(toBigUnits(row.taker_remaining)),
+      people: this.peopleOf(dir, addrs),
+      ethUsd: this.prices.latest('ETH/USD')?.price ?? BASE_PRICES['ETH/USD']!,
+      bets,
+      ...(blocked ? { blocked } : {}),
+    };
+  }
+
+  /** GET /api/bets/:id */
+  async betById(id: string): Promise<BetResponse> {
+    const now = Date.now();
+    await this.touch(now);
+    const n = chainId(id, 'b');
+    const row = n === null ? null : (this.sql.exec<BetRow>('SELECT * FROM bets WHERE id = ?', n).toArray()[0] ?? null);
+    const dir = new Directory(this.sql);
+    const bet = row ? this.bet(row, dir) : null;
+    if (!row || !bet) throw new NotFound(`no bet ${id}`);
+    const sidePool = this.sidePool(row.id, dir);
+    const addrs = [bet.offer.offerer.address, bet.taker.address, ...sidePool.entries.map((e) => e.party.address)];
+    const exact = this.startPrices(row.id);
+    const startPrices = Object.fromEntries(
+      feedsOf(bet.offer.params).map((s) => [s, exact[s] ?? this.prices.near(s, bet.startAt) ?? 0]),
+    );
+    return {
+      now,
+      bet,
+      sidePool,
+      reactions: {},
+      people: this.peopleOf(dir, addrs),
+      startPrices,
+      ...(row.record_after ? { recordAfter: row.record_after } : {}),
+    };
+  }
+
+  /** GET /api/profiles/:name */
+  async profile(name: string): Promise<ProfileResponse> {
+    const now = Date.now();
+    await this.touch(now);
+    const dir = new Directory(this.sql);
+    const row = dir.byName(name);
+    if (!row) throw new NotFound(`no profile ${name}`);
+    const party = dir.party(row.address);
+    const profile: Profile = {
+      name: row.name,
+      kind: party.kind,
+      address: party.address,
+      record: dir.record(row.address),
+      followers: 0,
+      following: 0,
+      ...(row.description ? { description: row.description } : {}),
+    };
+    const bets = this.sql
+      .exec<BetRow>('SELECT b.* FROM bets b JOIN offers o ON o.id = b.offer_id WHERE o.offerer = ? OR b.taker = ? ORDER BY b.deadline_s DESC LIMIT 50', row.address, row.address)
+      .toArray()
+      .map((r) => this.bet(r, dir))
+      .filter((b): b is Bet => b !== null);
+    return { now, profile, offers: this.openOffers(dir, now, row.address), bets };
+  }
+
+  /** GET /api/people */
+  async people(): Promise<PeopleResponse> {
+    await this.touch();
+    const dir = new Directory(this.sql);
+    const rows = this.sql.exec<{ address: string }>('SELECT address FROM names ORDER BY name ASC').toArray();
+    return { people: rows.map((r) => dir.summary(r.address)) };
+  }
+
+  /** GET /api/prices */
+  async priceSeries(symbols: string[], from: number, to: number, step: number): Promise<PricesResponse> {
+    const now = Date.now();
+    await this.touch(now);
+    if (to > now - 30_000) await this.freshPrices(now);
+    return { now, series: Object.fromEntries(symbols.map((s) => [s, this.prices.series(s, from, to, step)])) };
+  }
+}

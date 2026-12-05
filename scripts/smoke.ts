@@ -120,7 +120,7 @@ const getOffer = (id: bigint) => pub.readContract({ address: SEPOLIA.oddsBook, a
 
 type AdminStatus = {
   data: string;
-  keeper: { enabled: boolean; address: Hex | null; attempts: Array<{ betId: string; action: string; ok: boolean; txHash?: Hex; error?: string }> };
+  keeper: { enabled: boolean; address: Hex | null; attempts: Array<{ betId: string; action: string; ok: boolean; txHash?: Hex; error?: string; settledBy?: Hex; note?: string; ts?: number }> };
   settlements: Array<{ betId: string; outcome: string; txHash: Hex; recordAfter: string | null; byKeeper: boolean }>;
 };
 
@@ -230,9 +230,21 @@ check(!who.has(settleTx.from.toLowerCase()), 'settle tx not sent by a smoke wall
 check(bet.outcome !== 3, 'settled with real Hermes data (not a no-data refund)');
 const recordEv = settleLogs.find((l) => l.eventName === 'RecordWritten' || l.eventName === 'RecordWriteFailed');
 check(recordEv?.eventName === 'RecordWritten', `RecordWritten emitted in the settle tx`);
-const status5 = await adminStatus();
-const attempt = status5.keeper.attempts.find((a) => a.txHash?.toLowerCase() === settleLog.transactionHash.toLowerCase());
-check(!!attempt?.ok, `keeper logged the attempt (${attempt?.action ?? 'missing'}, ok=${attempt?.ok})`);
+// The keeper logs a settle when its receipt comes back (a few seconds later). Either it sent this tx itself,
+// or another keeper with the same relayer key was first and this one noticed ("already settled", settledBy).
+const settledHash = settleLog.transactionHash.toLowerCase();
+let attempt: (typeof status0.keeper.attempts)[number] | undefined;
+for (let i = 0; i < 12 && !attempt; i++) {
+  const st = await adminStatus();
+  attempt = st.keeper.attempts.find(
+    (a) => a.ok && (a.txHash?.toLowerCase() === settledHash || (a.betId === String(betId) && a.settledBy?.toLowerCase() === settledHash)),
+  );
+  if (!attempt) await sleep(5_000);
+}
+check(
+  !!attempt,
+  `keeper logged the settlement (${attempt ? `${attempt.action}, ok=${attempt.ok}${attempt.note ? `, ${attempt.note}` : ''}${attempt.settledBy ? `, settledBy ${attempt.settledBy}` : ''}` : 'missing'})`,
+);
 
 // 6. Claims: any claimable payout, plus the side bet.
 for (const [name, acct] of [['maya', maya], ['leo', leo], ['priya', priya]] as const) {

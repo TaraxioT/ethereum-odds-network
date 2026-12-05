@@ -2,8 +2,10 @@
 //
 //   pnpm tsx scripts/migrate-v2.ts prepare   grant the v2 hook `odds-record`, link each account in the v2 hook,
 //                                             and make the relayer renounce its `odds-record` powers
-//   pnpm tsx scripts/migrate-v2.ts finish    after the Worker runs on v2 and the v1 book is settled: carry each
-//                                             record over from the v1 hook and revoke the v1 hook's role
+//   pnpm tsx scripts/migrate-v2.ts carry     carry each record over from the v1 hook (only the difference since
+//                                             the last carry, so it can run again)
+//   pnpm tsx scripts/migrate-v2.ts finish    after the Worker runs on v2 and the v1 book is settled: carry once
+//                                             more and revoke the v1 hook's role on every name
 //   pnpm tsx scripts/migrate-v2.ts check     eth_call proof per name: the relayer can't write or re-grant
 //                                             `odds-record`, the v2 hook can, kept keys still work
 //
@@ -175,10 +177,14 @@ async function prepare(list: Name[]) {
   }
 }
 
-async function finish(list: Name[]) {
+async function carry(list: Name[]) {
   const accounts = list.map((n) => n.account);
-  console.log(`carry over ${accounts.length} records from the v1 hook`);
+  console.log(`carry over ${accounts.length} records from the v1 hook (only what changed since the last carry)`);
   send('sepolia-deployer', NEW_HOOK, encodeFunctionData({ abi: hookCarryAbi, functionName: 'carryOver', args: [accounts] }), 'carryOver');
+}
+
+async function finish(list: Name[]) {
+  await carry(list);
   for (const n of list) {
     if (((await roles(n.resolver, ODDS, OLD_HOOK)) & ROLE_SET_TEXT) === 0n) continue;
     send('sepolia-deployer', n.resolver, encodeFunctionData({ abi: renounceAbi, functionName: 'revokeRoles', args: [ODDS, ROLE_SET_TEXT, OLD_HOOK] }), `${n.label}:revoke(v1 hook)`);
@@ -224,9 +230,20 @@ async function check(list: Name[]) {
 }
 
 const phase = process.argv[2];
+if (phase === 'check-name') {
+  // A name issued after the move (e.g. a fresh /dev/login user): read its link from the v2 hook.
+  const label = process.argv[3]!;
+  const name = `${label}.${deployment.ensParent.name}`;
+  const resolver = await pc.readContract({ address: REGISTRY, abi: registryAbi, functionName: 'getResolver', args: [label] });
+  const owner = await pc.readContract({ address: REGISTRY, abi: registryAbi, functionName: 'getOwner', args: [BigInt(keccak256(toBytes(label)))] });
+  console.log(`${name}: owner ${owner}, resolver ${resolver}`);
+  await check([{ name, label, account: owner, resolver, dns: dnsEncode(name), keep: keepKeys(label) }]);
+  process.exit();
+}
 const list = await names();
 console.log(`${list.length} names linked on the v1 hook ${OLD_HOOK}; v2 hook ${NEW_HOOK}`);
 if (phase === 'prepare') await prepare(list);
+else if (phase === 'carry') await carry(list);
 else if (phase === 'finish') await finish(list);
-else if (phase !== 'check') throw new Error('usage: migrate-v2.ts prepare|finish|check');
+else if (phase !== 'check') throw new Error('usage: migrate-v2.ts prepare|carry|finish|check|check-name <label>');
 await check(list);

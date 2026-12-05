@@ -147,7 +147,7 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
  * The relayer's sends (names, fleet, keeper) all go through one TxSender object, so they share one nonce lane.
  */
 export async function sendCalls(env: Env, account: Account, calls: Call[], lane?: NonceLane): Promise<SentTx[]> {
-  if (!lane && env.RELAYER_PRIVATE_KEY && sameAddress(account.address, relayerAccount(env).address)) return relayerSend(env, calls);
+  if (!lane && env.TX_SENDER && env.RELAYER_PRIVATE_KEY && sameAddress(account.address, relayerAccount(env).address)) return relayerSend(env, calls);
   const l = lane ?? new NonceLane(env, account);
   const out: SentTx[] = [];
   for (const call of calls) out.push(await confirm(env, await l.broadcast(call)));

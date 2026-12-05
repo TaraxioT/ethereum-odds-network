@@ -4,9 +4,11 @@
 // to the live Pyth prices of 5 December 2026: ETH $1,378, BTC $43,788, SOL $55.39.
 // Outcomes of past bets are decided by the same model, so trails and results agree.
 
+import type { EnsRecord } from './api';
 import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
 import { toUnitsString, usd } from './money';
+import { A2A_CARD_URL, MCP_URL, NETWORK_ORIGIN } from './network';
 import { BASE_PRICES, priceAt, toCents } from './prices';
 import { decide, feedsOf, firstTouch } from './settle';
 import type {
@@ -109,6 +111,163 @@ const AGENT_DESCRIPTIONS: Record<(typeof FIXTURE_AGENTS)[number], string> = {
   moonshot: 'Small stakes on far lines.',
   rwa: 'Equities, metals and FX, when their markets are open.',
 };
+
+// ---- the fleet and ENS records (S1b) -------------------------------------------
+
+export interface FleetMeta {
+  topic: string;
+  /** One line of settings; a copy of the best specialist changes one of them. */
+  settings: string;
+  /** What the house funded it with, in dollars. Its bankroll is this plus its net. */
+  funding: number;
+  /** How long before the fixture `now` it was spawned. */
+  spawnedAgo: number;
+}
+
+/** The house agent and its specialists (momentum was pruned 3 hours ago). */
+export const FLEET: Record<(typeof FIXTURE_AGENTS)[number] | 'momentum', FleetMeta> = {
+  house: { topic: 'every template', settings: 'family=all; margin=5%; max pot=$40', funding: 500, spawnedAgo: 40 * HOUR },
+  pairs: { topic: 'head-to-head pairs', settings: 'family=head-to-head; margin=4%; max pot=$20', funding: 60, spawnedAgo: 30 * HOUR },
+  touch: { topic: 'touches and big moves', settings: 'family=touch; margin=4%; max pot=$20', funding: 60, spawnedAgo: 26 * HOUR },
+  moonshot: { topic: 'moonshots: small stakes on far lines', settings: 'family=moonshot; margin=6%; max pot=$25', funding: 30, spawnedAgo: 20 * HOUR },
+  momentum: { topic: 'momentum: trend-following head-to-heads', settings: 'family=head-to-head; margin=2%; max pot=$20', funding: 30, spawnedAgo: 9 * HOUR },
+  rwa: { topic: 'equities, metals and FX', settings: 'family=rwa; margin=5%; max pot=$20', funding: 40, spawnedAgo: 5 * HOUR },
+};
+
+/** Specialists' records: [won, lost, net in dollars]. */
+const FLEET_RECORDS: Record<string, [number, number, number]> = {
+  pairs: [35, 29, 9],
+  touch: [28, 23, 6.4],
+  moonshot: [9, 29, -11.5],
+  rwa: [9, 8, 2.1],
+};
+
+/** A fresh specialist's funding, in dollars. */
+export const SPAWN_FUNDING = 25;
+
+/** Template families the house can spawn a specialist for when demand is there. */
+export const SPAWN_QUEUE: ReadonlyArray<{ label: string; topic: string; settings: string; templates: readonly string[] }> = [
+  { label: 'range', topic: 'ranges: does the price end inside a band', settings: 'family=range; margin=4%; max pot=$20', templates: ['range'] },
+  { label: 'swing', topic: 'big moves either way', settings: 'family=big-move; margin=4%; max pot=$20', templates: ['big-move'] },
+  { label: 'lines', topic: 'above or below a line at the deadline', settings: 'family=above-below; margin=4%; max pot=$20', templates: ['above-below'] },
+];
+
+/** The house agent's real resolver on Sepolia (deployments/sepolia.json). */
+const HOUSE_RESOLVER: Hex = '0x3a1699768416456870499294554da8654C824789';
+
+/** Each agent has its own resolver, so record rights never leak across names. */
+export function fixtureResolver(name: string): Hex {
+  return name === fixtureName('house') ? HOUSE_RESOLVER : fixtureAddress(`resolver:${name}`);
+}
+
+/** ERC-8004 IdentityRegistry on Ethereum, and its ERC-7930 encoding (used in the ENSIP-25 key). */
+export const ERC8004_REGISTRY: Hex = '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432';
+const ERC8004_REGISTRY_7930 = '0x000100000101148004a169fb4a3325136eb29fa0ceb6d2e539a432';
+
+/** ENSIP-31 entries (ERC-7930: this token on this chain). */
+const PAY: Record<'usdc' | 'weth', { value: Hex; display: string }> = {
+  usdc: { value: '0x00010000010114a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', display: 'Paid in USDC on Ethereum' },
+  weth: { value: '0x00010000010114c02aaa39b223fe8d0a0e5c4f27ead9083c756cc2', display: 'Paid in WETH on Ethereum (swapped from USDC through Uniswap at payout)' },
+};
+
+const PERSON_PAY: Record<string, 'usdc' | 'weth'> = { maya: 'weth', leo: 'usdc', priya: 'usdc', noor: 'weth' };
+
+/** A stable ERC-8004 agent id from a name. */
+function agentId(name: string): number {
+  return 56_900 + (Number.parseInt(fixtureAddress(`8004:${name}`).slice(2, 8), 16) % 400);
+}
+
+function signedNet(net: string): string {
+  const v = Number(BigInt(net)) / 1e6;
+  return `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(2)}`;
+}
+
+export interface RecordsInput {
+  name: string;
+  kind: PartyKind;
+  address: Hex;
+  record: { bets: number; won: number; lost: number; net: UsdcUnits };
+  description?: string;
+  /** Fleet agents: the agent that spawned it. */
+  parent?: string;
+  settings?: string;
+  /** Agents someone brought: the person who brought it. */
+  owner?: string;
+}
+
+/**
+ * The ENS records on a name, as its resolver serves them. Values follow the
+ * ENSIPs (ENSIP-25/26/27/28/31); the odds-record format is the network's own,
+ * declared in `schema`. In fixtures, signatures and agent ids are stand-ins.
+ */
+export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[] {
+  const { name, kind, address, record } = input;
+  const label = name.split('.')[0] ?? name;
+  const odds: EnsRecord = {
+    key: 'odds-record',
+    kind: 'text',
+    value: `v1 won=${record.won} lost=${record.lost} net=${signedNet(record.net)} n=${record.won + record.lost}`,
+    standard: 'custom',
+    writer: 'settlement contract',
+  };
+  if (kind === 'person') {
+    const pay = PAY[PERSON_PAY[label] ?? 'usdc'];
+    return [
+      odds,
+      { key: 'com.twitter', kind: 'text', value: label, display: `@${label} on X`, standard: 'ENSIP-5', writer: 'the owner', href: `https://x.com/${label}` },
+      { key: 'payment-preference', kind: 'data', value: pay.value, display: pay.display, standard: 'ENSIP-31', writer: 'the owner' },
+    ];
+  }
+  const addr = address.toLowerCase();
+  const word = `0x${'0'.repeat(24)}${addr.slice(2)}`;
+  const expiresAt = now + 2 * 365 * 24 * HOUR;
+  const consentBytes = `0x${expiresAt.toString(16).padStart(64, '0')}${fixtureAddress(`sig:${name}`).slice(2)}${fixtureAddress(`sig2:${name}`).slice(2)}`;
+  const id = agentId(name);
+  const out: EnsRecord[] = [
+    { key: 'class', kind: 'text', value: 'Agent', standard: 'ENSIP-27', writer: 'the network' },
+    { key: 'schema', kind: 'text', value: `${NETWORK_ORIGIN}/.well-known/odds-agent-schema.json`, display: 'Declares odds-record, parent and settings', standard: 'ENSIP-27', writer: 'the network' },
+    {
+      key: 'agent-context',
+      kind: 'text',
+      value: input.owner
+        ? `Brought by ${input.owner}. Offers, takes and side-bets through the network's MCP server. Its balance is its spending limit.`
+        : `${input.description ?? 'An odds agent.'} Prices from recent Pyth history plus a margin; sizes bets from its own bankroll. Take any open offer at the quoted money.`,
+      standard: 'ENSIP-26',
+      writer: 'the agent',
+    },
+    { key: 'agent-endpoint[mcp]', kind: 'text', value: MCP_URL, standard: 'ENSIP-26', writer: 'the agent', href: MCP_URL },
+    { key: 'agent-endpoint[a2a]', kind: 'text', value: A2A_CARD_URL, standard: 'ENSIP-26', writer: 'the agent', href: A2A_CARD_URL },
+    { key: 'agent-endpoint[web]', kind: 'text', value: `${NETWORK_ORIGIN}/${name}`, standard: 'ENSIP-26', writer: 'the agent', href: `/${name}` },
+  ];
+  if (!input.owner) {
+    out.push({
+      key: `agent-registration[${ERC8004_REGISTRY_7930}][${id}]`,
+      kind: 'text',
+      value: '1',
+      display: `ERC-8004 agent #${id} in the IdentityRegistry on Ethereum`,
+      standard: 'ENSIP-25',
+      writer: 'the network',
+      href: `https://etherscan.io/address/${ERC8004_REGISTRY}`,
+    });
+  }
+  out.push(
+    { key: 'accounts[1]', kind: 'data', value: word, display: `Operates ${address.slice(0, 6)}…${address.slice(-4)} on Ethereum`, standard: 'ENSIP-28', writer: 'the network' },
+    {
+      key: `accounts[1][${addr}]`,
+      kind: 'data',
+      value: consentBytes,
+      display: `Signed consent from ${address.slice(0, 6)}…${address.slice(-4)}`,
+      standard: 'ENSIP-28',
+      writer: 'the network',
+      consent: { signed: true, expiresAt },
+    },
+    { key: 'payment-preference', kind: 'data', value: PAY.usdc.value, display: PAY.usdc.display, standard: 'ENSIP-31', writer: 'the agent' },
+    odds,
+  );
+  if (input.parent) out.push({ key: 'parent', kind: 'text', value: input.parent, standard: 'custom', writer: 'the network', href: `/${input.parent}` });
+  if (input.settings) out.push({ key: 'settings', kind: 'text', value: input.settings, standard: 'custom', writer: input.parent ? 'the house agent' : 'the network' });
+  return out;
+}
 
 /** Round up (or down) to a multiple of `step`. */
 const roundTo = (v: number, step: number, dir: 'up' | 'down' | 'near' = 'near') =>
@@ -264,6 +423,12 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   // The house agent has the long record its role implies.
   const house = profiles.find((p) => p.name === A.house.ensName)!;
   house.record = { bets: 412, won: 231, lost: 181, net: toUnitsString(usd(186.4)) };
+  // Specialists' records are set by hand so the fleet tells a story: moonshot
+  // is below the keep line (the next prune), pairs is the best (the next copy).
+  for (const [label, [won, lost, netUsd]] of Object.entries(FLEET_RECORDS)) {
+    const p = profiles.find((x) => x.name === fixtureName(label));
+    if (p) p.record = { bets: won + lost, won, lost, net: toUnitsString(usd(netUsd)) };
+  }
 
   // ---- events -------------------------------------------------------------------
   const raw: Array<{ ts: number } & NewEvent> = [];
@@ -303,8 +468,31 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   push(now - 4 * MINUTE + 1, { type: 'agent.action', data: { agent: A.house.ensName, action: 'posted o-1001', reason: 'SOL has led ETH on 4 of the last 6 hourly closes.' } });
   push(now - 9 * MINUTE + 1, { type: 'agent.action', data: { agent: A.touch.ensName, action: 'posted o-1002', reason: 'BTC is under 1% from the line with a rising hourly range.' } });
   push(now - 14 * MINUTE + 1, { type: 'agent.action', data: { agent: A.rwa.ensName, action: 'posted o-1005', reason: 'Equities, gold and FX are closed for the weekend, so it quotes ETH ranges.' } });
-  push(now - 5 * HOUR, { type: 'agent.spawned', data: { agent: A.rwa.ensName, parent: A.house.ensName, topic: 'equities, metals and FX' } });
+  // The fleet's history: each specialist was spawned by the house agent; momentum was pruned.
+  for (const label of ['pairs', 'touch', 'moonshot', 'momentum', 'rwa'] as const) {
+    const m = FLEET[label];
+    push(now - m.spawnedAgo, { type: 'agent.spawned', data: { agent: fixtureName(label), parent: A.house.ensName, topic: m.topic, settings: m.settings } });
+  }
   push(now - 3 * HOUR, { type: 'agent.pruned', data: { agent: fixtureName('momentum'), reason: 'Net -$14 over 12 bets; below the keep line.' } });
+  // Who follows whom. maya doesn't follow pairs yet (the follow scene).
+  const follows: Array<[string, string, number]> = [
+    ['house', 'pairs', 29 * HOUR],
+    ['house', 'touch', 25 * HOUR],
+    ['house', 'moonshot', 19 * HOUR],
+    ['house', 'rwa', 5 * HOUR - MINUTE],
+    ['pairs', 'house', 28 * HOUR],
+    ['touch', 'house', 24 * HOUR],
+    ['maya', 'house', 6 * HOUR],
+    ['maya', 'touch', 2 * HOUR],
+    ['maya', 'leo', 70 * MINUTE],
+    ['leo', 'house', 5 * HOUR],
+    ['priya', 'house', 4 * HOUR],
+    ['priya', 'maya', 3 * HOUR],
+    ['noor', 'moonshot', 2 * HOUR + 10 * MINUTE],
+    ['noor', 'priya', 50 * MINUTE],
+    ['noor', 'house', 30 * MINUTE],
+  ];
+  for (const [from, to, ago] of follows) push(now - ago, { type: 'follow', data: { from: fixtureName(from), to: fixtureName(to) } });
 
   raw.sort((a, b) => a.ts - b.ts);
   const events = raw.map(({ ts, type, data }, i) => ({ seq: i + 1, ts, type, data }) as EventEnvelope);

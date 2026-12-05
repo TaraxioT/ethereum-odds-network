@@ -5,7 +5,7 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { FeedResponse } from '../../core/api';
-import { describeQuestion, templateName } from '../../core/describe';
+import { describeQuestion, shortName, templateName } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
 import { formatUsd, payoutFor } from '../../core/money';
 import { useLive } from '../lib/api';
@@ -15,7 +15,20 @@ import { EnsName } from './EnsName';
 
 type Tone = 'yes' | 'no' | 'neutral' | 'win' | 'agent';
 
-function line(e: EventEnvelope, now: number): { tone: Tone; glyph: string; body: ReactNode } | null {
+type Names = NonNullable<FeedResponse['betNames']>;
+
+/** "maya vs leo": both names of a bet, linked to the bet. */
+function BetRef({ id, names }: { id: string; names: Names }) {
+  const n = names[id];
+  if (!n) return <Link to={`/bet/${id}`}>{id}</Link>;
+  return (
+    <Link to={`/bet/${id}`} className="rail-bet" aria-label={`Open bet ${id}: ${n.offerer} vs ${n.taker}`}>
+      <span className="yes">{shortName(n.offerer)}</span> vs <span className="no">{shortName(n.taker)}</span>
+    </Link>
+  );
+}
+
+function line(e: EventEnvelope, now: number, names: Names = {}): { tone: Tone; glyph: string; body: ReactNode } | null {
   switch (e.type) {
     case 'offer.posted': {
       const o = e.data.offer;
@@ -53,7 +66,7 @@ function line(e: EventEnvelope, now: number): { tone: Tone; glyph: string; body:
         glyph: e.data.side === 'yes' ? '↑' : '↓',
         body: (
           <>
-            <EnsName name={e.data.party.ensName} /> side-bet <b className="num">{formatUsd(e.data.amount)}</b> on {e.data.side} in <Link to={`/bet/${e.data.betId}`}>{e.data.betId}</Link>
+            <EnsName name={e.data.party.ensName} /> side-bet <b className="num">{formatUsd(e.data.amount)}</b> on {e.data.side} in <BetRef id={e.data.betId} names={names} />
           </>
         ),
       };
@@ -63,26 +76,33 @@ function line(e: EventEnvelope, now: number): { tone: Tone; glyph: string; body:
         glyph: '✓',
         body: (
           <>
-            <Link to={`/bet/${e.data.betId}`}>{e.data.betId}</Link> settled: <b className="num">{formatUsd(e.data.payout)}</b> paid to the {e.data.outcome === 'offerer' ? 'offerer' : 'taker'}
+            <BetRef id={e.data.betId} names={names} /> settled: <b className="num">{formatUsd(e.data.payout)}</b> paid to{' '}
+            {names[e.data.betId] ? <b className={e.data.outcome === 'offerer' ? 'yes' : 'no'}>{shortName(e.data.outcome === 'offerer' ? names[e.data.betId]!.offerer : names[e.data.betId]!.taker)}</b> : `the ${e.data.outcome}`}
           </>
         ),
       };
     case 'bet.refunded':
-      return { tone: 'neutral', glyph: '↺', body: (<><Link to={`/bet/${e.data.betId}`}>{e.data.betId}</Link> refunded: {e.data.reason}</>) };
+      return { tone: 'neutral', glyph: '↺', body: (<><BetRef id={e.data.betId} names={names} /> refunded: {e.data.reason}</>) };
     case 'record.written':
       return { tone: 'win', glyph: '◆', body: (<>Record written to <EnsName name={e.data.name} />: <code className="num">{e.data.key} = {e.data.value}</code></>) };
     case 'payout.claimable':
       return null;
     case 'follow':
       return { tone: 'neutral', glyph: '→', body: (<><EnsName name={e.data.from} /> follows <EnsName name={e.data.to} /></>) };
+    case 'unfollow':
+      return { tone: 'neutral', glyph: '↛', body: (<><EnsName name={e.data.from} /> unfollowed <EnsName name={e.data.to} /></>) };
     case 'reaction':
-      return { tone: 'neutral', glyph: e.data.emoji, body: (<><EnsName name={e.data.from} /> reacted to <Link to={`/bet/${e.data.betId}`}>{e.data.betId}</Link></>) };
+      return { tone: 'neutral', glyph: e.data.emoji, body: (<><EnsName name={e.data.from} /> reacted to <BetRef id={e.data.betId} names={names} /></>) };
     case 'challenge.sent':
       return { tone: 'yes', glyph: '⚔', body: (<><EnsName name={e.data.from} side="yes" /> challenged <EnsName name={e.data.to} side="no" /></>) };
     case 'agent.action':
       return { tone: 'agent', glyph: '◇', body: (<><EnsName name={e.data.agent} />: {e.data.reason}</>) };
     case 'agent.spawned':
       return { tone: 'agent', glyph: '◈', body: (<><EnsName name={e.data.parent} /> spawned <EnsName name={e.data.agent} /> for {e.data.topic}</>) };
+    case 'agent.joined':
+      return { tone: 'agent', glyph: '⌁', body: (<><EnsName name={e.data.owner} /> brought an agent: <EnsName name={e.data.agent} /></>) };
+    case 'agent.funded':
+      return { tone: 'agent', glyph: '$', body: (<><EnsName name={e.data.from} /> funded <EnsName name={e.data.agent} /> with <b className="num">{formatUsd(e.data.amount)}</b></>) };
     case 'agent.pruned':
       return { tone: 'neutral', glyph: '◌', body: (<><EnsName name={e.data.agent} link={false} /> pruned: {e.data.reason}</>) };
     case 'keeper.attempt':
@@ -126,7 +146,7 @@ export function EventRail({ limit = 30 }: { limit?: number }) {
       {feed.state === 'error' && <p className="muted">The feed is unavailable: {feed.message}</p>}
       <ol className="rail-list">
         {events.map((e) => {
-          const l = line(e, now);
+          const l = line(e, now, feed.state === 'ready' ? feed.value.betNames : undefined);
           if (!l) return null;
           return (
             <li key={e.seq} data-type={e.type} data-tone={l.tone} data-fresh={fresh.current.has(e.seq) ? 'true' : undefined}>

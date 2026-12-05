@@ -24,13 +24,19 @@ export interface EventPayloads {
   'record.written': { name: string; key: string; value: string; txHash?: Hex };
   'payout.claimable': { betId: string; to: string; amount: UsdcUnits };
   follow: { from: string; to: string };
+  unfollow: { from: string; to: string };
   reaction: { betId: string; from: string; emoji: string };
   'challenge.sent': { offerId: string; from: string; to: string };
   /** One line on why an agent did something. */
   'agent.action': { agent: string; action: string; reason: string };
-  'agent.spawned': { agent: string; parent: string; topic: string };
+  /** `settings` is the one-line config; a copy of the best specialist changes one setting. */
+  'agent.spawned': { agent: string; parent: string; topic: string; settings?: string; reason?: string };
   'agent.pruned': { agent: string; reason: string };
   'keeper.attempt': { betId: string; action: KeeperAction; ok: boolean; txHash?: Hex; error?: string };
+  /** Someone brought their own agent: it gets a name under the parent and its own wallet. */
+  'agent.joined': { agent: string; owner: string; address: Hex };
+  /** The owner funded their agent; its balance is its spending limit. */
+  'agent.funded': { agent: string; from: string; amount: UsdcUnits };
 }
 
 export type EventType = keyof EventPayloads;
@@ -46,12 +52,15 @@ export const EVENT_TYPES = [
   'record.written',
   'payout.claimable',
   'follow',
+  'unfollow',
   'reaction',
   'challenge.sent',
   'agent.action',
   'agent.spawned',
   'agent.pruned',
   'keeper.attempt',
+  'agent.joined',
+  'agent.funded',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

@@ -3,7 +3,7 @@
 
 import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
-import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, ProfileRecord, SidePool, UsdcUnits } from './types';
+import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
 export interface PersonSummary {
@@ -36,6 +36,8 @@ export interface BoardResponse {
   sidePools: SidePool[];
   people: Record<string, PersonSummary>;
   feeds: FeedInfo[];
+  /** Names the signed-in viewer follows (for the "Following" filter). */
+  following?: string[];
 }
 
 /** GET /api/feed */
@@ -44,6 +46,8 @@ export interface FeedResponse {
   latestSeq: number;
   /** Newest first. */
   events: EventEnvelope[];
+  /** Both names of every bet an event refers to, so each line can show them. */
+  betNames?: Record<string, { offerer: string; taker: string }>;
 }
 
 /** GET /api/bets/:id */
@@ -52,6 +56,8 @@ export interface BetResponse {
   bet: Bet;
   sidePool: SidePool | null;
   reactions: Record<string, number>;
+  /** Emoji the signed-in viewer has already reacted with. */
+  myReactions?: string[];
   people: Record<string, PersonSummary>;
   /** Start price(s) in USD by symbol (fixtures model, or the oracle later). */
   startPrices: Record<string, number>;
@@ -129,4 +135,157 @@ export interface SideBetRequest {
 export interface ApiError {
   ok: false;
   error: string;
+}
+
+// ---- S1b: profiles, follows, reactions, the fleet, bring your agent -----------
+
+/** Who may write an ENS record on an agent's own resolver (Enhanced Access Control). */
+export type RecordWriter = 'settlement contract' | 'the agent' | 'the network' | 'the house agent' | 'the owner';
+
+/** One ENS record on a name, as the profile shows it: the key is the label. */
+export interface EnsRecord {
+  key: string;
+  /** Text record (ENSIP-5) or data record (ENSIP-24, raw bytes written with setData). */
+  kind: 'text' | 'data';
+  /** The raw value: text, or 0x-hex for data records. */
+  value: string;
+  /** The value in plain words, when the raw value is bytes or a code. */
+  display?: string;
+  /** The standard that defines the key, e.g. "ENSIP-26"; "custom" for keys declared in `schema`. */
+  standard: string;
+  writer: RecordWriter;
+  /** For ENSIP-28 accounts: the account's signed consent checked out. */
+  consent?: { signed: boolean; expiresAt: number };
+  /** A link for the value (an endpoint, a registry entry, a profile). */
+  href?: string;
+}
+
+export type FleetStatus = 'active' | 'probation' | 'pruned' | 'spawning';
+
+/** GET /api/profiles/:name */
+export interface ProfileResponse {
+  now: number;
+  profile: Profile;
+  /** The name's ENS records, in reading order. */
+  records: EnsRecord[];
+  /** Open offers by this name. */
+  offers: Offer[];
+  /** Bets this name is in: live and settled. */
+  bets: Bet[];
+  followers: string[];
+  following: string[];
+  /** True when the signed-in viewer follows this name. */
+  viewerFollows: boolean;
+  /** Settled bets (one tick each on an agent's disc). */
+  settlements: number;
+  /** Lineage, for agents in the fleet: parent and children. */
+  lineage?: { parent: string | null; children: string[] };
+  /** Fleet status, for the house agent's subtree. */
+  fleetStatus?: FleetStatus;
+  /** For agents someone brought: the person who brought it. */
+  owner?: string;
+  /** The resolver that serves this name's records (each agent has its own). */
+  resolver?: Hex;
+  people: Record<string, PersonSummary>;
+}
+
+/** POST /api/profiles/:name/follow and /unfollow */
+export interface FollowResponse {
+  ok: true;
+  following: boolean;
+  followers: number;
+}
+
+/** POST /api/bets/:id/react */
+export interface ReactRequest {
+  emoji: string;
+}
+
+export interface ReactResponse {
+  ok: true;
+  reactions: Record<string, number>;
+  myReactions: string[];
+}
+
+/** One tile in the fleet: the house agent or a specialist. */
+export interface FleetAgent {
+  name: string;
+  parent: string | null;
+  topic: string;
+  settings?: string;
+  status: FleetStatus;
+  record: ProfileRecord;
+  /** Its bankroll in USDC base units. */
+  bankroll: UsdcUnits;
+  /** Its offers open right now. */
+  openQuotes: number;
+  spawnedAt?: number;
+  prunedAt?: number;
+  /** Why it was spawned or pruned. */
+  reason?: string;
+}
+
+/** GET /api/fleet */
+export interface FleetResponse {
+  now: number;
+  latestSeq: number;
+  /** Parent before child (depth first), so lineage lines run downwards. */
+  agents: FleetAgent[];
+  /** The keep line, in words. */
+  bar: string;
+  /** The rule, in words. */
+  rule: string;
+}
+
+/** One tool an agent gets over MCP. */
+export interface AgentTool {
+  name: string;
+  what: string;
+}
+
+/** A person's own agent, as the "Bring your agent" page shows it. */
+export interface OwnAgent {
+  name: string;
+  /** Its wallet, derived from the network's seed and held by the Worker. */
+  address: Hex;
+  /** Its balance: the most it can spend. */
+  balance: UsdcUnits;
+}
+
+/** GET /api/agents/connect */
+export interface ConnectResponse {
+  mcpUrl: string;
+  a2aUrl: string;
+  parent: string;
+  tools: AgentTool[];
+  /** The contract's cap on each bet, in USDC base units. */
+  perBetCap: UsdcUnits;
+  /** The signed-in person's agent, once claimed. */
+  agent: OwnAgent | null;
+  /** Suggested labels for a new agent name. */
+  suggestions: string[];
+}
+
+/** POST /api/tokens */
+export interface TokenResponse {
+  ok: true;
+  /** Shown once. */
+  token: string;
+  mcpUrl: string;
+  createdAt: number;
+}
+
+/** POST /api/agents */
+export interface ClaimAgentRequest {
+  label: string;
+}
+
+/** POST /api/agents/:name/fund */
+export interface FundAgentRequest {
+  amount: UsdcUnits;
+}
+
+export interface AgentResponse {
+  ok: true;
+  agent: OwnAgent;
 }

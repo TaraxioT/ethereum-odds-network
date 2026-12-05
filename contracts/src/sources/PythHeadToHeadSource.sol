@@ -30,18 +30,18 @@ contract PythHeadToHeadSource is PythSourceBase {
         (bytes32 idA, bytes32 idB) = abi.decode(params, (bytes32, bytes32));
         (bytes[] memory startData, bytes[] memory endData) = _decodeProof(proof);
 
-        (PythStructs.Price memory a0, PythStructs.Price memory b0) =
-            _pricesAt(startData, idA, idB, startAt, startAt + GRACE);
-        (PythStructs.Price memory a1, PythStructs.Price memory b1) =
-            _pricesAt(endData, idA, idB, deadline, deadline + GRACE);
-
-        int256 sa = _wad(a0);
-        int256 sb = _wad(b0);
+        (int256 sa, int256 sb) = _wadsAt(startData, idA, idB, startAt);
+        (int256 ea, int256 eb) = _wadsAt(endData, idA, idB, deadline);
         if (sa <= 0 || sb <= 0) return Outcome.Refund;
         // a1/sa > b1/sb  <=>  a1*sb > b1*sa  (start prices positive)
-        int256 lhs = _wad(a1) * sb;
-        int256 rhs = _wad(b1) * sa;
+        int256 lhs = ea * sb;
+        int256 rhs = eb * sa;
         if (lhs == rhs) return Outcome.Refund;
         return lhs > rhs ? Outcome.Yes : Outcome.No;
+    }
+
+    function _wadsAt(bytes[] memory data, bytes32 idA, bytes32 idB, uint64 t) private returns (int256, int256) {
+        (PythStructs.Price memory a, PythStructs.Price memory b) = _pricesAt(data, idA, idB, t, t + GRACE);
+        return (_wad(a), _wad(b));
     }
 }

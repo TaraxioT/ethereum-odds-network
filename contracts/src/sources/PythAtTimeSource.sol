@@ -25,6 +25,13 @@ contract PythAtTimeSource is PythSourceBase {
     uint8 public constant UP_PCT = 3;
     uint8 public constant DOWN_PCT = 4;
 
+    struct Q {
+        bytes32 feed;
+        uint8 kind;
+        int256 a;
+        int256 b;
+    }
+
     constructor(IPyth pyth, address book, uint64 grace) PythSourceBase(pyth, book, grace) {}
 
     function checkParams(bytes calldata params) external pure {
@@ -45,24 +52,24 @@ contract PythAtTimeSource is PythSourceBase {
         returns (Outcome)
     {
         if (proof.length == 0) return _noData(deadline, Outcome.Refund);
-        (bytes32 feed, uint8 kind, int256 a, int256 b) = abi.decode(params, (bytes32, uint8, int256, int256));
+        Q memory q;
+        (q.feed, q.kind, q.a, q.b) = abi.decode(params, (bytes32, uint8, int256, int256));
         (bytes[] memory startData, bytes[] memory endData) = _decodeProof(proof);
 
-        int256 p = _wad(_priceAt(endData, feed, deadline, deadline + GRACE));
-
-        if (kind == ABOVE) return _cmp(p, a);
-        if (kind == BELOW) return _cmp(a, p);
-        if (kind == BETWEEN) {
-            if (p == a || p == b) return Outcome.Refund;
-            return (p > a && p < b) ? Outcome.Yes : Outcome.No;
+        int256 p = _wadAt(endData, q.feed, deadline);
+        if (q.kind == ABOVE) return _cmp(p, q.a);
+        if (q.kind == BELOW) return _cmp(q.a, p);
+        if (q.kind == BETWEEN) {
+            if (p == q.a || p == q.b) return Outcome.Refund;
+            return (p > q.a && p < q.b) ? Outcome.Yes : Outcome.No;
         }
 
-        int256 s = _wad(_priceAt(startData, feed, startAt, startAt + GRACE));
+        int256 s = _wadAt(startData, q.feed, startAt);
         if (s <= 0) return Outcome.Refund;
         // Up:   p/s > 1 + a/1e4  <=>  p*1e4 > s*(1e4 + a)
         // Down: p/s < 1 - a/1e4  <=>  s*(1e4 - a) > p*1e4
-        if (kind == UP_PCT) return _cmp(p * 10_000, s * (10_000 + a));
-        return _cmp(s * (10_000 - a), p * 10_000);
+        if (q.kind == UP_PCT) return _cmp(p * 10_000, s * (10_000 + q.a));
+        return _cmp(s * (10_000 - q.a), p * 10_000);
     }
 
     /// @dev Yes if x > y, No if x < y, Refund if equal.

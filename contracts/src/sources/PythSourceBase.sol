@@ -54,6 +54,11 @@ abstract contract PythSourceBase is ISettlementSource {
         return PYTH.parsePriceFeedUpdatesUnique{value: fee}(data, ids, minTime, maxTime)[0].price;
     }
 
+    /// @dev `_priceAt` over [t, t + GRACE], as an 18-decimal number.
+    function _wadAt(bytes[] memory data, bytes32 id, uint64 t) internal returns (int256) {
+        return _wad(_priceAt(data, id, t, t + GRACE));
+    }
+
     /// @dev Two feeds from one update set, each the first at or after `minTime`.
     function _pricesAt(bytes[] memory data, bytes32 idA, bytes32 idB, uint64 minTime, uint64 maxTime)
         internal

@@ -47,7 +47,7 @@ contract PythTouchSource is PythSourceBase {
         } else if (kind == TOUCH_BELOW) {
             touched = p <= x;
         } else {
-            int256 s = _wad(_priceAt(startData, feed, startAt, startAt + GRACE));
+            int256 s = _wadAt(startData, feed, startAt);
             if (s <= 0) return Outcome.Refund;
             int256 move = p > s ? p - s : s - p;
             touched = move * 10_000 >= s * x;

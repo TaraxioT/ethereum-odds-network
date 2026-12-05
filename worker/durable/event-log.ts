@@ -190,6 +190,9 @@ export class EventLog extends DurableObject<Env> {
   liveMarks(name?: string) {
     return this.liveRead((l) => l.marks(name));
   }
+  liveTitleMoments() {
+    return this.liveRead((l) => l.titleMoments());
+  }
   liveAgentNames() {
     return this.liveRead((l) => l.agentNames());
   }

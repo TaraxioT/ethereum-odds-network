@@ -2,7 +2,7 @@
 // alarm-driven indexer and price service, and the reads behind the REST API.
 // Every response has the same shape as its fixtures twin in worker/api.ts.
 
-import type { BetResponse, BoardResponse, ChampionsResponse, FeedInfo, FeedResponse, MarksResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
+import type { BetResponse, BoardResponse, ChampionsResponse, TitleMoment, FeedInfo, FeedResponse, MarksResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
 import { SEPOLIA } from '../../core/chain';
 import { assetLabel } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
@@ -365,6 +365,23 @@ export class LiveState {
     const rows = this.sql.exec<MarkRow>('SELECT * FROM marks WHERE written = 1 ORDER BY at DESC LIMIT 200').toArray();
     const marks = rows.map((r) => ({ on: dir.displayName(r.loser), by: r.by_name, betId: betKey(r.bet_id), at: r.at, txHash: r.tx as Hex }));
     return { marks: name ? marks.filter((m) => m.on === name) : marks };
+  }
+
+  /** Title moments for the Grid, newest first, from the indexed title.won / title.defended / title.lapsed events. */
+  async titleMoments(limit = 50): Promise<TitleMoment[]> {
+    await this.touch();
+    const rows = this.sql
+      .exec<{ ts: number; type: string; data: string }>(
+        "SELECT ts, type, data FROM events WHERE type IN ('title.won', 'title.defended', 'title.lapsed') ORDER BY seq DESC LIMIT ?",
+        limit,
+      )
+      .toArray();
+    return rows.map((r) => {
+      const d = JSON.parse(r.data) as { title: string; holder: string; from?: string | null };
+      if (r.type === 'title.won') return { at: r.ts, kind: 'won', title: d.title, holder: d.holder, from: d.from ?? null };
+      if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder: d.holder, from: null };
+      return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: d.holder };
+    });
   }
 
   /** Agents' names with their odds-record text (for the lineage read). */

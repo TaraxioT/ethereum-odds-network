@@ -315,11 +315,16 @@ describe('indexer: titles, the Hall and marks', () => {
     const res = await runInDurableObject(log, async (i: EventLog) => {
       const live = i.liveState({ chain: fakeChain(titleLogs()), fetcher: fakeHermes(() => T0), deployBlock: 100n });
       const step = await live.indexer.step({ deployBlock: 100n, now: (T0 + 100) * 1000 });
-      return { types: step.events.map((e) => e.type), first: step.events[0]!.data, champions: await live.champions(), marks: await live.marks('leo.odds-zzcvgh.eth') };
+      return { types: step.events.map((e) => e.type), first: step.events[0]!.data, champions: await live.champions(), marks: await live.marks('leo.odds-zzcvgh.eth'), moments: await live.titleMoments() };
     });
     expect(res.types).toEqual(['title.won', 'mark.written', 'title.defended', 'champion.crowned', 'title.lapsed']);
     expect(res.first).toMatchObject({ title: 'sol-sprint.title.odds-zzcvgh.eth', holder: 'maya.odds-zzcvgh.eth', from: null, betId: 'b-1000000' });
     expect(res.champions.champions.map((c) => c.name)).toEqual(['sol-sprint-1.hall.odds-zzcvgh.eth']);
     expect(res.marks.marks.map((m) => [m.on, m.by, m.betId])).toEqual([['leo.odds-zzcvgh.eth', 'maya.odds-zzcvgh.eth', 'b-1000001']]);
+    expect(res.moments.map((x) => [x.kind, x.holder, x.from])).toEqual([
+      ['lapsed', null, 'maya.odds-zzcvgh.eth'],
+      ['defended', 'maya.odds-zzcvgh.eth', null],
+      ['won', 'maya.odds-zzcvgh.eth', null],
+    ]);
   });
 });

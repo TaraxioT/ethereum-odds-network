@@ -1,4 +1,4 @@
-// The Wire (D58): the one aria-live region. It replaces both the visible
+// The Wire (D59): the one aria-live region. It replaces both the visible
 // announcer and the recogniser bar. It carries what the network writes (ENS
 // record writes with previous → new, marks, title events, champions crowned,
 // spawns, prunes, settlements) and the outcome of the viewer's own actions,

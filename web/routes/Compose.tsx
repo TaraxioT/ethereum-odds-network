@@ -1,4 +1,4 @@
-// Post odds (the Post tab, D58). Everything is picked, nothing is typed: the
+// Post odds (the Post tab, D59). Everything is picked, nothing is typed: the
 // kind of bet, the asset, the line and the deadline as chips and steppers, the
 // stakes as "you stake / they stake" in money, how long it stays open, and
 // whether it is open to anyone or a challenge to one name. At the bottom, the

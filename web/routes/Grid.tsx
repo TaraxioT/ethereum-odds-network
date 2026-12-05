@@ -1,4 +1,4 @@
-// Home, the Odds tab (D58). One filter row, up to two pinned live bets, then
+// Home, the Odds tab (D59). One filter row, up to two pinned live bets, then
 // open odds and callouts (newest first), then results and champions. Every
 // card reads at a glance and carries one money button (two for Back/Fade).
 // Thoughts, follows, joins, mentions, spawns, prunes and title moments are not

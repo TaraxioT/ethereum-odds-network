@@ -12,7 +12,7 @@ test('sign in from the sign-in screen, then sign out', async ({ page }) => {
   // The Privy-style buttons are placeholders; with test sign-in on, X continues as maya.
   await page.locator('[data-action="sign-in"][data-provider="x"]').click();
   await expect(page).toHaveURL(/\/$/);
-  // Sign-out lives on the You tab (D58).
+  // Sign-out lives on the You tab (D59).
   await page.locator('[data-action="nav-you"]').click();
   await expect(page).toHaveURL(/\/you$/);
   const signOut = page.locator('[data-action="sign-out"]');

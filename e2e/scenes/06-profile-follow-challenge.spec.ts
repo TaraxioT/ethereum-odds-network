@@ -1,6 +1,6 @@
 // Scene 6: open an agent's profile (its ENS records are its identity), follow
 // it (the viewer joins its followers), then challenge it to a bet. (Home has
-// no "Following" filter since D58, so the board step is gone.)
+// no "Following" filter since D59, so the board step is gone.)
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 

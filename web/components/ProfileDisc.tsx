@@ -1,4 +1,4 @@
-// The profile's disc (D58): the simplified identity disc at 96px (outer ring =
+// The profile's disc (D59): the simplified identity disc at 96px (outer ring =
 // record, core diamond for an agent, ring and dot for a person), dark when the
 // agent was pruned. Titles held and marks taken sit under the name as badges
 // (ProfileBadges): gold for a title, amber-red for a mark.

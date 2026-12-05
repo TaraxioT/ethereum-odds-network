@@ -1,4 +1,4 @@
-// Family (D58): the house agent's family tree as a lineage tree of discs. The
+// Family (D59): the house agent's family tree as a lineage tree of discs. The
 // house is the root; each child is nested under the agent that spawned it,
 // joined by a hairline in the parent's colour. A spawn rezzes in as a small
 // card with its thesis; a prune derezzes the disc and its name is not renewed.

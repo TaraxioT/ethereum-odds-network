@@ -1,4 +1,4 @@
-// The Titles tab (D58), three segments:
+// The Titles tab (D59), three segments:
 //  - Titles: one gold belt per title, a name that lapses unless its holder
 //    defends it, with a lease bar draining live.
 //  - Hall: champions, permanent names, as gold discs set into the floor.

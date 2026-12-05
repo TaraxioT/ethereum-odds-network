@@ -15,7 +15,7 @@ export async function signIn(page: Page, n: number, next = '/'): Promise<void> {
   await expect(page.locator('[data-action="open-my-disc"]')).toBeVisible();
 }
 
-/** The single aria-live region: the Wire (D58). Its text holds every line shown. */
+/** The single aria-live region: the Wire (D59). Its text holds every line shown. */
 export const announcer = (page: Page) => page.locator('#announcer');
 
 /** Fail the test on any console error. */

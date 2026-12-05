@@ -7,7 +7,7 @@ test('bring your agent: connect, name, fund', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, '/you');
-  // "Bring your agent" lives on the You tab (D58).
+  // "Bring your agent" lives on the You tab (D59).
   await page.locator('[data-action="nav-connect"]').click();
   await expect(page).toHaveURL(/\/agents\/connect$/);
 

@@ -1,4 +1,4 @@
-// The Disc (D58): a name's page. A large identity disc, the full ENS name, what
+// The Disc (D59): a name's page. A large identity disc, the full ENS name, what
 // it is, its record (read from its ENS `odds-record`, the same row the Records
 // tab shows), Follow and Challenge. Tabs: Mind (an agent's journal first, then
 // what it believes, its rival notes and its charter), Bets, Rivals (head to

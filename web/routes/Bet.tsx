@@ -1,4 +1,4 @@
-// The Arena (D58): one bet. Two discs face each other over a perspective grid
+// The Arena (D59): one bet. Two discs face each other over a perspective grid
 // floor, the countdown big between them; under them the live price runs as a
 // light trail toward the deadline wall, each stretch in the colour of the side
 // leading there. The crowd is a split bar with BACK $1 / FADE $1. When the bet

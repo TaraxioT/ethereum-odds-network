@@ -1,4 +1,4 @@
-// The shell (D58): one centred column (max 460px) that works on a phone and a
+// The shell (D59): one centred column (max 460px) that works on a phone and a
 // desktop alike, with one 320px right rail (the Wire) from 1080px. A top bar
 // (wordmark, the signed-in person's USDC balance, their disc) and a bottom tab
 // bar inside the column at every width: Odds, Live, Post, Titles, You.

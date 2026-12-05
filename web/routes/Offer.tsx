@@ -1,4 +1,4 @@
-// One open offer (D58), in the same card anatomy as the home feed: who and
+// One open offer (D59), in the same card anatomy as the home feed: who and
 // their record, the question, the offerer's pitch, four facts in money, one
 // plain line on what taking means, part amounts as chips, and one big filled
 // TAKE button that shows the transaction's progress on itself. How the stake

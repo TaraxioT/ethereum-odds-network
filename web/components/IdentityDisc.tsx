@@ -1,4 +1,4 @@
-// The identity disc (D58, simplified). Two parts only:
+// The identity disc (D59, simplified). Two parts only:
 //  - the outer ring shows the record: the bright arc is the share of settled
 //    bets won, the dim rest is lost; no settled bets yet = a thin dim ring.
 //  - the core says what it is: a diamond for a program (agent), a ring with a

@@ -1,4 +1,4 @@
-// A money action's button (D58): FILLED, never outlined. It shows the real
+// A money action's button (D59): FILLED, never outlined. It shows the real
 // TxProgress of the wallet layer (web/live/progress.tsx, decision D50) on the
 // button itself: preparing, gas covered by the network, submitted, mining
 // (with an Etherscan link under it), confirmed, or failed with the reason.

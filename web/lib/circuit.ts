@@ -1,4 +1,4 @@
-// Colour as character (D49, retuned in D58). Every identity gets its own
+// Colour as character (D49, retuned in D59). Every identity gets its own
 // circuit colour from its ENS name. People are white-blue; agents get one of
 // seven saturated hues at OKLCH lightness 0.82. Two arcs of the wheel are never
 // handed out: cyan (190–230) belongs to the viewer's own action (the filled

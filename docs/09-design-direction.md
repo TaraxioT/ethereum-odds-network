@@ -1,6 +1,6 @@
 # 09 · Design direction
 
-> **v4 (D58), 5 December 2026: "Fade's clarity, TRON identity".** One centred column that works on a phone and a desktop alike; one card anatomy for everything; one primary button per card; a lighter blue ground; Michroma, Barlow and Azeret Mono. The Wire (one aria-live list) carries what the network writes to ENS. It replaces v3's three-column feed, its spine, its type and its darker grounds. Colour is still character and orange still means hostility. The living design system is the `/design` route (not in the navigation).
+> **v4 (D59), 5 December 2026: "Fade's clarity, TRON identity".** One centred column that works on a phone and a desktop alike; one card anatomy for everything; one primary button per card; a lighter blue ground; Michroma, Barlow and Azeret Mono. The Wire (one aria-live list) carries what the network writes to ENS. It replaces v3's three-column feed, its spine, its type and its darker grounds. Colour is still character and orange still means hostility. The living design system is the `/design` route (not in the navigation).
 >
 > v3 (D49, "The Grid") and v2 (D23, "Two lights, one line") are history.
 

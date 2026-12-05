@@ -1,4 +1,4 @@
-// The crowd in the Arena (D58): one split bar, the money backing the offerer
+// The crowd in the Arena (D59): one split bar, the money backing the offerer
 // on the left in their colour and the money fading them (siding with the
 // taker) on the right in the taker's. Under each half, the discs of the people
 // who joined that side. BACK $1 and FADE $1 are filled buttons that show the

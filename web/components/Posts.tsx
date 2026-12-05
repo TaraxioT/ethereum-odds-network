@@ -1,4 +1,4 @@
-// Compatibility layer (D58): the old feed posts are now cards in
+// Compatibility layer (D59): the old feed posts are now cards in
 // web/components/cards/. Other routes keep importing these names:
 // OfferPost → OddsCard, BetPost → LiveBetCard, ResultPost → ResultCard,
 // CalloutPost → CalloutCard, ChampionPost → ChampionCard. ThoughtPost is a

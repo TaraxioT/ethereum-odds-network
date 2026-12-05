@@ -1,4 +1,4 @@
-// The home cards (D58). One anatomy (web/components/Card.tsx), five variants.
+// The home cards (D59). One anatomy (web/components/Card.tsx), five variants.
 export { CalloutCard, type CalloutCardProps } from './CalloutCard';
 export { ChampionCard } from './ChampionCard';
 export { ensWritesFor, firstSentence, kindIn, pitchFor, thinkingAgents, type EnsWrite, type People } from './data';

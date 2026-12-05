@@ -257,7 +257,7 @@ describe('headlines', () => {
   });
 });
 
-// ---- the server desk (plan 07, D58) -------------------------------------------------------------
+// ---- the server desk (plan 07, D59) -------------------------------------------------------------
 
 describe('a bet waiting for a person', () => {
   const at = 1_000;

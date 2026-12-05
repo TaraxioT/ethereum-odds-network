@@ -1,4 +1,4 @@
-// One card anatomy for everything (D58), after Fade's clarity:
+// One card anatomy for everything (D59), after Fade's clarity:
 //
 //   light line (2px, the offerer's identity colour)
 //   who      disc · ENS name · time      record "4 won · 2 lost · net +$6.40"

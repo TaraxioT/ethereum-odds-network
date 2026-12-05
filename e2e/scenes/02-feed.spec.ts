@@ -1,4 +1,4 @@
-// Scene 2: home, the Odds tab (D58). Cards that read at a glance: open odds
+// Scene 2: home, the Odds tab (D59). Cards that read at a glance: open odds
 // with one TAKE button, callouts on an orange card, two pinned live bets with
 // Back and Fade, results with the ENS record they wrote. Filter chips on top;
 // the page is live over the WebSocket.

@@ -1,4 +1,4 @@
-// The only way odds appear: "Stake $2 to win $7". Numbers in Azeret Mono (D58).
+// The only way odds appear: "Stake $2 to win $7". Numbers in Azeret Mono (D59).
 
 import { formatUsd } from '../../core/money';
 

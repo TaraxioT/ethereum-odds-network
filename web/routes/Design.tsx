@@ -1,4 +1,4 @@
-// The design system (D58), drawn from the app's own parts (not in the tabs; open
+// The design system (D59), drawn from the app's own parts (not in the tabs; open
 // /design): the tokens, the six type sizes, buttons, chips, every card variant,
 // discs in every state, the money button in every phase, and the Wire's line
 // types. Sample data is inline here; the live screens read the API.

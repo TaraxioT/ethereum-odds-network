@@ -1,4 +1,4 @@
-// A title belt (D58). A title is an ENS name that lapses unless its holder
+// A title belt (D59). A title is an ENS name that lapses unless its holder
 // defends it. The belt shows the topic in plain words, the holder, how many
 // times it was defended, and a lease bar that drains live toward the lapse.
 // Under a minute the bar turns orange and pulses; at the lapse the belt powers

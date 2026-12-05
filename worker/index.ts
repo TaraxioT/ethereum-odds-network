@@ -21,11 +21,16 @@ import { KEEPER_NAME } from './durable/keeper';
 import { health } from './health';
 import { bearerMatches, error, json } from './http';
 import { devLogin, logout } from './session';
-import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, issueToken, react, setFollow } from './social';
+import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, react, setFollow } from './social';
 import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
+import { getAgentCard } from './mcp/card';
+import { V1_ROUTES, runV1 } from './mcp/rest';
+import { handleMcp } from './mcp/server';
+import { liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
+import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 
 import { AGENTS_NAME } from './durable/agents';
 export { Agents } from './durable/agents';
@@ -33,6 +38,7 @@ export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';
 export { Names } from './durable/names';
 export { TxSender } from './live/tx';
+export { Tokens } from './tokens/store';
 
 type Handler = (request: Request, env: Env, ctx: ExecutionContext, params: Record<string, string>) => Response | Promise<Response>;
 
@@ -68,10 +74,17 @@ const routes: Route[] = [
   route('POST', '/api/profiles/:name/follow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), true)),
   route('POST', '/api/profiles/:name/unfollow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), false)),
   route('GET', '/api/fleet', (_req, env) => (isLive(env) ? liveFleet(env) : getFleet(env))),
-  route('GET', '/api/agents/connect', (req, env) => getConnect(req, env)),
-  route('POST', '/api/agents', (req, env) => claimAgent(req, env)),
-  route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => fundAgent(req, env, decodeURIComponent(p.name!))),
-  route('POST', '/api/tokens', (req, env) => issueToken(req, env)),
+  route('GET', '/api/agents/connect', (req, env) => (isLive(env) ? liveGetConnect(req, env) : getConnect(req, env))),
+  route('POST', '/api/agents', (req, env) => (isLive(env) ? liveClaimAgent(req, env) : claimAgent(req, env))),
+  route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => (isLive(env) ? liveFundAgent : fundAgent)(req, env, decodeURIComponent(p.name!))),
+  route('POST', '/api/tokens', (req, env) => issueApiToken(req, env)),
+  route('GET', '/api/tokens', (req, env) => listApiTokens(req, env)),
+  route('DELETE', '/api/tokens/:id', (req, env, _ctx, p) => revokeApiToken(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/mcp', (req, env) => handleMcp(req, env)),
+  route('GET', '/mcp', (req, env) => handleMcp(req, env)),
+  route('DELETE', '/mcp', (req, env) => handleMcp(req, env)),
+  ...V1_ROUTES.map((r) => route(r.method, r.path, (req, env, _ctx, p) => runV1(r, req, env, p))),
+  route('GET', '/.well-known/agent-card.json', (req) => getAgentCard(req)),
   route('GET', '/api/people', (_req, env) => getPeople(env)),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),
   route('GET', '/api/me', (req, env) => getMeWithName(req, env)),

@@ -17,7 +17,7 @@ import { agentOf } from '../../core/social';
 import type { Hex, Offer, OfferParams, Party } from '../../core/types';
 import { actAs, getOffers, postOffer as fixturesPostOffer, sideBet as fixturesSideBet, takeOffer as fixturesTakeOffer } from '../api';
 import { ensureSeeded, loadBook, mutate } from '../book';
-import { AGENTS_NAME } from '../durable/agents';
+import { AGENTS_NAME, Agents } from '../durable/agents';
 import { EVENT_LOG_NAME, LIVE_LOG_NAME, type LiveResult } from '../durable/event-log';
 import { NAMES_NAME } from '../durable/names';
 import { describeTx, friendly, chainMessage, FRIENDLY } from '../live/actions';
@@ -139,6 +139,8 @@ export interface OddsResult {
 
 /** The quote RPC the house agent object exposes (S4D). Missing or failing means no quote. */
 async function houseQuote(env: Env, template: string, params: OfferParams): Promise<{ offerId: string } | null> {
+  // Only call it once the house agent object has it (S4D); a missing RPC method throws.
+  if (typeof (Agents.prototype as unknown as { quote?: unknown }).quote !== 'function') return null;
   try {
     const stub = env.AGENTS.getByName(AGENTS_NAME) as unknown as { quote(t: string, p: OfferParams): Promise<{ offerId: string } | null> };
     const r = await stub.quote(template, params);
@@ -475,12 +477,10 @@ export function challenge(env: Env, caller: Caller, input: ChallengeInput): Prom
 export async function takeOffer(env: Env, caller: Caller, input: { offerId: string; amount?: number }): Promise<WriteResult> {
   const agent = await requireAgent(env, caller);
   const id = String(input.offerId ?? '');
-  const offer: Offer = isLive(env)
-    ? unwrap<OfferResponse>(await liveLog(env).liveOffer(id)).offer
-    : (((await board(env)).offers.find((o) => o.id === id) ?? null) as Offer | null) ??
-      (() => {
-        throw new ServiceError(404, `no open offer ${id}`);
-      })();
+  let offer: Offer | undefined;
+  if (isLive(env)) offer = unwrap<OfferResponse>(await liveLog(env).liveOffer(id)).offer;
+  else offer = (await board(env)).offers.find((o) => o.id === id);
+  if (!offer) throw new ServiceError(404, `no open offer ${id}`);
   const remaining = toBigUnits(offer.takerStake) - toBigUnits(offer.takenStake ?? '0');
   const amount = input.amount === undefined ? remaining : dollars(input.amount, 'amount');
   if (amount > remaining) throw new ServiceError(400, `at most ${formatUsd(remaining)} is left on ${id}`);

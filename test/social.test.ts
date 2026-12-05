@@ -92,7 +92,7 @@ describe('social layer (fixtures)', () => {
   it('brings an agent: token, name, wallet, funding', async () => {
     expect((await post('/api/tokens', null)).status).toBe(401);
     const tok = (await (await post('/api/tokens', maya)).json()) as TokenResponse;
-    expect(tok.token).toMatch(/^eon_test_[0-9a-f]{48}$/);
+    expect(tok.token).toMatch(/^eon_[A-Za-z0-9_-]{43}$/);
     const c0 = await get<ConnectResponse>('/api/agents/connect', maya);
     expect(c0.agent).toBeNull();
     expect(c0.tools.map((t) => t.name)).toContain('get_events(after)');

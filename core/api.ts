@@ -294,6 +294,7 @@ export interface FundAgentRequest {
 export interface AgentResponse {
   ok: true;
   agent: OwnAgent;
+}
 
 // ---- S3: people, sessions, names and live writes ---------------------------
 

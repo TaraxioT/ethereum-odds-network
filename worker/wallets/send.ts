@@ -122,10 +122,12 @@ export async function createWallet(creds: PrivyCreds, label: string, kind: Polic
       method: 'POST',
       path: '/v1/wallets',
       body: { chain_type: 'ethereum', owner, policy_ids: [policy.id], external_id: label, display_name: label },
-      idempotencyKey: `wallet-${label}`,
+      // Keyed by policy too: a retry after the policy changed sends a new body, and Privy
+      // refuses a reused key with a different body.
+      idempotencyKey: `wallet-${label}-${policy.id}`,
     });
   } catch (err) {
-    const found = err instanceof PrivyError && (err.status === 409 || /exist|unique|external/i.test(err.body)) ? await findByExternalId(creds, label) : null;
+    const found = err instanceof PrivyError && (err.status === 409 || /exist|unique|external|idempotency/i.test(err.body)) ? await findByExternalId(creds, label) : null;
     if (!found) throw err;
     wallet = found;
     if (!wallet.policy_ids?.includes(policy.id)) {

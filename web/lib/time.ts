@@ -6,9 +6,15 @@ let offset = 0;
 const subs = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | undefined;
 let current = Date.now();
+const seen = new Set<number>();
 
 /** Call with a server `now` from any API response to correct for clock skew. */
 export function syncClock(serverNow: number): void {
+  // A response is read once: effects that re-run on every render with the same
+  // (now stale) server time must not drag the clock back.
+  if (seen.has(serverNow)) return;
+  seen.add(serverNow);
+  if (seen.size > 200) seen.clear();
   const next = serverNow - Date.now();
   // Only move for real skew; ignore network jitter.
   if (Math.abs(next - offset) > 1_500) offset = next;

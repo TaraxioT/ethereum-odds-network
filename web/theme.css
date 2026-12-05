@@ -975,9 +975,7 @@ a.ens:hover .ens-label {
 .card-record {
   font-size: var(--fs-11);
   color: var(--text-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .card-aside {

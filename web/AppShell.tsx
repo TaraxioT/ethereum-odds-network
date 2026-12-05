@@ -83,7 +83,7 @@ export function AppShell() {
       .then((r) => rememberKinds(r.people))
       .catch(() => undefined);
   }, []);
-  const floor = loc.pathname.startsWith('/bet/') || loc.pathname === '/titles';
+  const floor = loc.pathname.startsWith('/bet/') || loc.pathname === '/titles' || loc.pathname === '/fleet';
   return (
     <div className="shell" data-floor={floor ? 'true' : undefined}>
       <a className="skip" href="#main">

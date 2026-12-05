@@ -11,7 +11,7 @@ import {IOddsBook} from "../src/interfaces/IOddsBook.sol";
 import {Outcome} from "../src/interfaces/ISettlementSource.sol";
 import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPreviousRecords} from "../src/hooks/EnsRecordHook.sol";
 import {HermesFixtures as H} from "./fixtures/HermesFixtures.sol";
 
 interface IUniversalResolver {
@@ -60,7 +60,7 @@ contract ForkSepoliaTest is Test {
         book = new OddsBook(USDC, DEPLOYER, DEPLOYER, 100, 100 * USD, HOOK_GAS, USD / 2);
         atTime = new PythAtTimeSource(PYTH, address(book), 600, 6 hours);
         touch = new PythTouchSource(PYTH, address(book), 600, 6 hours);
-        hook = new EnsRecordHook(address(book), DEPLOYER);
+        hook = new EnsRecordHook(address(book), DEPLOYER, IPreviousRecords(address(0)));
         atTime.fund{value: 0.001 ether}();
         touch.fund{value: 0.001 ether}();
 

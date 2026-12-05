@@ -7,15 +7,15 @@
     "expiry": 1827973968
   },
   "contracts": {
-    "oddsBook": "0x05fE7f3A2c344A7Cd706Ff992BCf0D1f2Cfa4061",
-    "headToHeadSource": "0x6fCf517c5Cf43Fb692Bb66023e3070F03a864777",
-    "atTimeSource": "0xF0bc6E79414e59Bfe0B0B616B48B31A7d70e7029",
-    "touchSource": "0x33319336A17971BEE32b21763584215Af2056D2E",
-    "ensRecordHook": "0xc16E1ABf0aC683D01D0E0A5e3e701a5b599789F9"
+    "oddsBook": "0xF5BC823f331256afad8079B417c43A615063f637",
+    "headToHeadSource": "0x727A2A77E058bFa7efC7832d3848d6ED2ea5cBd3",
+    "atTimeSource": "0x48113eCE4783c3D12704cf9A282fB0fb239B2692",
+    "touchSource": "0x849cCd6917b2dCC4eA9c247E1Fe74233970FFb25",
+    "ensRecordHook": "0xB136d0ad74c99eB2fD854B4B7953e13cf69443AB"
   },
-  "deployBlock": 12273832,
+  "deployBlock": 12273870,
   "v2": {
-    "note": "OddsBook v2 (Fable review 1): NO_DATA_DELAY 6 h on every source (GRACE 600 s stays the data window), MIN_TAKE 0.5 USDC, no side bets on touch bets, settleMany; EnsRecordHook owner = deployer (cold), linker = relayer (may only link new accounts)",
+    "note": "OddsBook v2 (Fable review 1): NO_DATA_DELAY 6 h on every source (GRACE 600 s stays the data window), MIN_TAKE 0.5 USDC, no side bets on touch bets, settleMany; EnsRecordHook owner = deployer (cold), linker = relayer (may only link new accounts); records carry over from the v1 hook (carryOver)",
     "noDataDelay": 21600,
     "grace": 600,
     "minTake": 500000,

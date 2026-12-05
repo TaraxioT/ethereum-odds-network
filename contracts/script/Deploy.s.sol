@@ -9,7 +9,7 @@ import {OddsBook} from "../src/OddsBook.sol";
 import {PythHeadToHeadSource} from "../src/sources/PythHeadToHeadSource.sol";
 import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPreviousRecords} from "../src/hooks/EnsRecordHook.sol";
 
 /// @notice Deploys OddsBook, the three Pyth sources and the ENS record hook to Sepolia, allow-lists and funds the
 /// sources, sets the hook, makes the relayer the hook's `linker` (it may only link new accounts) and links the
@@ -24,6 +24,9 @@ contract Deploy is Script {
     address constant RELAYER = 0x09a6f8C0194246c365bB42122E872626460F8a71; // sepolia-relayer (hot key)
     address constant HOUSE_RESOLVER = 0x3a1699768416456870499294554da8654C824789;
     bytes constant HOUSE_DNS = hex"05686f7573650b6f6464732d7a7a637667680365746800"; // house.odds-zzcvgh.eth
+
+    /// v1 hook (S2): records carry over from it with `carryOver` (scripts/migrate-v2.ts).
+    address constant PREVIOUS_HOOK = 0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e;
 
     uint16 constant FEE_BPS = 100;
     uint256 constant MAX_POT = 100e6; // 100 USDC
@@ -43,7 +46,7 @@ contract Deploy is Script {
         PythHeadToHeadSource h2h = new PythHeadToHeadSource(PYTH, address(book), GRACE, NO_DATA_DELAY);
         PythAtTimeSource atTime = new PythAtTimeSource(PYTH, address(book), GRACE, NO_DATA_DELAY);
         PythTouchSource touch = new PythTouchSource(PYTH, address(book), GRACE, NO_DATA_DELAY);
-        EnsRecordHook hook = new EnsRecordHook(address(book), deployer);
+        EnsRecordHook hook = new EnsRecordHook(address(book), deployer, IPreviousRecords(PREVIOUS_HOOK));
 
         book.setSource(address(h2h), true);
         book.setSource(address(atTime), true);

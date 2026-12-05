@@ -7,7 +7,7 @@ import {Base} from "./Base.t.sol";
 import {OddsBook} from "../src/OddsBook.sol";
 import {IOddsBook} from "../src/interfaces/IOddsBook.sol";
 import {Outcome} from "../src/interfaces/ISettlementSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPreviousRecords} from "../src/hooks/EnsRecordHook.sol";
 
 /// @notice Regression tests for Fable review 1 (docs/plans/03-money-loop.md, "Fable review 1: actions").
 /// Each `test_finding*` replays the reviewer's exploit and checks it no longer works.
@@ -328,5 +328,38 @@ contract HardeningTest is Base {
             book.take(offerId, 1);
         }
         assertEq(book.nextBetId(), 1);
+    }
+
+    // ---------------------------------------------------- redeploy: records carry over
+
+    function test_carryOver_addsOnlyTheDifference() public {
+        settleAboveWin(); // offerer: bets=1 won=1 on the "previous" hook
+        EnsRecordHook next = new EnsRecordHook(address(0xb00c), owner, IPreviousRecords(address(hook)));
+        address[] memory who = new address[](1);
+        who[0] = offerer;
+        vm.prank(owner);
+        next.carryOver(who);
+        assertEq(next.recordText(offerer), "v1 bets=1 won=1 lost=0 net=+4.90");
+        // Again with nothing new: no change.
+        vm.prank(owner);
+        next.carryOver(who);
+        assertEq(next.recordText(offerer), "v1 bets=1 won=1 lost=0 net=+4.90");
+        // One more settled on the previous book: only that one is added.
+        (uint256 betId, IOddsBook.Bet memory b) = aboveBet(1400, 5 * USD);
+        vm.warp(b.deadline + 1);
+        book.settle(betId, endProof(usd8(1399), b.deadline));
+        vm.prank(owner);
+        next.carryOver(who);
+        assertEq(next.recordText(offerer), "v1 bets=2 won=1 lost=1 net=-0.10");
+        // Owner only.
+        vm.prank(carol);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, carol));
+        next.carryOver(who);
+    }
+
+    function settleAboveWin() internal {
+        (uint256 betId, IOddsBook.Bet memory b) = aboveBet(1400, 5 * USD);
+        vm.warp(b.deadline + 1);
+        book.settle(betId, endProof(usd8(1401), b.deadline));
     }
 }

@@ -12,7 +12,7 @@ import {Outcome} from "../src/interfaces/ISettlementSource.sol";
 import {PythHeadToHeadSource} from "../src/sources/PythHeadToHeadSource.sol";
 import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPreviousRecords} from "../src/hooks/EnsRecordHook.sol";
 import {MockUSDC, MockPythStrict, MockResolver} from "./mocks/Mocks.sol";
 
 abstract contract Base is Test {
@@ -52,7 +52,7 @@ abstract contract Base is Test {
         h2h = new PythHeadToHeadSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
         atTime = new PythAtTimeSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
         touch = new PythTouchSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
-        hook = new EnsRecordHook(address(book), owner);
+        hook = new EnsRecordHook(address(book), owner, IPreviousRecords(address(0)));
         resolver = new MockResolver();
         resolver.allow(address(hook), true);
 

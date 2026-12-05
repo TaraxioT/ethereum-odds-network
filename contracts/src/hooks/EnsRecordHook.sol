@@ -7,6 +7,14 @@ import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {IRecordHook} from "../interfaces/IRecordHook.sol";
 import {Outcome} from "../interfaces/ISettlementSource.sol";
 
+/// @notice The previous hook's public stats, read once more on each carry-over.
+interface IPreviousRecords {
+    function records(address account)
+        external
+        view
+        returns (uint32 bets, uint32 won, uint32 lost, uint32 refunded, int128 netMicroUsdc);
+}
+
 /// @notice The one ENSv2 PermissionedResolver setter the hook uses. Names are in DNS wire format.
 interface ITextSetter {
     function setText(bytes calldata name, string calldata key, string calldata value) external;
@@ -42,6 +50,8 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
 
     /// @notice The only caller of `onSettled`.
     address public immutable BOOK;
+    /// @notice The hook of the previous book (or zero). Records carry over from it, so a redeploy keeps history.
+    IPreviousRecords public immutable PREVIOUS;
 
     mapping(address account => Link) internal _links;
     /// @notice The account each linked name (keccak256 of its DNS-encoded form) records for.
@@ -49,10 +59,13 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
     /// @notice May link accounts that have no link yet (set by the owner; the network's relayer).
     address public linker;
     mapping(address account => Record) public records;
+    /// @notice How much of each account's previous-hook record has been carried over so far.
+    mapping(address account => Record) public carried;
 
     event Linked(address indexed account, address indexed resolver, bytes dnsName);
     event Unlinked(address indexed account);
     event LinkerSet(address indexed linker);
+    event RecordCarried(address indexed account, uint32 bets, int128 netMicroUsdc);
     event RecordUpdated(address indexed account, string text, bool written);
 
     error OnlyBook();
@@ -61,9 +74,35 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
     error AlreadyLinked();
     error NameTaken();
 
-    constructor(address book, address owner_) Ownable(owner_) {
+    constructor(address book, address owner_, IPreviousRecords previous) Ownable(owner_) {
         if (book == address(0)) revert ZeroAddress();
         BOOK = book;
+        PREVIOUS = previous;
+    }
+
+    /// @notice Add to each account's record what the previous hook counted since the last carry-over (only the
+    /// difference, so it can run again while the previous book's last bets settle). The data comes from the
+    /// immutable PREVIOUS hook on-chain, so the owner can't choose what is added, only when.
+    function carryOver(address[] calldata accounts) external onlyOwner {
+        if (address(PREVIOUS) == address(0)) revert ZeroAddress();
+        for (uint256 i; i < accounts.length; ++i) {
+            address a = accounts[i];
+            (uint32 bets, uint32 won, uint32 lost, uint32 refunded, int128 net) = PREVIOUS.records(a);
+            Record storage c = carried[a];
+            if (bets == c.bets) continue;
+            Record storage r = records[a];
+            r.bets += bets - c.bets;
+            r.won += won - c.won;
+            r.lost += lost - c.lost;
+            r.refunded += refunded - c.refunded;
+            r.netMicroUsdc += net - c.netMicroUsdc;
+            emit RecordCarried(a, bets - c.bets, net - c.netMicroUsdc);
+            carried[a] = Record(bets, won, lost, refunded, net);
+        }
+        // Write the texts after every stat is updated (the resolver calls come last).
+        for (uint256 i; i < accounts.length; ++i) {
+            _write(accounts[i]);
+        }
     }
 
     /// @notice The owner names the key that may link new accounts (address(0) turns it off).

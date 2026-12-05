@@ -1481,6 +1481,11 @@ export const ensRecordHookAbi = [
         "name": "owner_",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "previous",
+        "type": "address",
+        "internalType": "contract IPreviousRecords"
       }
     ],
     "stateMutability": "nonpayable"
@@ -1513,6 +1518,19 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "function",
+    "name": "PREVIOUS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract IPreviousRecords"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "acceptOwnership",
     "inputs": [],
     "outputs": [],
@@ -1536,6 +1554,58 @@ export const ensRecordHookAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "carried",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "bets",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "won",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "lost",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "refunded",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "netMicroUsdc",
+        "type": "int128",
+        "internalType": "int128"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "carryOver",
+    "inputs": [
+      {
+        "name": "accounts",
+        "type": "address[]",
+        "internalType": "address[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -1862,6 +1932,31 @@ export const ensRecordHookAbi = [
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "RecordCarried",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "bets",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "netMicroUsdc",
+        "type": "int128",
+        "indexed": false,
+        "internalType": "int128"
       }
     ],
     "anonymous": false

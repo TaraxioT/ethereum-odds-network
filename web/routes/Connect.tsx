@@ -12,32 +12,13 @@ import { claudeMcpCommand } from '../../core/network';
 import { announce } from '../components/Announcer';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
+import { JackPorts, type Port } from '../components/JackPorts';
 import { CopyField } from '../components/Social';
 import { ApiError, postJson, useLive } from '../lib/api';
 import { usdUnits } from '../lib/bets';
 import { signInHref, useSession } from '../lib/session';
 
-type Port = 'done' | 'ready' | 'waiting';
 const FUND_CHIPS = [5, 10, 25];
-
-function JackPorts({ ports }: { ports: [Port, Port, Port] }) {
-  const names = ['Connect', 'Name', 'Fund'];
-  return (
-    <ol className="jack" aria-label="Three steps: connect, name, fund">
-      {names.map((n, i) => (
-        <li key={n} className="jack-port" data-state={ports[i]}>
-          <span className="jack-socket" aria-hidden="true">
-            <i />
-          </span>
-          <span className="jack-name">
-            <span className="num">{i + 1}</span> {n}
-          </span>
-          <span className="visually-hidden">{ports[i] === 'done' ? 'done' : ports[i] === 'ready' ? 'next' : 'waiting'}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
 
 export function ConnectPage() {
   const res = useLive<ConnectResponse>('/api/agents/connect', 30_000);

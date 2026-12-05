@@ -70,13 +70,15 @@
   min-width: 0;
   padding: 9px 12px;
   font-size: 12px;
+  line-height: 1.55;
   color: var(--text-2);
-  overflow-x: auto;
-  white-space: nowrap;
-  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+  word-break: break-all;
 }
 
-.copy-field .copy-btn {
+.copy-field .copy-btn,
+.port .copy-field .copy-btn {
+  align-self: stretch;
   min-height: 0;
   border: 0;
   border-left: 1px solid var(--line-1);
@@ -470,7 +472,10 @@
 .fleet-tile[data-state='pruned'] {
   border: 1px dashed var(--line-2);
   border-top: 2px dashed var(--line-2);
-  background: transparent;
+  background: var(--page);
+}
+
+.fleet-tile[data-state='pruned'] > * {
   opacity: 0.55;
 }
 
@@ -828,7 +833,7 @@
   }
   100% {
     clip-path: inset(0 0 0 0);
-    opacity: 0.55;
+    opacity: 1;
     transform: none;
   }
 }

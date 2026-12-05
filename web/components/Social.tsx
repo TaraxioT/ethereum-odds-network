@@ -13,7 +13,8 @@ import { announce } from './Announcer';
 export const REACTIONS = ['🔥', '👀', '😬', '🎯'] as const;
 const REACTION_WORD: Record<string, string> = { '🔥': 'fire', '👀': 'eyes', '😬': 'grimace', '🎯': 'bullseye' };
 
-export function FollowButton({ name, following, onChange }: { name: string; following: boolean; onChange?: (r: FollowResponse) => void }) {
+/** `sample` (the design page) announces instead of calling the API. */
+export function FollowButton({ name, following, onChange, sample }: { name: string; following: boolean; onChange?: (r: FollowResponse) => void; sample?: boolean }) {
   const { me } = useSession();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -30,6 +31,10 @@ export function FollowButton({ name, following, onChange }: { name: string; foll
       aria-label={label}
       disabled={busy}
       onClick={async () => {
+        if (sample) {
+          announce(`Sample: ${label} (design page, nothing was sent).`);
+          return;
+        }
         if (!me?.user) {
           announce(`Sign in to follow ${name}.`, 'info');
           navigate(signInHref());
@@ -52,7 +57,7 @@ export function FollowButton({ name, following, onChange }: { name: string; foll
   );
 }
 
-export function Reactions({ betId, counts, mine, onChange }: { betId: string; counts: Record<string, number>; mine: string[]; onChange?: () => void }) {
+export function Reactions({ betId, counts, mine, onChange, sample }: { betId: string; counts: Record<string, number>; mine: string[]; onChange?: () => void; sample?: boolean }) {
   const { me } = useSession();
   const navigate = useNavigate();
   const [busy, setBusy] = useState<string | null>(null);
@@ -73,6 +78,10 @@ export function Reactions({ betId, counts, mine, onChange }: { betId: string; co
             disabled={busy !== null || pressed}
             aria-label={pressed ? `You reacted ${REACTION_WORD[r]} ${r} (${n})` : `React ${REACTION_WORD[r]} ${r} to this bet (${n} so far)`}
             onClick={async () => {
+              if (sample) {
+                announce(`Sample: reacted ${r} (design page, nothing was sent).`);
+                return;
+              }
               if (!me?.user) {
                 announce('Sign in to react.', 'info');
                 navigate(signInHref());

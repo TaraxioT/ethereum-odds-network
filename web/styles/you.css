@@ -501,6 +501,26 @@
   min-width: 0;
 }
 
+/* a person's agent: one name, agent.<you>, nothing to pick */
+.agent-mint {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.agent-mint-name {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+}
+
+.agent-mint-name .ens {
+  font-size: var(--fs-19);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .name-picker .chips button[aria-checked='true'] {
   background: var(--surface-3);
   color: var(--text-1);

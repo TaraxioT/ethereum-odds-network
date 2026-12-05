@@ -1,21 +1,118 @@
 // A name's ENS records, labelled with their keys: the identity itself, not
-// decoration. Each row says which standard defines the key and who alone may
-// write it on the name's own resolver (Enhanced Access Control). The
-// `odds-record` row is highlighted (it is the record the header shows);
-// `marked-by` rows are amber-red (a callout lost).
+// decoration. Each row says which standard defines the key and who may write
+// it on the name's own resolver, read from the resolver's roles on chain
+// (`writers`); the network's relayer is called out in orange when it can
+// still write a key. The `odds-record` row is highlighted (it is the record
+// the header shows); `marked-by` rows are amber-red (a callout lost). Agents
+// also show their ERC-8004 link both ways.
 
-import type { EnsRecord, RecordWriter } from '../../core/api';
+import type { EnsRecord, Erc8004Link, RecordWriter, RecordWriterAccount } from '../../core/api';
 import { parseOddsRecord } from '../../core/odds-record';
 import type { Hex } from '../../core/types';
+import { kindOf } from '../lib/circuit';
+import { nameText } from '../lib/names';
 import { recordWords } from '../lib/records';
 
 const WRITER: Record<RecordWriter, string> = {
   'settlement contract': 'Only the settlement contract writes this',
   'the agent': "The agent's own key",
   'the network': 'The network',
-  'the house agent': 'The house agent (shared right)',
+  'the house agent': 'The Desk agent (shared right)',
   'the owner': 'The owner',
 };
+
+/** The name one level up, for nested names under the same parent (e.g. agent.oddsdesk.eth for targets.agent.oddsdesk.eth). */
+function nameAbove(name: string): string | null {
+  const up = name.slice(name.indexOf('.') + 1);
+  return up.split('.').length > 2 ? up : null;
+}
+
+/** One writer in plain words: "the settlement contract", "the agent's own wallet", "its parent agent", "the network's relayer". */
+function writerWords(w: RecordWriterAccount, name: string): string {
+  switch (w.who) {
+    case 'hook':
+      return 'the settlement contract';
+    case 'self':
+      return kindOf(name) === 'agent' ? "the agent's own wallet" : 'their own wallet';
+    case 'parent': {
+      const up = nameAbove(name);
+      return up && kindOf(up) === 'person' ? `its owner, ${nameText(up)}` : 'its parent agent';
+    }
+    case 'relayer':
+      return "the network's relayer";
+  }
+}
+
+/** "Written by the settlement contract", "Written by the agent's own wallet and the network's relayer". */
+function Writers({ list, name, fallback }: { list: RecordWriterAccount[] | undefined; name: string; fallback: RecordWriter }) {
+  if (!list) {
+    return (
+      <span className="rec-writer" data-writer={fallback}>
+        {WRITER[fallback]}
+      </span>
+    );
+  }
+  const relayer = list.some((w) => w.who === 'relayer');
+  const state = list.length === 0 ? 'locked' : relayer ? 'relayer' : 'scoped';
+  return (
+    <span className="rec-writer" data-writer={fallback} data-state={state} data-writers={list.map((w) => w.who).join(' ')}>
+      {list.length === 0 ? (
+        'No one can write it now'
+      ) : (
+        <>
+          Written by{' '}
+          {list.map((w, i) => (
+            <span key={`${w.who}-${w.address}`}>
+              {i > 0 && (i === list.length - 1 ? ' and ' : ', ')}
+              <span className="rec-who" data-who={w.who} title={w.address}>
+                {writerWords(w, name)}
+              </span>
+            </span>
+          ))}
+        </>
+      )}
+    </span>
+  );
+}
+
+/** The ERC-8004 link both ways: the name's record names a registry entry, and that entry's file names the name. */
+function Erc8004({ link, name }: { link: Erc8004Link; name: string }) {
+  const entry = `https://sepolia.etherscan.io/token/${link.registry}?a=${link.agentId}`;
+  const state = link.linked ? 'linked' : link.fileName === null ? 'unread' : 'unlinked';
+  return (
+    <section className="rec-8004" data-state={state} aria-label={`ERC-8004 link for ${name}`}>
+      <p className="rec-8004-line" data-side="ens">
+        <span className="rec-8004-from">ENS name</span>
+        <span className="rec-8004-arrow" aria-hidden="true">
+          →
+        </span>
+        <a className="num" href={entry} target="_blank" rel="noreferrer" data-action="open-erc8004-entry" aria-label={`Open ERC-8004 agent #${link.agentId} on Etherscan`}>
+          ERC-8004 agent #{link.agentId}
+        </a>
+      </p>
+      <p className="rec-8004-line" data-side="file">
+        <span className="rec-8004-from">registration file</span>
+        <span className="rec-8004-arrow" aria-hidden="true">
+          →
+        </span>
+        {link.fileUrl ? (
+          <a className="num" href={link.fileUrl} target="_blank" rel="noreferrer" data-action="open-erc8004-file" aria-label={`Open agent #${link.agentId}'s registration file`}>
+            {link.fileName ?? 'could not be read'}
+          </a>
+        ) : (
+          <span className="num">no file</span>
+        )}
+        {link.linked ? (
+          <span className="rec-8004-tick" aria-label="names this ENS name">
+            ✓
+          </span>
+        ) : (
+          link.fileName !== null && <span className="rec-8004-miss">names another name</span>
+        )}
+      </p>
+    </section>
+  );
+}
 
 function short(v: string, keep = 10): string {
   return v.length > keep * 2 + 3 ? `${v.slice(0, keep + 2)}…${v.slice(-keep)}` : v;
@@ -77,7 +174,20 @@ function Value({ r }: { r: EnsRecord }) {
   );
 }
 
-export function RecordList({ name, records, resolver }: { name: string; records: EnsRecord[]; resolver?: Hex | undefined }) {
+export function RecordList({
+  name,
+  records,
+  resolver,
+  writers,
+  erc8004,
+}: {
+  name: string;
+  records: EnsRecord[];
+  resolver?: Hex | undefined;
+  /** Who may write each key, read from the resolver's roles. Without it, each row shows its expected writer. */
+  writers?: Record<string, RecordWriterAccount[]> | undefined;
+  erc8004?: Erc8004Link | undefined;
+}) {
   return (
     <section className="record-list" aria-label={`ENS records on ${name}`} data-state="resolved">
       <p className="rec-intro">
@@ -88,14 +198,22 @@ export function RecordList({ name, records, resolver }: { name: string; records:
             on its own resolver <code className="num">{short(resolver, 4)}</code>
           </>
         )}
-        . Each key has one writer.
+        . {writers ? 'Who may write each key is read from its roles on chain.' : 'Each key has one writer.'}
       </p>
+      {erc8004 && <Erc8004 link={erc8004} name={name} />}
       {records.length === 0 ? (
         <p className="empty">No ENS records on this name yet.</p>
       ) : (
         <ol className="rec-rows">
           {records.map((r) => (
-            <li key={r.key} className="rec" data-key={r.key} data-writer={r.writer} data-tone={r.key === 'odds-record' ? 'record' : r.key.startsWith('marked-by') ? 'hostile' : undefined}>
+            <li
+              key={r.key}
+              className="rec"
+              data-key={r.key}
+              data-writer={r.writer}
+              data-state={!writers?.[r.key] ? 'expected' : writers[r.key]!.length === 0 ? 'locked' : writers[r.key]!.some((w) => w.who === 'relayer') ? 'relayer' : 'scoped'}
+              data-tone={r.key === 'odds-record' ? 'record' : r.key.startsWith('marked-by') ? 'hostile' : undefined}
+            >
               <div className="rec-key">
                 <code className="num">{r.key}</code>
                 <span className="rec-std">
@@ -103,9 +221,7 @@ export function RecordList({ name, records, resolver }: { name: string; records:
                 </span>
               </div>
               <Value r={r} />
-              <span className="rec-writer" data-writer={r.writer}>
-                {WRITER[r.writer]}
-              </span>
+              <Writers list={writers?.[r.key]} name={name} fallback={r.writer} />
             </li>
           ))}
         </ol>

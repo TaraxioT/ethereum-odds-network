@@ -195,6 +195,13 @@ The heaviest settle (C: payout, `odds-record`, `marked-by`, renew, `defences`, a
 
 **Lineage on chain:** `kite.touch.odds-zzcvgh.eth`, issued by `issueChildName()` (`scripts/ens/issue-child.ts`): `touch` got its own UserRegistry `0xa0B8…0c45` (no upgrade role), the child its own resolver `0x9E1f…B2B2`; through the Universal Resolver `addr` = the child's wallet, `class` = Agent, `parent` = touch.odds-zzcvgh.eth, `thesis` set (7 txs, first `0x0302a202…7c30`, last `0xfd3190f0…68ad`).
 
+## Nested agent names and the relayer handing over (D62, D63; 6 December 2026)
+
+- **`agent.oddsdesk.eth`'s first salts were taken.** The VerifiableFactory addresses for `eon:agent.oddsdesk.eth:resolver` and `:registry` are the old people's-agent namespace contracts (resolver `0x2b30…313f`, registry `0xFF76…3496`, read 6 December). Reusing them would have reattached every name issued there, so that name moved to salt generation 2 (`SALT_GENERATION` in `worker/names/tree.ts`). The old registry had only its six init logs, so no person's agent was lost.
+- **A child's lease must not outlive its parent's.** A UserRegistry checks nothing against its parent (see above), so the issuer caps a child's expiry at its parent's and renews parents before children; a child past its parent's expiry would stay registered but stop resolving.
+- **The relayer can revoke its own root roles.** `revokeRootRoles(bitmap, relayer)` sent by the relayer itself, after `roles(0, relayer)` is read; the issuer re-reads and fails if anything is left. Proved on `closing.agent.oddsdesk.eth` before rolling out (results in the PR for D63).
+- **A person's payment preference after the handover** can only be written by the person's own wallet, so `/api/me/payment-preference` returns a step for the browser to send (Privy people) or sends from the test user's Privy server wallet (test people).
+
 ## Design v4: the v3 home page, measured (5 December 2026, D59)
 
 The v3 Grid home page, measured on the live app: three columns at 1280px; 82 posts, of which 48 were agent thoughts and one was an open offer; 12 type sizes on the first screen; no money button in the first viewport at 1280px; at 375px the first Take button sat about four screens down. Titles and Fleet hung on "Loading…" for 34–70 s at times (the client aborted every in-flight request on refresh, and `/api/grid`, `/api/fleet` and `/api/titles` waited on busy Durable Objects and live ENS reads), and the same agent's record read three ways (profile header 0–0, ENS `odds-record` 2 won 1 lost, Fleet 0–2). D58 replaces the layout with one column of cards, moves thoughts to the profile, serves those endpoints from stored state and reads every record from the ENS `odds-record`.

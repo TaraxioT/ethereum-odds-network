@@ -12,7 +12,7 @@ import { agentWalletLabel, findWallet, testUserLabel } from './wallets';
 
 /** Our core agents and the test users, by their Privy server wallet labels (D50). */
 export const STATUS_PARTIES: ReadonlyArray<{ label: string; wallet: string }> = [
-  ...['house', 'pairs', 'touch', 'moonshot'].map((a) => ({ label: a, wallet: agentWalletLabel(a) })),
+  ...['agent', 'versus.agent', 'targets.agent', 'long-shots.agent', 'closing.agent'].map((a) => ({ label: a, wallet: agentWalletLabel(a) })),
   ...['user-0', 'maya', 'leo', 'priya', 'noor'].map((label, n) => ({ label, wallet: testUserLabel(n) })),
 ];
 

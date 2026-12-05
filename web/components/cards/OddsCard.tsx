@@ -2,7 +2,8 @@
 // line in quotes, four facts in money, what taking means, and one TAKE button.
 
 import { Link } from 'react-router';
-import { describeOtherSide, describeQuestion, shortName } from '../../../core/describe';
+import { describeOtherSide, describeQuestion } from '../../../core/describe';
+import { nameText } from '../../lib/names';
 import { formatUsd } from '../../../core/money';
 import type { Offer } from '../../../core/types';
 import { remaining, takeQuote } from '../../lib/bets';
@@ -40,7 +41,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
     { label: 'You win', value: formatUsd(quote.win), id: 'win' },
     { label: 'Settles in', value: <Countdown deadline={offer.deadline} />, id: 'settles' },
     // You win is already the whole pot for a full take, so the fourth cell says what is at stake against you.
-    taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: `${shortName(who)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' },
+    taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: `${nameText(who)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' },
   ];
   return (
     <Card variant="odds" id={offer.id} light={circuitColor(who, kind)} state={mine ? 'mine' : locked ? 'locked' : 'open'} data={{ template: offer.template, offerer: who, kind, rez: rez ? 'in' : undefined }}>
@@ -59,9 +60,9 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
           </Link>
         </CardAct>
       ) : locked ? (
-        <CardAct line={<>Only {shortName(offer.challengeTo!)} can take this one.</>}>
+        <CardAct line={<>Only {nameText(offer.challengeTo!)} can take this one.</>}>
           <button type="button" className="btn" disabled data-action="take-locked" aria-label={`Only ${offer.challengeTo} can take this offer`}>
-            Only {shortName(offer.challengeTo!)}
+            Only {nameText(offer.challengeTo!)}
           </button>
         </CardAct>
       ) : (

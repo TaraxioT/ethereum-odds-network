@@ -183,7 +183,7 @@ export function TitlesPage({ segment: initial = 'titles' }: { segment?: Segment 
               data-action={s.id === 'family' ? 'nav-fleet' : 'segment'}
               data-segment={s.id}
               aria-pressed={segment === s.id}
-              aria-label={s.id === 'titles' ? 'Show the titles' : s.id === 'hall' ? 'Show the Hall of champions' : "Show the house agent's family tree"}
+              aria-label={s.id === 'titles' ? 'Show the titles' : s.id === 'hall' ? 'Show the Hall of champions' : "Show the Desk agent's family tree"}
               onClick={() => pick(s.id)}
             >
               {s.label}

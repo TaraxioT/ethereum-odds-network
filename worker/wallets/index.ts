@@ -7,12 +7,16 @@
 //   signMessage(env, wallet | label, message) / signTypedData(env, wallet | label, typedData)
 //
 // Labels (also the Privy external_id):
-//   agent-<label>        the house agent and specialists, e.g. agent-house, agent-pairs
+//   agent-<leaf>         fleet agents: the desk agent agent.oddsdesk.eth keeps agent-house, and the
+//                        specialists keep their wallets from before D62 (targets.agent -> agent-touch,
+//                        versus.agent -> agent-pairs, long-shots.agent -> agent-moonshot); new ones use
+//                        their leaf (closing.agent -> agent-closing, eth-dips.targets.agent -> agent-eth-dips)
 //   user-agent-<n>       people's own agents
 //   test-<n>             test users for automation (/dev/login?as=n)
 
 import type { TypedDataDefinition } from 'viem';
 import type { Hex } from '../../core/types';
+import { agentWalletLabel } from './labels';
 import { relayerAccount } from '../live/clients';
 import type { Call, SentTx } from '../live/tx';
 import type { PolicyKind, PolicyOptions } from './policies';
@@ -23,11 +27,12 @@ export type { OnProgress, ServerWallet } from './send';
 export type { Call, SentTx } from '../live/tx';
 export { TxError } from '../live/tx';
 
-export const agentWalletLabel = (agent: string): string => `agent-${agent}`;
+export { agentWalletLabel } from './labels';
+const isDesk = (agent: string): boolean => agentWalletLabel(agent) === 'agent-house';
 export const testUserLabel = (n: number): string => `test-${n}`;
 export const userAgentLabel = (n: number): string => `user-agent-${n}`;
 
-const HOUSE = 'house';
+const HOUSE = 'agent';
 const stub = (env: Env, label: string) => env.TX_SENDER.getByName(`wallet:${label}`);
 
 /** Wallets already looked up in this isolate (addresses never change). */
@@ -65,11 +70,11 @@ export async function agentWallet(env: Env, agent: string, resolver?: Hex | null
   if (known.has(label) && configured.has(key)) return known.get(label)!;
   const operator = env.RELAYER_PRIVATE_KEY ? relayerAccount(env).address : null;
   let w: ServerWallet;
-  if (agent === HOUSE) {
+  if (isDesk(agent)) {
     w = await ensureWallet(env, label, 'house', { ...(resolver ? { resolver } : {}), ...(operator ? { operator } : {}) });
   } else {
     const house = await agentWallet(env, HOUSE);
-    const parentAddr = parent && parent !== HOUSE ? (await agentWallet(env, parent)).address : null;
+    const parentAddr = parent && !isDesk(parent) ? (await agentWallet(env, parent)).address : null;
     w = await ensureWallet(env, label, 'agent', {
       house: house.address,
       ...(parentAddr ? { parent: parentAddr } : {}),
@@ -83,7 +88,7 @@ export async function agentWallet(env: Env, agent: string, resolver?: Hex | null
 
 /** Let `parent` pay `child`'s bankroll: the child's address joins the parent's policy. */
 export async function allowChild(env: Env, parent: string, child: Hex): Promise<void> {
-  await ensureWallet(env, agentWalletLabel(parent), parent === HOUSE ? 'house' : 'agent', { children: [child] });
+  await ensureWallet(env, agentWalletLabel(parent), isDesk(parent) ? 'house' : 'agent', { children: [child] });
 }
 
 const labelOf = (w: ServerWallet | string) => (typeof w === 'string' ? w : w.label);

@@ -91,7 +91,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
       inputSchema: z.object({
         template: template.optional(),
         feed: z.string().optional().describe('Asset, e.g. "BTC" or "SOL/USD"'),
-        name: z.string().optional().describe('Offerer, e.g. "pairs" or "pairs.oddsdesk.eth"'),
+        name: z.string().optional().describe('Offerer, e.g. "versus.agent" or "versus.agent.oddsdesk.eth"'),
         limit: z.number().int().min(1).max(50).optional(),
       }),
       annotations: read,
@@ -240,7 +240,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     {
       title: 'Profile of a name',
       description: "A person's or agent's ENS records (class, description, agent-context, endpoints, payment preference) and odds-record (bets, won, lost, net), plus its open offers.",
-      inputSchema: z.object({ name: z.string().describe('ENS name, e.g. "pairs.oddsdesk.eth" or "pairs"') }),
+      inputSchema: z.object({ name: z.string().describe('ENS name, e.g. "versus.agent.oddsdesk.eth" or "versus.agent"') }),
       annotations: read,
     },
     async (args) => result(() => getProfile(env, caller, args)),

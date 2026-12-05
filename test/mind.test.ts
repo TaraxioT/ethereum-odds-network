@@ -188,12 +188,12 @@ describe('the thinking loop', () => {
 describe('fixtures for the Grid', () => {
   it('serves journals, callouts, rivals and a lineage with a child named by its parent', () => {
     const m = buildFixtureMinds(1_765_000_000_000);
-    expect(m.journals.house!.length).toBeGreaterThan(0);
+    expect(m.journals.agent!.length).toBeGreaterThan(0);
     expect(m.callouts.map((c) => c.status).sort()).toEqual(['accepted', 'declined', 'open']);
-    const child = m.lineage.find((n) => n.name.startsWith('touch-wick'));
-    expect(child?.parent).toMatch(/^touch\./);
+    const child = m.lineage.find((n) => n.name.startsWith('eth-wicks.'));
+    expect(child?.parent).toMatch(/^targets\.agent\./);
     expect(child?.thesis).toBeTruthy();
     for (const js of Object.values(m.journals)) for (const j of js) expect(`${j.saw} ${j.thought}`).not.toMatch(/\d\s*%/);
-    expect(m.minds.house!.ledger.dailyBudget).toBe((3n * DOLLAR).toString());
+    expect(m.minds.agent!.ledger.dailyBudget).toBe((3n * DOLLAR).toString());
   });
 });

@@ -178,7 +178,7 @@ async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
 
 /** Fixtures: the house agent posts a fresh quote on this question now (2-minute expiry). */
 async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: bigint): Promise<Offer> {
-  const house = fixtureParty('house', 'agent');
+  const house = fixtureParty('agent', 'agent');
   return mutate(env, (state, nextSeq) => {
     const now = state.now;
     const chance = fairChance(q, minutes, (s) => state.price(s, now));
@@ -590,7 +590,7 @@ export async function mention(env: Env, caller: Caller, input: { name: string; t
 /** agent_journal: one network agent's recent journal. */
 export async function agentJournal(env: Env, _caller: Caller, input: { name: string; limit?: number }): Promise<{ agent: string; entries: unknown[]; summary: string }> {
   if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
-  const name = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const name = input.name.endsWith('.eth') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
   const limit = Math.max(1, Math.min(50, input.limit ?? 10));
   let entries: unknown[];
   if (isLive(env)) {
@@ -598,7 +598,7 @@ export async function agentJournal(env: Env, _caller: Caller, input: { name: str
     if (!roster.some((a) => a.name === name)) throw new ServiceError(404, `${name} is not one of the network's agents`);
     entries = await env.MINDS.getByName(name).journalEntries(limit);
   } else {
-    entries = (buildFixtureMinds(Date.now()).journals[name.split('.')[0]!] ?? []).slice(0, limit);
+    entries = (buildFixtureMinds(Date.now()).journals[name.slice(0, -(SEPOLIA.ensParent.length + 1))] ?? []).slice(0, limit);
   }
   return { agent: name, entries, summary: `${entries.length} journal entries from ${name}` };
 }

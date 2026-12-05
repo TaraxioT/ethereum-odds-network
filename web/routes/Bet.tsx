@@ -11,7 +11,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BetResponse, PersonSummary } from '../../core/api';
-import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, shortName, templateName } from '../../core/describe';
+import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { formatUsd, paidOut, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
 import type { Bet, Party, SidePool as Pool } from '../../core/types';
@@ -138,7 +139,7 @@ export function BetPage() {
       setWatchedSettle(true);
       const win = b.outcome === 'offerer' ? b.offer.offerer : b.taker;
       const lose = b.outcome === 'offerer' ? b.taker : b.offer.offerer;
-      recognise(`${shortName(win.ensName)} won ${formatUsd(paidOut(payoutFor(b.offer.offererStake, b.offer.takerStake)))}. ${shortName(lose.ensName)} derezzed.`);
+      recognise(`${nameText(win.ensName)} won ${formatUsd(paidOut(payoutFor(b.offer.offererStake, b.offer.takerStake)))}. ${nameText(lose.ensName)} derezzed.`);
     }
     if (prev === 'live' && b.status === 'refunded') recognise('Refunded: no price arrived at the deadline, so both stakes went back.');
   }, [ready]);

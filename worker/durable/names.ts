@@ -85,7 +85,8 @@ export const STEP_LABELS: Record<IssueStep, string> = {
   role: 'Letting settlements write its record',
   register: 'Registering the name',
   link: 'Linking it to the record hook',
-  grants: "Giving the agent's wallet its record-edit roles",
+  grants: 'Giving its own wallet its record-edit roles',
+  revoke: 'Handing the record rights to the name',
   gas: 'Sending a little gas',
 };
 
@@ -163,6 +164,22 @@ export class Names extends DurableObject<Env> {
       this.ctx.storage.sql.exec('DELETE FROM names WHERE address = ?', old.address);
     }
     return this.ensure(input);
+  }
+
+  /**
+   * Admin, D63: hand a finished name's records over: the name's own wallet gets its own keys (payment-preference
+   * for a person; context, endpoints and payment-preference for an agent), then the relayer revokes every role
+   * it holds on the resolver. For names issued before D63 (maya, leo, priya, noor).
+   */
+  async handover(label: string): Promise<{ name: string; txs: Hex[] }> {
+    const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
+    if (!r) throw new Error(`no name ${label}`);
+    if (r.status !== 'ready' || !r.resolver) throw new Error(`${fullName(label)} is not finished yet`);
+    const base = { label: r.label, address: r.address as Hex, resolver: r.resolver as Hex, kind: r.kind === 'agent' ? ('agent' as const) : ('person' as const) };
+    const txs: Hex[] = [];
+    for (const step of ['grants', 'revoke'] as const) txs.push(...(await runStep(this.env, step, base)).txs);
+    this.ctx.storage.sql.exec('UPDATE names SET txs = ?, updated_at = ? WHERE address = ?', JSON.stringify([...(JSON.parse(r.txs) as Hex[]), ...txs]), Date.now(), r.address);
+    return { name: fullName(label), txs };
   }
 
   byLabel(label: string): NameInfo | null {

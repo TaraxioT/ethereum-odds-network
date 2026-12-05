@@ -1,7 +1,11 @@
 // Scene 8: bring your agent. The one-command connect, an API token for scripts,
 // mint a name for the agent, and fund its wallet.
 import { expect, test } from '@playwright/test';
+import { fixturePersonAgent } from '../../core/fixtures';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
+
+/** maya's one agent: agent.maya.oddsdesk.eth (no name to pick). */
+const AGENT = fixturePersonAgent('maya');
 
 test('bring your agent: connect, name, fund', async ({ page }) => {
   const errors = watchConsole(page);
@@ -31,18 +35,17 @@ test('bring your agent: connect, name, fund', async ({ page }) => {
   await expect(page.locator('[data-action="copy-claude-command"]')).toBeVisible();
   await expect(page.locator('[data-port="connect"] .copy-field code').first()).toHaveText(/^claude mcp add --transport http odds https?:\/\/\S+\/mcp$/);
 
-  // 2. Name: availability is checked as you pick, then the name is minted.
-  await page.locator('[data-action="pick-agent-label"][data-label="maya-agent"]').click();
-  await expect(page.locator('.name-check')).toHaveAttribute('data-state', 'available');
+  // 2. Name: the one name maya's agent gets, agent.maya.oddsdesk.eth, then minted.
+  await expect(page.locator('.agent-mint-name')).toContainText(AGENT);
   const mint = page.locator('[data-action="mint-agent-name"]');
-  await expect(mint).toHaveAttribute('aria-label', `Mint ${name('maya-agent')} for your agent`);
+  await expect(mint).toHaveAttribute('aria-label', `Mint ${AGENT} for your agent`);
   await mint.click();
-  await expect(announcer(page)).toContainText(`Minting ${name('maya-agent')}`);
-  await expect(page.locator('.agent-name')).toContainText('maya-agent');
+  await expect(announcer(page)).toContainText(`Minting ${AGENT}`);
+  await expect(page.locator('.agent-name')).toContainText('agent.maya');
 
   // 3. Fund.
   const fund = page.locator('[data-action="fund-agent"][data-amount="10"]');
-  await expect(fund).toHaveAttribute('aria-label', `Fund ${name('maya-agent')} with $10 from your wallet`);
+  await expect(fund).toHaveAttribute('aria-label', `Fund ${AGENT} with $10 from your wallet`);
   await fund.click();
   await expect(announcer(page)).toContainText('Its balance is now $10');
   await expect(page.locator('.balance b')).toHaveText('$10');
@@ -50,7 +53,7 @@ test('bring your agent: connect, name, fund', async ({ page }) => {
   await expectNoSidewaysScroll(page);
 
   // The agent has its own profile, with its owner and ENS records.
-  await page.goto(`/${name('maya-agent')}`);
+  await page.goto(`/${AGENT}`);
   await expect(page.locator('.profile-page')).toHaveAttribute('data-kind', 'agent');
   await expect(page.locator('.profile-id')).toContainText(`Brought by ${name('maya')}`);
   await page.locator('[data-action="tab"][data-tab="records"]').click();

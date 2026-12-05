@@ -78,7 +78,7 @@ export function CardWho({
   at?: number;
   now?: number;
   disc?: { state?: 'live' | 'dark' | 'thinking' | null; mark?: 'won' | 'lost' | null; parent?: string | null };
-  /** Replaces the record line (e.g. "spawned by house"). */
+  /** Replaces the record line (e.g. "spawned by the Desk agent"). */
   sub?: ReactNode;
   color?: string;
 }) {
@@ -94,7 +94,7 @@ export function CardWho({
   );
 }
 
-/** "house ▸ maya" on its own row (callouts, live bets between two names). */
+/** "agent ▸ maya" on its own row (callouts, live bets between two names). */
 export function CardVs({ from, to, fromKind, toKind, hostile }: { from: string; to: string; fromKind: PartyKind; toKind: PartyKind; hostile?: boolean }) {
   return (
     <p className="card-vs" data-hostile={hostile ? 'true' : undefined}>

@@ -4,7 +4,8 @@
 // with its transaction; and the mark, when a callout was settled.
 
 import { Link } from 'react-router';
-import { describeQuestion, shortName } from '../../../core/describe';
+import { describeQuestion } from '../../../core/describe';
+import { nameText } from '../../lib/names';
 import type { Mark } from '../../../core/grid';
 import { formatUsd, paidOut, payoutFor } from '../../../core/money';
 import type { Bet } from '../../../core/types';
@@ -88,11 +89,11 @@ export function ResultCard({ bet, mark, now, people, recordAfter, ens, rez }: Re
         </Link>
       </CardQ>
       <p className="result-paid">
-        Paid <b className="num money">{formatUsd(paidOut(pot))}</b> to {shortName(winner)} <span className="result-ago">· {formatAgo(bet.deadline, now)}</span>
+        Paid <b className="num money">{formatUsd(paidOut(pot))}</b> to {nameText(winner)} <span className="result-ago">· {formatAgo(bet.deadline, now)}</span>
       </p>
       {writes.map((w) => (
         <p key={`${w.name}:${w.key}`} className="ens-diff" data-ens-key={w.key} data-name={w.name}>
-          <span className="ens-diff-name">{shortName(w.name)}</span> <code className="ens-diff-key">{w.key}</code>{' '}
+          <span className="ens-diff-name">{nameText(w.name)}</span> <code className="ens-diff-key">{w.key}</code>{' '}
           {w.before && (
             <>
               <span className="ens-diff-before num">{w.before}</span> <span className="ens-diff-arrow" aria-label="becomes">→</span>{' '}
@@ -109,7 +110,7 @@ export function ResultCard({ bet, mark, now, people, recordAfter, ens, rez }: Re
       ))}
       {mark && (
         <p className="ens-diff" data-ens-key="marked-by" data-name={mark.on}>
-          <code className="ens-diff-key">marked-by</code> <span className="ens-diff-after">{shortName(mark.by)}</span> <span className="result-and">written on</span> <span className="ens-diff-name">{shortName(mark.on)}</span>
+          <code className="ens-diff-key">marked-by</code> <span className="ens-diff-after">{nameText(mark.by)}</span> <span className="result-and">written on</span> <span className="ens-diff-name">{nameText(mark.on)}</span>
           {mark.txHash && (
             <>
               {' '}

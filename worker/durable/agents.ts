@@ -16,15 +16,18 @@ import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
 import { IDENTITY_REGISTRY, PROVISION_STEPS, provisionStep, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
-import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, nextLabel, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
+import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
 import { PriceHistory } from '../agents/history';
 import { formatSettings, parseSettings, registrationFile, type AgentSettings, type Family } from '../agents/records';
-import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, agentContext, familyOf, fullName } from '../agents/roster';
+import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, RENAMED, agentContext, familyOf, fullName } from '../agents/roster';
+import { checkChildLeaf, nextGeneration } from '../names/agent-label';
+import { depthOf, leafOf, parentLabelOf } from '../names/tree';
 import { decideSide, decideTake, marketsOpen, OFFER_EXPIRY_S, priceOffer, proposeOffer, shouldReplace, START_DELAY_S, type OwnOffer, type Proposal } from '../agents/strategy';
 import { labelTakenOnChain } from '../names/issue';
 import { publicClient, relayerAccount } from '../live/clients';
 import { encodeOfferParams } from '../live/params';
-import { approvalCalls, revertReason, type Call } from '../live/tx';
+import { approvalCalls, revertReason, sendCalls, type Call } from '../live/tx';
+import { revokeRelayerRoles } from '../names/issue';
 import { agentWallet, agentWalletLabel, allowChild, sendFrom } from '../wallets';
 import { payoutForAgent, preferenceCall, winnerOf } from '../agents/payout';
 import { eventLogName } from './event-log';
@@ -98,8 +101,12 @@ type OfferRow = { offer_id: number; label: string; slot: number; params: string;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => Date.now();
 
-function provisionState(r: AgentRow, thesis?: string | null): ProvisionState {
+/** D63: the one fresh name that proves the relayer can give up its record rights before the rest follow. */
+export const HANDOVER_PROOF = 'closing.agent';
+
+function provisionState(r: AgentRow, thesis?: string | null, handoverAll = false): ProvisionState {
   return {
+    handover: handoverAll || r.label === HANDOVER_PROOF,
     ...(thesis ? { thesis } : {}),
     label: r.label,
     index: r.idx,
@@ -146,11 +153,16 @@ export class Agents extends DurableObject<Env> {
         offer_id TEXT PRIMARY KEY, from_name TEXT NOT NULL, to_name TEXT NOT NULL, text TEXT NOT NULL, exclusive_until INTEGER NOT NULL,
         title TEXT, status TEXT NOT NULL, decline_reason TEXT, at INTEGER NOT NULL)`);
       const t = now();
+      this.renameFleet(t);
       for (const a of CORE_AGENTS) {
+        if (this.row(a.label)) continue;
+        // Keep the roster's order when its index is free, else take the next one.
+        const taken = this.sql.exec('SELECT 1 FROM agents WHERE idx = ?', a.index).toArray().length > 0;
+        const idx = taken ? Math.max(0, ...this.rows().map((r) => r.idx)) + 1 : a.index;
         this.sql.exec(
-          `INSERT OR IGNORE INTO agents (label, idx, settings, parent, topic, status, step, spawned, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 0, ?)`,
+          `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 0, ?)`,
           a.label,
-          a.index,
+          idx,
           formatSettings(a.settings),
           a.parent,
           a.topic,
@@ -159,6 +171,82 @@ export class Agents extends DurableObject<Env> {
         );
       }
     });
+  }
+
+  /**
+   * D62, once: the flat fleet (house, pairs, touch, moonshot) becomes the nested one under agent.oddsdesk.eth,
+   * keeping each row's wallet, ERC-8004 id, offers and history. Each renamed row starts its name steps again from
+   * a fresh resolver (the hook link then follows the wallet to its new name). The old flat names and their minds
+   * are retired by retireFlat() once the new names are done; jitter (an invented name) is retired outright.
+   */
+  private renameFleet(t: number): void {
+    if (this.meta('renamed:d62') !== null) return;
+    if (!this.row('house')) {
+      this.setMeta('renamed:d62', String(t));
+      return;
+    }
+    const topics = new Map(CORE_AGENTS.map((a) => [a.label, a.topic]));
+    for (const [from, to] of Object.entries(RENAMED)) {
+      if (!this.row(from) || this.row(to)) continue;
+      const parent = to === HOUSE_LABEL ? null : HOUSE_LABEL;
+      this.sql.exec(
+        `UPDATE agents SET label = ?, parent = ?, topic = ?, status = 'active', pruned_at = NULL, step = ?, resolver = NULL,
+           attempts = 0, retry_at = 0, error = NULL, report = NULL WHERE label = ?`,
+        to,
+        parent,
+        topics.get(to) ?? 'every template',
+        PROVISION_STEPS[0],
+        from,
+      );
+      for (const table of ['own_offers', 'side_bets', 'payouts', 'actions']) this.sql.exec(`UPDATE ${table} SET label = ? WHERE label = ?`, to, from);
+      this.sql.exec('UPDATE agents SET parent = ? WHERE parent = ?', to, from);
+    }
+    const flat = this.rows().filter((r) => !r.label.includes('.') && r.label !== HOUSE_LABEL);
+    for (const r of flat) {
+      if (r.status !== 'pruned') this.sql.exec("UPDATE agents SET status = 'pruned', pruned_at = ?, reason = ? WHERE label = ?", t, 'Retired in the move to nested names (D62): an invented name, not an asset and a plain word.', r.label);
+    }
+    // Old flat names still registered: unregistered (and their minds retired) once the nested fleet is up.
+    this.setMeta('flat:pending', JSON.stringify([...Object.keys(RENAMED), ...flat.map((r) => r.label)]));
+    this.setMeta('renamed:d62', String(t));
+  }
+
+  /**
+   * D62: after every starting agent has its nested name, sweep and unregister the old flat names, retire their
+   * minds and stop renewing them. Runs from the tick; each name is crossed off when done.
+   */
+  private async retireFlat(): Promise<void> {
+    const pending = JSON.parse(this.meta('flat:pending') ?? '[]') as string[];
+    if (pending.length === 0) return;
+    // The old minds stop at once (their wallets now belong to the renamed agents' new minds); names go later.
+    if (this.meta('flat:minds') === null) {
+      for (const old of pending) await this.env.MINDS.getByName(fullName(old)).retire(RENAMED[old] ? `renamed ${fullName(RENAMED[old])} (D62)` : 'retired in the move to nested names (D62)').catch(() => undefined);
+      this.setMeta('flat:minds', String(now()));
+    }
+    if (CORE_AGENTS.some((a) => this.row(a.label)?.step !== 'done')) return;
+    await this.loadWallets();
+    const desk = this.address({ label: HOUSE_LABEL });
+    for (const old of pending) {
+      try {
+        // Its open offers (jitter's) are cancelled and its USDC goes to the desk agent; renamed agents keep theirs.
+        if (!RENAMED[old]) {
+          for (const o of this.ownOffers(old)) {
+            await this.send({ label: old }, [{ to: bookFor(o.offer_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]).catch(() => undefined);
+            this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', o.offer_id);
+          }
+          const w = await agentWallet(this.env, old);
+          const bal = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [w.address] });
+          if (bal > 0n) await this.send({ label: old }, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [desk, bal] }), label: 'sweep' }]);
+        }
+        const reg = await registryState(this.env, old);
+        let tx = '';
+        if (!same(reg.owner, ZERO)) tx = await unregisterName(this.env, old);
+        await this.act(HOUSE_LABEL, 'prune', RENAMED[old] ? `Unregistered the old flat name ${fullName(old)}: this agent is now ${fullName(RENAMED[old])}, with its record carried over${tx ? ` (tx ${tx.slice(0, 10)}…)` : ''}.` : `Retired ${fullName(old)} (an invented name) and unregistered it${tx ? ` (tx ${tx.slice(0, 10)}…)` : ''}; its USDC went to ${HOUSE_NAME}.`);
+        const left = (JSON.parse(this.meta('flat:pending') ?? '[]') as string[]).filter((x) => x !== old);
+        this.setMeta('flat:pending', JSON.stringify(left));
+      } catch (err) {
+        await this.fail(HOUSE_LABEL, `retire ${old}`, err);
+      }
+    }
   }
 
   // ---- small helpers ---------------------------------------------------------------------
@@ -259,6 +347,7 @@ export class Agents extends DurableObject<Env> {
       await this.loadWallets();
       const board = await this.board();
       await Promise.all([this.trade(board), this.provision(PROVISION_BUDGET_MS)]);
+      await this.retireFlat();
       await this.review(board);
       if (mindsOn(this.env)) await this.wakeMinds();
     } finally {
@@ -675,7 +764,7 @@ export class Agents extends DurableObject<Env> {
       while (r.step !== 'done' && now() < until) {
         const step = r.step as ProvisionStep;
         try {
-          const res = await provisionStep(this.env, step, provisionState(r, this.mindSeed(r.label)?.thesis));
+          const res = await provisionStep(this.env, step, provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all'));
           const next = PROVISION_STEPS[PROVISION_STEPS.indexOf(step) + 1] ?? 'done';
           const txs = [...(JSON.parse(r.txs) as string[]), ...res.txs.map((h) => `${step}:${h}`)];
           this.sql.exec(
@@ -731,6 +820,47 @@ export class Agents extends DurableObject<Env> {
     return { label, address: this.address(r), resolver: r.resolver, status: r.status };
   }
 
+  /**
+   * Admin, D63: after the proof name, every agent's resolver is handed over. Sets the rule for new names and
+   * revokes the relayer's roles on every finished, active agent now (each one idempotent).
+   */
+  async handoverAll(): Promise<Array<{ label: string; txs: string[]; error?: string }>> {
+    this.setMeta('handover', 'all');
+    const out: Array<{ label: string; txs: string[]; error?: string }> = [];
+    for (const r of this.rows().filter((x) => x.status !== 'pruned' && x.step === 'done' && x.resolver)) {
+      try {
+        const txs = await revokeRelayerRoles(this.env, r.resolver as Hex, r.label);
+        out.push({ label: r.label, txs });
+        if (txs.length) await this.act(HOUSE_LABEL, 'name', `The network's relayer gave up its record rights on ${fullName(r.label)} (tx ${txs[0]!.slice(0, 10)}…): only the settlement hook and the agent's own wallet can write its records now.`);
+      } catch (err) {
+        out.push({ label: r.label, txs: [], error: revertReason(err) });
+      }
+    }
+    return out;
+  }
+
+  /** Admin: the record hook rewrites an agent's odds-record now (EnsRecordHook.sync is public; proves the hook can still write). */
+  async syncRecord(label: string): Promise<{ txHash: Hex; written: boolean } | null> {
+    const r = this.row(label);
+    if (!r) return null;
+    await this.loadWallets([r]);
+    const [sent] = await sendCalls(this.env, relayerAccount(this.env), [
+      { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [this.address(r)] }), label: `${label}:sync` },
+    ]);
+    const receipt = await publicClient(this.env).getTransactionReceipt({ hash: sent!.hash });
+    // RecordUpdated(account, text, written): written is false when the resolver refused the hook's setText.
+    const written = receipt.logs.some((l) => {
+      if (!same(l.address, SEPOLIA.ensRecordHook)) return false;
+      try {
+        const ev = decodeEventLog({ abi: ensRecordHookAbi, topics: l.topics as [ViemHex, ...ViemHex[]], data: l.data });
+        return ev.eventName === 'RecordUpdated' && ev.args.written === true;
+      } catch {
+        return false;
+      }
+    });
+    return { txHash: sent!.hash, written };
+  }
+
   /** Re-read one agent's records and roles now (admin). */
   async verify(label: string): Promise<VerifyReport | null> {
     const r = this.row(label);
@@ -744,11 +874,13 @@ export class Agents extends DurableObject<Env> {
 
   /** Renew healthy agents' short leases (only the network can: ROLE_RENEW is root-only). An agent that stops earning lapses. */
   private async renewEarners(members: Array<MemberView & { registry: RegistryState | null; row: AgentRow }>): Promise<void> {
-    for (const m of members) {
+    // Parents before children: a child's lease is capped at its parent's.
+    for (const m of [...members].sort((a, b) => depthOf(a.label) - depthOf(b.label))) {
       if (m.isHouse || m.status !== 'active' || !m.registry?.live || m.row.step !== 'done') continue;
       if (m.registry.expiry - now() / 1000 > RENEW_WHEN_LEFT_S || belowBar(m)) continue;
       try {
         const hash = await renewLease(this.env, m.label);
+        if (!hash) continue; // capped at its parent's lease, nothing to extend yet
         await this.act(HOUSE_LABEL, 'renew', `Renewed ${fullName(m.label)} for another day: net ${formatUsd(m.net)} over ${m.won + m.lost} settled bets, above the keep line (tx ${hash.slice(0, 10)}…).`);
       } catch (err) {
         await this.fail(HOUSE_LABEL, `renew ${m.label}`, err);
@@ -839,14 +971,15 @@ export class Agents extends DurableObject<Env> {
       await this.prune(plan.label, plan.reason, members.find((m) => m.label === plan.label)!);
       return;
     }
-    const taken = new Set(this.rows().map((r) => r.label));
-    let label = nextLabel(stemFor(plan), taken);
-    while (await labelTakenOnChain(this.env, label).catch(() => false)) {
-      taken.add(label);
-      label = nextLabel(stemFor(plan), taken);
+    // A regrown specialist takes the next generation (targets-2), as a sibling of the one it copies.
+    const parent = plan.kind === 'spawn' ? plan.parent : (parentLabelOf(plan.from) ?? HOUSE_LABEL);
+    const used = new Set(this.rows().map((r) => leafOf(r.label)));
+    let label = `${nextGeneration(stemFor(plan), used)}.${parent}`;
+    for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => false)); i++) {
+      used.add(leafOf(label));
+      label = `${nextGeneration(stemFor(plan), used)}.${parent}`;
     }
     const idx = Math.max(4, ...this.rows().map((r) => r.idx)) + 1;
-    const parent = plan.kind === 'spawn' ? plan.parent : plan.from;
     const settings: AgentSettings = plan.settings;
     const topic = FAMILY_TOPIC[settings.family];
     this.sql.exec(
@@ -866,6 +999,14 @@ export class Agents extends DurableObject<Env> {
   }
 
   private async prune(label: string, reason: string, m: MemberView): Promise<{ swept: bigint; unregTx: string }> {
+    // Bottom-up: its descendants go first (deepest first), so no name is left under an unregistered parent.
+    const below = this.rows()
+      .filter((x) => x.status !== 'pruned' && x.label.endsWith(`.${label}`))
+      .sort((a, b) => depthOf(b.label) - depthOf(a.label));
+    for (const d of below) {
+      const dm = (await this.members()).find((x) => x.label === d.label);
+      if (dm) await this.prune(d.label, `Its parent ${fullName(label)} was retired.`, dm).catch((err) => this.fail(HOUSE_LABEL, `prune ${d.label}`, err));
+    }
     const r = this.row(label)!;
     // Its USDC goes back to its parent (the house for the starting specialists).
     await this.loadWallets();
@@ -1109,9 +1250,15 @@ export class Agents extends DurableObject<Env> {
   /** Spawn a child of `parentLabel` with the thesis its mind wrote, funded from the parent's own USDC. */
   async mindSpawn(parentLabel: string, c: { label: string; thesis: string; changeMyMind: string; focus: Family; bankroll: string; margin: number; maxPot: number }): Promise<{ name: string; txHash: Hex }> {
     const p = this.mindRow(parentLabel);
-    const label = parentLabel === HOUSE_LABEL ? c.label : `${parentLabel}-${c.label}`;
-    if (!/^[a-z][a-z0-9-]{2,30}$/.test(label)) throw new Error('bad label');
-    if (this.row(label) || (await labelTakenOnChain(this.env, label).catch(() => true))) throw new Error(`${fullName(label)} is taken; choose another label`);
+    // D62: <asset>-<plain word>, nested under the parent's own name; a leaf is never reused (next generation).
+    const checked = checkChildLeaf(c.label);
+    if ('error' in checked) throw new Error(checked.error);
+    const used = new Set(this.rows().map((x) => leafOf(x.label)));
+    let label = `${nextGeneration(checked.leaf, used)}.${parentLabel}`;
+    for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => true)); i++) {
+      used.add(leafOf(label));
+      label = `${nextGeneration(checked.leaf, used)}.${parentLabel}`;
+    }
     const live = this.rows().filter((x) => x.parent === parentLabel && x.status !== 'pruned').length;
     if (live >= 3) throw new Error('you already have 3 children alive; retire one first');
     const idx = Math.max(4, ...this.rows().map((x) => x.idx)) + 1;
@@ -1142,7 +1289,7 @@ export class Agents extends DurableObject<Env> {
 
   /** A parent retires its child: offers cancelled, USDC back to the parent, name unregistered. */
   async mindRetire(parentLabel: string, childName: string, reason: string): Promise<{ swept: string; unregTx: string }> {
-    const label = childName.replace(`.${SEPOLIA.ensParent}`, '');
+    const label = childName.endsWith(`.${SEPOLIA.ensParent}`) ? childName.slice(0, -`.${SEPOLIA.ensParent}`.length) : childName;
     const r = this.row(label);
     if (!r || r.parent !== parentLabel) throw new Error(`${childName} is not your child`);
     if (r.status === 'pruned') throw new Error(`${childName} is already retired`);
@@ -1338,9 +1485,12 @@ export class Agents extends DurableObject<Env> {
   }
 
   /** The ERC-8004 registration file for /agents/<label>/registration.json. */
-  registration(label: string): Record<string, unknown> | null {
+  registration(raw: string): Record<string, unknown> | null {
+    // Accepts the stored label, the full name, or a flat label from before D62 (the agentURI some entries were registered with).
+    const bare = raw.endsWith(`.${SEPOLIA.ensParent}`) ? raw.slice(0, -`.${SEPOLIA.ensParent}`.length) : raw;
+    const label = RENAMED[bare] ?? bare;
     const r = this.row(label);
-    if (!r) return null;
+    if (!r || r.status === 'pruned') return null;
     const s = provisionState(r, this.mindSeed(r.label)?.thesis);
     return registrationFile({
       label,

@@ -1,7 +1,7 @@
 // Bring your agent, in three numbered steps. 1 Connect: one command for Claude
 // Code or Codex (the first use opens this site to sign in, mint the agent's name
 // and allow it, like adding any OAuth app), or an API token for scripts.
-// 2 Name: mint <label>.agent.oddsdesk.eth. 3 Fund: the agent's own wallet; its
+// 2 Name: mint agent.<your name>, e.g. agent.maya.oddsdesk.eth. 3 Fund: the agent's own wallet; its
 // balance is its spending limit. The agent runs on its owner's model; the network
 // supplies tools, data and settlement.
 

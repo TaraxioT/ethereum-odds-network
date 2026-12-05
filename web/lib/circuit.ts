@@ -7,6 +7,7 @@
 // light line.
 
 import type { PartyKind } from '../../core/types';
+import { nameText } from './names';
 
 /** People: white-blue light. */
 export const USER_LIGHT = '#eaf6ff';
@@ -31,8 +32,8 @@ function hash(str: string): number {
   return h >>> 0;
 }
 
-/** The label of an ENS name ("pairs" of "pairs.oddsdesk.eth"); colour follows the label. */
-const labelOf = (name: string) => name.split('.')[0] ?? name;
+/** A name's own part ("versus.agent" of "versus.agent.oddsdesk.eth"); colour follows it, so agent.maya and agent differ. */
+const labelOf = (name: string) => nameText(name);
 
 export function hueOf(name: string): number {
   return PROGRAM_HUES[hash(labelOf(name)) % PROGRAM_HUES.length]!;

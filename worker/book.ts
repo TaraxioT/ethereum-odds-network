@@ -223,7 +223,7 @@ function ambient(state: BookState): Timed[] {
     case 0: {
       const other = pick(CRYPTO.filter((f) => f !== feed), 8);
       params = { template: 'head-to-head', a: feed, b: other };
-      by = byLabel('pairs');
+      by = byLabel('versus.agent');
       reason = `${feed.split('/')[0]} has the stronger 15-minute trend.`;
       break;
     }

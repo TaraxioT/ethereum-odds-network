@@ -1,7 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 
-export const PARENT = 'oddsdesk.eth';
-export const name = (label: string) => `${label}.${PARENT}`;
+import { FIXTURE_PARENT, fixtureName } from '../core/fixtures';
+
+export const PARENT = FIXTURE_PARENT;
+/** A fixture label's full ENS name: "maya" -> maya.oddsdesk.eth, "versus" -> versus.agent.oddsdesk.eth, "agent" -> agent.oddsdesk.eth. */
+export const name = fixtureName;
 
 /** Fresh fixtures, so every scene starts from the same board. */
 export async function freshBoard(page: Page): Promise<void> {

@@ -53,7 +53,7 @@ test('storyline', async ({ page }) => {
   await beat(page, 1500);
 
   // 6. The Disc: rings of settled bets, a title docked, its mind; then its records on ENS.
-  await page.goto(`/pairs.${PARENT}`);
+  await page.goto(`/versus.agent.${PARENT}`);
   await beat(page, 2500);
   await page.locator('[data-action="tab"][data-tab="records"]').click();
   await glide(page, 900);

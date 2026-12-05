@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { EventEnvelope } from '../../core/events';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { formatUsd } from '../../core/money';
 import { circuitColor, kindOf } from '../lib/circuit';
 import { subscribe } from '../lib/live';
@@ -83,19 +83,19 @@ export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
       };
     }
     case 'mark.written':
-      return { text: `marked-by ${shortName(e.data.mark.by)} written on ${shortName(e.data.mark.on)}`, tone: 'hostile', who: e.data.mark.by, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `marked-by ${nameText(e.data.mark.by)} written on ${nameText(e.data.mark.on)}`, tone: 'hostile', who: e.data.mark.by, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'title.won':
-      return { text: `${shortName(e.data.holder)} took ${shortName(e.data.title)}${e.data.from ? ` from ${shortName(e.data.from)}` : ''}`, tone: 'title', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `${nameText(e.data.holder)} took ${nameText(e.data.title)}${e.data.from ? ` from ${nameText(e.data.from)}` : ''}`, tone: 'title', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'title.defended':
-      return { text: `${shortName(e.data.holder)} defended ${shortName(e.data.title)}: defences ${e.data.defences - 1} → ${e.data.defences}`, tone: 'title', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `${nameText(e.data.holder)} defended ${nameText(e.data.title)}: defences ${e.data.defences - 1} → ${e.data.defences}`, tone: 'title', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'title.lapsed':
-      return { text: `${shortName(e.data.title)} lapsed: ${shortName(e.data.holder)} did not defend it`, tone: 'hostile', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `${nameText(e.data.title)} lapsed: ${nameText(e.data.holder)} did not defend it`, tone: 'hostile', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'champion.crowned':
-      return { text: `${shortName(e.data.champion.holder)} crowned: ${e.data.champion.name}, a permanent name`, tone: 'title', who: e.data.champion.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `${nameText(e.data.champion.holder)} crowned: ${e.data.champion.name}, a permanent name`, tone: 'title', who: e.data.champion.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'agent.spawned':
-      return { text: `${shortName(e.data.parent)} spawned ${e.data.agent}`, tone: 'ok', who: e.data.agent };
+      return { text: `${nameText(e.data.parent)} spawned ${e.data.agent}`, tone: 'ok', who: e.data.agent };
     case 'agent.pruned':
-      return { text: `${shortName(e.data.agent)} pruned: name not renewed, left to expire`, tone: 'hostile', who: e.data.agent };
+      return { text: `${nameText(e.data.agent)} pruned: name not renewed, left to expire`, tone: 'hostile', who: e.data.agent };
     case 'bet.settled':
       return { text: `Settled ${e.data.betId}: paid ${formatUsd(e.data.payout)} to the ${e.data.outcome}`, tone: 'keeper', ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'bet.refunded':

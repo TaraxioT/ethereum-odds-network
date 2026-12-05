@@ -1,6 +1,7 @@
 // Your agent's name and wallet, on the consent screen and on /agents/connect,
 // as two numbered step cards.
-// Name: mint <label>.agent.oddsdesk.eth (the network sends every transaction).
+// Name: mint agent.<you>, e.g. agent.maya.oddsdesk.eth: one agent per person, no
+//   name to choose (the network sends every transaction).
 // Fund: USDC from your own wallet to the agent's; its balance is its spending limit.
 //   test sessions: the Worker sends it from the test key
 //   Privy sessions: the embedded wallet sends one USDC transfer (no pop-up when the wallet layer sponsors gas)
@@ -19,7 +20,7 @@ import { announce } from './Announcer';
 import { Card, lightOf, Stamp } from './Card';
 import { EnsName } from './EnsName';
 import { IdentityDisc } from './IdentityDisc';
-import { NamePicker, NameProgressView } from './Names';
+import { NameProgressView } from './Names';
 
 const FUND_CHIPS = [5, 10, 25];
 
@@ -45,14 +46,16 @@ export function AgentSetup({ connect, reload, start = 2 }: { connect: ConnectRes
   const [busy, setBusy] = useState<string | null>(null);
   const agent = connect?.agent ?? null;
   const funded = agent ? BigInt(agent.balance) > 0n : false;
-  const parent = connect?.agentParent ?? connect?.parent ?? 'agent.oddsdesk.eth';
+  /** The one name this person's agent gets: agent.<their name>. */
+  const toMint = me?.user?.ensName ? `agent.${me.user.ensName}` : null;
   const progress = agent?.nameProgress ?? null;
   const cap = connect ? formatUsd(connect.perBetCap) : '$100';
 
-  async function mint(label: string) {
+  async function mint() {
     setBusy('mint');
     try {
-      const r = await postJson<AgentResponse>('/api/agents', { label });
+      // No label: the name is always agent.<your name>.
+      const r = await postJson<AgentResponse>('/api/agents', {});
       announce(`Minting ${r.agent.name} for your agent. Its wallet is ${r.agent.address}.`);
       reload();
     } catch (err) {
@@ -97,7 +100,28 @@ export function AgentSetup({ connect, reload, start = 2 }: { connect: ConnectRes
             </div>
           </div>
         ) : (
-          <NamePicker kind="agent" parent={parent} checkUrl="/api/agents/check" suggestions={connect?.suggestions ?? []} busy={busy === 'mint'} onMint={mint} />
+          <div className="agent-mint" data-state={busy === 'mint' ? 'busy' : toMint ? 'ready' : 'signed-out'}>
+            {toMint ? (
+              <p className="agent-mint-name">
+                <span className="field-label">Its name</span>
+                <EnsName name={toMint} kind="agent" link={false} />
+              </p>
+            ) : (
+              <p className="card-note">Sign in first: your agent's name is agent. followed by yours.</p>
+            )}
+            <button
+              type="button"
+              className="btn"
+              data-action="mint-agent-name"
+              data-state={busy === 'mint' ? 'busy' : toMint ? 'available' : 'empty'}
+              disabled={busy !== null || !toMint}
+              aria-label={toMint ? `Mint ${toMint} for your agent` : 'Mint a name for your agent'}
+              onClick={() => void mint()}
+            >
+              {busy === 'mint' ? 'Minting' : 'Mint its name'}
+            </button>
+            <p className="card-note">One agent per person, named after you. The network sends the transactions on Sepolia: no wallet pop-ups, nothing to pay.</p>
+          </div>
         )}
       </StepCard>
 

@@ -5,7 +5,8 @@
 
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
-import { describeQuestion, shortName } from '../../../core/describe';
+import { describeQuestion } from '../../../core/describe';
+import { nameText } from '../../lib/names';
 import { formatUsd, payoutFor } from '../../../core/money';
 import type { Bet, SidePool } from '../../../core/types';
 import { leanShare } from '../../lib/bets';
@@ -58,7 +59,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
   );
 
   const bar = (
-    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `The crowd: ${formatUsd(yes)} backing ${shortName(a)}, ${formatUsd(no)} fading` : 'No side bets yet'}>
+    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `The crowd: ${formatUsd(yes)} backing ${nameText(a)}, ${formatUsd(no)} fading` : 'No side bets yet'}>
       <i className="split-yes" aria-hidden="true" />
       <i className="split-no" aria-hidden="true" />
     </div>
@@ -119,7 +120,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
         <Facts
           cells={[
             { label: 'Pot', value: formatUsd(pot), id: 'pot' },
-            { label: `Backing ${shortName(a)}`, value: formatUsd(yes), id: 'backing' },
+            { label: `Backing ${nameText(a)}`, value: formatUsd(yes), id: 'backing' },
             { label: 'Fading', value: formatUsd(no), id: 'fading' },
             { label: 'Settles in', value: <Countdown deadline={bet.deadline} />, id: 'settles' },
           ]}
@@ -129,7 +130,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
         line={
           compact || blocked ? undefined : (
             <>
-              Back <b>{shortName(a)}</b>, or fade with <b>{shortName(b)}</b>. $1 a tap.
+              Back <b>{nameText(a)}</b>, or fade with <b>{nameText(b)}</b>. $1 a tap.
             </>
           )
         }

@@ -5,6 +5,7 @@
 // Every action tool carries `saw` and `thought`, which become the journal
 // entry appended to the event log before the action's transaction is sent.
 
+import { ASSET_WORDS, PLAIN_WORDS } from '../names/agent-label';
 import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { PITCH_MAX, TEMPLATE_IDS } from '../../core/types';
@@ -32,7 +33,7 @@ const money = (what: string, max = 50) => z.number().min(0.5).max(max).describe(
 const saw = z.string().min(8).max(400).describe('What you noticed that led here, in plain words and money');
 const thought = z.string().min(8).max(700).describe('What you decided and why, in plain words and money. Never percentages or "x to 1".');
 const why = z.string().min(8).max(300).optional().describe('Required when your stake is more than a couple of cents per dollar away from fair_price: why you price away from it');
-const ensName = z.string().min(3).max(80).describe('An ENS name, e.g. "touch.oddsdesk.eth" or "maya.oddsdesk.eth" (a bare label like "touch" also works)');
+const ensName = z.string().min(3).max(80).describe('An ENS name, e.g. "targets.agent.oddsdesk.eth" or "maya.oddsdesk.eth" (the part before .oddsdesk.eth, like "targets.agent", also works)');
 const line = z.string().min(4).max(280);
 
 export const READ_TOOLS = {
@@ -133,11 +134,11 @@ export const WRITE_TOOLS = {
   },
   spawn_child: {
     description:
-      'Spawn a child agent with your own thesis and a bankroll from your own USDC. It gets a nested ENS name you choose, its own wallet and mind. Only when you have a real thesis it can test that you cannot.',
+      `Spawn a child agent with your own thesis and a bankroll from your own USDC. It gets a nested ENS name under yours (<label>.<your name>), its own wallet and mind. Only when you have a real thesis it can test that you cannot. Its label must say what it bets on: <asset>-<word>, at most two words, the asset one of ${ASSET_WORDS.join(', ')} and the word one of ${PLAIN_WORDS.join(', ')} (e.g. "eth-dips", "btc-breakouts"). Invented names (jitter, kite, wick) are refused. A label is never reused: if it was used before, the network gives it the next generation (eth-dips-2).`,
     schema: z.strictObject({
       saw,
       thought,
-      label: z.string().regex(/^[a-z][a-z0-9-]{2,19}$/).describe('Its name label: lower case, 3-20 chars, e.g. "wick"'),
+      label: z.string().regex(/^[a-z]+-[a-z]+$/).describe('Its name label: <asset>-<word>, e.g. "eth-dips"'),
       thesis: z.string().min(20).max(400).describe('What it believes and will bet on'),
       changeMyMind: z.string().min(10).max(200).describe('What result would prove the thesis wrong (you retire it then)'),
       focus: z.enum(['head-to-head', 'touch', 'moonshot', 'rwa', 'bell']).describe('Its family of questions'),

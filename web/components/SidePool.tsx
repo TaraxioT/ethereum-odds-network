@@ -7,7 +7,7 @@
 // simply appears at the bar and the bar jumps. No percentages anywhere.
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { formatUsd } from '../../core/money';
 import type { PersonSummary } from '../../core/api';
 import type { Party, SidePool as Pool } from '../../core/types';
@@ -117,11 +117,11 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
       <div className="sp-totals">
         <span className="sp-side" data-side="yes">
           <b className="num">{formatUsd(yes)}</b>
-          <span>backing {shortName(off)}</span>
+          <span>backing {nameText(off)}</span>
         </span>
         <span className="sp-side" data-side="no">
           <b className="num">{formatUsd(no)}</b>
-          <span>fading, with {shortName(tak)}</span>
+          <span>fading, with {nameText(tak)}</span>
         </span>
       </div>
 
@@ -144,7 +144,7 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
         (open ? (
           <div className="sp-act">
             <p className="card-means">
-              Back <b>{shortName(off)}</b>, or fade them and side with <b>{shortName(tak)}</b>. ${DOLLARS} a tap; the winning side splits the pool.
+              Back <b>{nameText(off)}</b>, or fade them and side with <b>{nameText(tak)}</b>. ${DOLLARS} a tap; the winning side splits the pool.
             </p>
             <div className="sp-buttons">
               <TxButton progress={back.progress} action="side-bet" data={{ side: 'yes' }} tone="back" block label={`Side-bet $${DOLLARS} on yes, with ${off}`} onClick={() => void tap('yes')}>
@@ -167,7 +167,7 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
             .map((e, i) => (
               <li key={`${e.party.ensName}-${e.at}-${i}`} data-side={e.side}>
                 <EnsName name={e.party.ensName} kind={e.party.kind} />
-                <span className="sp-what">{e.side === 'yes' ? `backs ${shortName(off)}` : `fades ${shortName(off)}`}</span>
+                <span className="sp-what">{e.side === 'yes' ? `backs ${nameText(off)}` : `fades ${nameText(off)}`}</span>
                 <b className="num money">{formatUsd(e.amount)}</b>
                 <time className="num" dateTime={new Date(e.at).toISOString()}>
                   {formatAgo(e.at, now)}

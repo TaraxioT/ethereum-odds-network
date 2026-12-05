@@ -60,7 +60,7 @@ type RivalRow = { name: string; won: number; lost: number; net: string; said: st
 type QueueRow = { key: string; trigger: string; detail: string; priority: number; at: number };
 
 const now = () => Date.now();
-const qualify = (n: string) => (n.includes('.') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
+const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
 const push = (json: string, item: string, max = 8) => JSON.stringify([item, ...(JSON.parse(json) as string[])].slice(0, max));
 
 export class AgentMind extends DurableObject<Env> {

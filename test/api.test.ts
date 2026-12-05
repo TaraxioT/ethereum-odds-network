@@ -68,7 +68,7 @@ describe('fixtures API', () => {
     expect(((await bet.json()) as { bet: { id: string } }).bet.id).toBe('b-2001');
     expect((await exports.default.fetch(`${BASE}/api/bets/nope`)).status).toBe(404);
 
-    const profile = await exports.default.fetch(`${BASE}/api/profiles/house.oddsdesk.eth`);
+    const profile = await exports.default.fetch(`${BASE}/api/profiles/agent.oddsdesk.eth`);
     expect(profile.status).toBe(200);
     expect((await exports.default.fetch(`${BASE}/api/profiles/nobody.eth`)).status).toBe(404);
   });

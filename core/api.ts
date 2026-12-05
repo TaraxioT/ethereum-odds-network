@@ -201,7 +201,33 @@ export interface ProfileResponse {
   owner?: string;
   /** The resolver that serves this name's records (each agent has its own). */
   resolver?: Hex;
+  /**
+   * Who may write each record key shown, read from the resolver's roles on
+   * chain (a root role counts for every key). Keyed by the record key.
+   */
+  writers?: Record<string, RecordWriterAccount[]>;
+  /** The ERC-8004 link both ways: the name's ENSIP-25 record and the registry entry's file. */
+  erc8004?: Erc8004Link;
   people: Record<string, PersonSummary>;
+}
+
+/** One account that holds the setter role for a record key. */
+export interface RecordWriterAccount {
+  /** relayer: the network's relayer; hook: the record hook the settlement contract writes through; self: the name's own wallet (its addr); parent: the wallet of the name one level up. */
+  who: 'relayer' | 'hook' | 'self' | 'parent';
+  address: Hex;
+}
+
+/** ENS name -> ERC-8004 agent (the `agent-registration[<registry>][<id>]` record) and back (the file's `name`). */
+export interface Erc8004Link {
+  agentId: string;
+  registry: Hex;
+  /** The registry entry's tokenURI: the registration file. */
+  fileUrl: string;
+  /** The `name` field of that file, or null if it could not be read. */
+  fileName: string | null;
+  /** The file names this profile's ENS name. */
+  linked: boolean;
 }
 
 /** POST /api/profiles/:name/follow and /unfollow */
@@ -285,8 +311,10 @@ export interface ConnectResponse {
   agent: OwnAgent | null;
   /** Suggested labels for a new agent name. */
   suggestions: string[];
-  /** Where agent names go, e.g. "agent.oddsdesk.eth". */
+  /** Where the person's agent name goes: their own name, e.g. "leo.oddsdesk.eth" (D62). */
   agentParent?: string;
+  /** The exact name the person's one agent gets, e.g. "agent.leo.oddsdesk.eth" (D62). */
+  agentName?: string;
   /** Connect commands that sign in through the browser (OAuth), no token to paste. */
   commands?: { claude: string; codex: string[] };
 }
@@ -319,7 +347,8 @@ export interface TokenResponse {
 
 /** POST /api/agents */
 export interface ClaimAgentRequest {
-  label: string;
+  /** Ignored since D62: a person's one agent is always agent.<person>.<parent>. */
+  label?: string;
 }
 
 /** POST /api/agents/:name/fund */

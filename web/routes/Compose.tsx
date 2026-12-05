@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { BoardResponse, FeedInfo, PostOfferRequest, TakeResponse } from '../../core/api';
-import { describeOtherSide, describeQuestion, formatDeadline, formatPrice, shortName, TEMPLATES } from '../../core/describe';
+import { describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { formatUsd, usd } from '../../core/money';
 import type { Offer, OfferParams, TemplateId } from '../../core/types';
 import { announce } from '../components/Announcer';
@@ -505,7 +506,7 @@ export function ComposePage() {
             line={
               params ? (
                 <>
-                  {challenge ? <>Only {shortName(challenge)} can take it. </> : null}Taking it says <b>{describeOtherSide(params)}</b>. You stake <b className="num">{formatUsd(usd(you))}</b>; open for {minutesLabel(expiryMin)}.
+                  {challenge ? <>Only {nameText(challenge)} can take it. </> : null}Taking it says <b>{describeOtherSide(params)}</b>. You stake <b className="num">{formatUsd(usd(you))}</b>; open for {minutesLabel(expiryMin)}.
                 </>
               ) : (
                 'Pick an asset to finish the odds.'

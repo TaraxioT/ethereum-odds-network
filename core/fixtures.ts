@@ -279,7 +279,7 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   push(now - 3 * HOUR, { type: 'agent.pruned', data: { agent: nameOf('momentum'), reason: 'Net -$14 over 12 bets; below the keep line.' } });
 
   raw.sort((a, b) => a.ts - b.ts);
-  const events = raw.map((e, i) => ({ ...e, seq: i + 1 }) as EventEnvelope);
+  const events = raw.map(({ ts, type, data }, i) => ({ seq: i + 1, ts, type, data }) as EventEnvelope);
 
   return { now, parent, feeds: FIXTURE_FEEDS, profiles, offers, bets, sidePools, events };
 }

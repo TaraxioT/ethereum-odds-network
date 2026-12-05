@@ -29,7 +29,8 @@ export interface BodySnapshot {
   /** active | spawning | pruned */
   status: string;
   settings: { family: string; margin: number; maxPot: number };
-  children: Array<{ name: string; status: string; net: string; thesis: string | null }>;
+  /** `own`: this agent spawned it with a thesis it wrote (not a starting specialist or a rule-based spawn). */
+  children: Array<{ name: string; status: string; net: string; thesis: string | null; own: boolean }>;
   /** USDC base units, as decimal strings (RPC-safe). */
   balance: string;
   claimable: string;

@@ -930,7 +930,7 @@ export class Agents extends DurableObject<Env> {
       // A name the network stopped renewing has lapsed: that agent is out, whatever its row says.
       status: r.status === 'pruned' || (reg !== null && !reg.live && r.step === 'done') ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
       settings: s,
-      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: recOf(kidRecs[i]).net, thesis: k.reason })),
+      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: recOf(kidRecs[i]).net, thesis: k.reason, own: this.mindSeed(k.label) !== null })),
       balance: ((bal?.result as bigint | undefined) ?? 0n).toString(),
       claimable: ((claim?.result as bigint | undefined) ?? 0n).toString(),
       record: recOf(rec),

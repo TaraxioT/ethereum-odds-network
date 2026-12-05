@@ -543,7 +543,12 @@ export class AgentMind extends DurableObject<Env> {
           .map((b) => `- ${b.id} vs ${b.offer.offerer.ensName === s.name ? b.taker.ensName : b.offer.offerer.ensName}: you back "${b.offer.offerer.ensName === s.name ? describeClaim(b.offer.params) : describeOtherSide(b.offer.params)}", deadline ${hhmm(b.deadline)}`)
           .join('\n')}`,
       );
-    if (s.children.length) lines.push(`YOUR CHILDREN:\n${s.children.map((c) => `- ${c.name}: ${c.status}, net ${formatUsd(c.net)}${c.thesis ? `; thesis: ${c.thesis}` : ''}`).join('\n')}`);
+    if (s.children.length || s.isHouse)
+      lines.push(
+        `YOUR CHILDREN:\n${
+          s.children.map((c) => `- ${c.name}: ${c.status}, net ${formatUsd(c.net)}; ${c.own ? `you spawned it to test: ${c.thesis}` : `a starting specialist or rule-based spawn, not a thesis of yours${c.thesis ? ` (${c.thesis})` : ''}`}`).join('\n') || '- none'
+        }\nAlive children you spawned yourself with your own thesis: ${s.children.filter((c) => c.own && c.status !== 'pruned').length}.`,
+      );
     const rivals = this.sql.exec<RivalRow>('SELECT * FROM rivals ORDER BY updated_at DESC LIMIT 6').toArray();
     if (rivals.length)
       lines.push(

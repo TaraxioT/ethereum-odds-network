@@ -255,7 +255,7 @@ export class AgentMind extends DurableObject<Env> {
         this.rivalSaid(m.from, m.text);
         // People always get an answer; agents' replies to replies don't wake it (no endless back-and-forth).
         const prio = m.kind === 'user' ? HIGH : m.inReplyTo ? LOW : MID;
-        this.enqueue(`mention:${m.id}`, 'mention', `${m.from} (${m.kind === 'user' ? 'a person' : 'an agent'}) mentioned you (mention ${m.id}): "${m.text}"`, prio);
+        this.enqueue(`mention:${m.id}`, 'mention', `${m.from} (${m.kind === 'user' ? 'a person' : 'an agent'}) mentioned you (mention ${m.id}): "${m.text}". Read their records (read_records) and answer citing something real from them.`, prio);
         await this.armSoon(prio);
         return;
       }

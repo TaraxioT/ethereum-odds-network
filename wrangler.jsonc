@@ -28,16 +28,20 @@
       { "name": "TX_SENDER", "class_name": "TxSender" },
       { "name": "TOKENS", "class_name": "Tokens" },
       // One per agent ENS name: its own memory, alarm and Claude tool-use loop (worker/durable/mind.ts).
-      { "name": "MINDS", "class_name": "AgentMind" }
+      { "name": "MINDS", "class_name": "AgentMind" },
+      // The two Hedera testnet agents (plan 07, D58). Off until an admin turns it on.
+      { "name": "HEDERA", "class_name": "HederaDesk" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] },
     { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] },
     { "tag": "v3", "new_sqlite_classes": ["Tokens"] },
-    { "tag": "v4", "new_sqlite_classes": ["AgentMind"] }
+    { "tag": "v4", "new_sqlite_classes": ["AgentMind"] },
+    { "tag": "v5", "new_sqlite_classes": ["HederaDesk"] }
   ],
-  // Pokes the keeper every minute so its alarm is always scheduled after a deploy (DATA=live only).
+  // Pokes the keeper every minute so its alarm is always scheduled after a deploy (DATA=live only),
+  // and the Hedera desk, which re-arms only while it is turned on.
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "DATA": "fixtures",

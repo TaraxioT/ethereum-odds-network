@@ -46,5 +46,9 @@
     "address": "0xAf48db85270C1040d5a4C275a6C6b8d187F9c2Ae",
     "accountId": "0.0.11732094"
   },
-  "decisionTopic": "0.0.11747234"
+  "decisionTopic": "0.0.11747234",
+  "desk": {
+    "address": "0xB0042BE634677a7048CC7C98930fD66E2eBC2b91",
+    "accountId": "0.0.11750379"
+  }
 }

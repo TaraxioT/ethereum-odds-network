@@ -184,3 +184,61 @@ Smoke test: Sepolia OddsBook 0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363, keeper 
 SMOKE PASSED in 209 s: offer 9, bet 7, Yes (maya wins), settled by the keeper in 0x65af61508a653d9c93119491520e926eea60e7c6c6e6070e3cb6df09f2e6600f
 exit 0
 ```
+
+### Fable review 1: actions (Saturday 10:30–15:00 IST, branch `s3-hardening`)
+
+All six findings are fixed in v2 of the contracts (redeployed with the same script, D40, D46), the keeper, the API and UI, and name issuance (D47, D48). The reviewer's forge reproductions are now regression tests that fail to exploit (`contracts/test/Hardening.t.sol`, 24 tests).
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | A late keeper (or the loser at deadline + 601 s) refunds a decided bet | Sources: `GRACE` (600 s) stays the data window; new `NO_DATA_DELAY` (6 h): an empty proof only after deadline + 6 h. Keeper: always tries the real proof first (first update at or after T, at most GRACE later), retrying for as long as it takes; empty proof only after `NO_DATA_DELAY` + 30 s and only when the market was closed at that second or Hermes has no update in [T, T + GRACE] (404 or the first update later than T + GRACE) | `test_finding1_loserCannotRefundAfterGrace` (empty proof at +601 s reverts `OutcomePending`, the real proof then settles Yes), `test_finding1_realProofStillWinsHoursLater`, `test_finding1_noDataRefundOnlyAfterDelay`, `test_finding1_dataWindowStillGrace`; keeper test "proof first: never an empty proof before deadline + NO_DATA_DELAY, and after it only when Hermes has no data" |
+| 2 | Split takes give a free option | `MIN_TAKE` 0.5 USDC (a take is at least that, unless less is left, and leaves nothing or at least that); offers need 0.5 USDC each side; `settleMany(betIds, proof)` settles bets that share source, params, start and deadline with one proof; the keeper groups due bets and pipelines its sends (no receipt waits in the loop) | `test_finding2_tinyTakesRefused`, `test_settleMany_*` (6 tests incl. the gas floor per bet); live: head-to-head bets 3 and 4 (two 0.5 USDC takes in one block) settled by the keeper in **one** `settleMany(3,4)` with real Hermes data, below |
+| 3 | Side bets on touch bets can be sniped | `ISettlementSource.sideBetsAllowed()` (false for the touch source: touch and big move); `sideBet` reverts `NoSideBets`. The API refuses with 409 "No side bets on touch bets: one wick decides them"; the bet page hides the side-bet buttons and shows that line (`data-state="no-side-bets"`) | `test_finding3_touchSideBetsRefused`, `test_finding3_bigMoveSideBetsRefused`, `test_atTimeSideBetsStillWork`; `test/limits.test.ts`, `test/actions.test.ts` |
+| 4 | The keeper misses short wicks, then settles No | Touch watching runs every 3 s off the receipt path (sends don't block the loop); a **history scan** reads every second of the window from Hermes (`/v2/updates/price/{start}/60`, minute-aligned chunks shared per feed, cached, 2 requests per tick at most, 15 s behind now) and settles Yes with the exact crossing update; No only after `NO_DATA_DELAY` and a complete scan with no crossing | `test_finding4_wickProvenAfterDeadlineBeatsNo`; keeper tests "touch history scan" (finds a one-second wick, window bounds, other feeds, big move, range parsing, 404 = no data, cache); live: touch bet 2 settled Yes, and the scan over its real history covers all 301 seconds and finds the same crossing second, below |
+| 5 | The relayer hot key can write any `odds-record` | `EnsRecordHook` v2: owner = `sepolia-deployer`; `linker` = relayer, which may only link an account with no link to a name no account uses (`AlreadyLinked`, `NameTaken`); only the owner relinks or unlinks. Name issuance gains a `lock` step (people and the fleet): the relayer keeps per-key text roles for the keys the network writes, hands root text-admin to the deployer, and renounces root `ROLE_SET_TEXT` (+ admin) and `ROLE_LINK` (+ admin) (`worker/names/renounce.ts`) | `test_finding5_linkerOnlyLinksNewAccounts`, `test_hook_*`; `scripts/migrate-v2.ts check`: all 12 names OK; a freshly issued `lockcheck.odds-zzcvgh.eth` (issued by the Worker's own code, `lock` step included): `setText(odds-record)` from the relayer reverts, `grantSetterRoles(odds-record, relayer)` reverts, `grantRootRoles(ROLE_SET_TEXT, relayer)` reverts, the v2 hook's write works, `class`/`parent`/`settings` still work |
+| 6 | Dust takes stuff record counts | The minimum take and minimum offer stake | `test_finding6_dustTakesRefused`, `test_minStake_offersRefused` |
+
+**Also fixed (lead, from the second deployed smoke run):** before sending, the keeper re-reads `getBet` / `getOffer` and skips what is already settled or closed; a revert caused by another settler is logged `ok: true, note: "already settled", settledBy: <tx>`; `OfferClosed` is never retried. `KEEPER_ENABLED` and `AGENTS_ENABLED` (default `"true"`; local runs next to the deployed Worker set both `false` in `.dev.vars`). Attempts carry `ts`. `pnpm smoke` accepts a settlement by the relayer that the keeper either sent or noticed as already settled. Every relayer send (names, fleet, keeper) goes through one `TxSender` (`relayer:<address>`) that hands out nonces. The keeper's and indexer's SQLite state is keyed by the book address and resets when `deployments` points at a new book.
+
+**v2 on Sepolia** (`forge script script/Deploy.s.sol --account sepolia-deployer --password '' --broadcast --slow --gas-estimate-multiplier 1000`, deploy block 12273870; v1 kept under `previous` in `deployments/sepolia.json`):
+
+| Contract | Address | Creation gas |
+|---|---|---|
+| OddsBook (fee 100 bps, maxPot 100 USDC, HOOK_GAS 500,000, MIN_TAKE 0.5 USDC) | `0xF5BC823f331256afad8079B417c43A615063f637` | 22,850,127 |
+| PythHeadToHeadSource (GRACE 600, NO_DATA_DELAY 21,600) | `0x727A2A77E058bFa7efC7832d3848d6ED2ea5cBd3` | 5,925,275 |
+| PythAtTimeSource | `0x48113eCE4783c3D12704cf9A282fB0fb239B2692` | 6,843,826 |
+| PythTouchSource | `0x849cCd6917b2dCC4eA9c247E1Fe74233970FFb25` | 6,595,927 |
+| EnsRecordHook (owner deployer, linker relayer, previous = v1 hook) | `0xB136d0ad74c99eB2fD854B4B7953e13cf69443AB` | 11,847,133 |
+
+Each source holds 0.001 ETH; all three are allow-listed. A first v2 deploy 38 blocks earlier (`0x05fE…4061`, block 12273832) was abandoned unused because its hook couldn't carry records over.
+
+**Names moved to the v2 hook** (`pnpm tsx scripts/migrate-v2.ts prepare`, then `carry`): house, probe, maya, leo, priya, noor (resolver admin = deployer) and grand-fjord, maya-claude, pairs, touch, moonshot, bells (admin = relayer, which renounced). Each got the v2 hook's `odds-record` role and a v2 link; rwa is pruned and skipped. The v1 hook linked bells' account (key 5) to `bells-2` (a second fleet loop relinked it); the move uses `bells` from `deployments`. 30 transactions, for example house `role` `0x08ce0977…8232` and `lock` `0x3156b412…eacdd`, pairs `lock` `0xae4837f5…03b2`. `carryOver` (`0x89a4cfb2…e8e7`) copied every v1 record: maya now reads `v1 bets=9 won=3 lost=6 net=-3.06` (8 v1 bets + 1 v2).
+
+**Proved locally** (`pnpm build && pnpm exec wrangler dev --port 8791` with `DATA=live`, `KEEPER_ENABLED=true`, `AGENTS_ENABLED=false` in `.dev.vars`, against real Sepolia and the v2 book):
+
+- `pnpm smoke --base-url http://127.0.0.1:8791` **passed twice in a row**: bet 1 Yes (`0xc06f0662…6896`, 12 s after the deadline) and bet 5 No (`0x098c3e08…1e60`), both with real Hermes data, `RecordWritten`, side pool claimed, escrow exact.
+- `pnpm tsx scripts/prove-live.ts`: a **touch** bet and two **head-to-head** bets, settled by the keeper with real proofs:
+
+```
+[  21 s] ETH/USD 1406.9171268 at 1796447163; touch level 1407.33920193804 (+0.03%)
+[  45 s] touch bet 2: start 1796447199, deadline 1796447499
+[  70 s] tx  user-0: take h2h 0.5 x2  .../0x9e84d90b…e155 (block 12273985), .../0x6444b349…6b78 (block 12273985)
+[  70 s] h2h bets 3 start 1796447223 deadline 1796447343; 4 start 1796447223 deadline 1796447343 (same start: one settleMany)
+[  93 s] bet 2 Yes by the keeper relayer via settle(2) https://sepolia.etherscan.io/tx/0xff8262ce29e1b145ff521de330d1e9b9ef57c6d6b323cecfcd49ac284e665a8b; proof 832 bytes (real Hermes data); RecordWritten
+[ 223 s] bet 3 Yes by the keeper relayer via settleMany(3,4) https://sepolia.etherscan.io/tx/0xf254a84f354e284ed6b588900e51b49b90b513c39c15d511fdd25d412a33d0cd; proof 2176 bytes (real Hermes data); RecordWritten
+[ 224 s] bet 4 Yes by the keeper relayer via settleMany(3,4) (same tx); RecordWritten
+keeper: {"betId":"2","action":"touch-check","ok":true,"note":"crossing seen live at 1796447223 (price 1407483234050000000000)"}
+keeper: {"betId":"3","action":"settle","ok":true,"txHash":"0xf254a84f…d0cd","gasUsed":"459231","note":"(settleMany of 2)"}
+ALL SETTLED BY THE KEEPER
+```
+
+- The history scan on real data for touch bet 2: `301 of 301 seconds in [1796447199, 1796447499] from 6 requests; first crossing 1796447223 at 1407.483234` (the same second the live poll saw); the same window against a $1,500 line finds none.
+- `pnpm typecheck && pnpm test && pnpm build && pnpm e2e` pass; `forge test` 70 passed (1 fork suite skipped without `SEPOLIA_RPC_URL`; with it, 3 fork tests pass); `slither .` reports no high or medium.
+
+**v1 book** (`0x2380…a363`): the deployed keeper kept settling it until the Worker moves to v2. `pnpm tsx scripts/settle-old-book.ts` (real proofs; touch bets scanned second by second; empty proofs only with no data) found every bet but one settled; **bet 16** (house vs noor, head-to-head, deadline 1796450355 = 06:09 UTC) and a few open offers were not due yet. Run it again after the deploy (it is idempotent), then `pnpm tsx scripts/migrate-v2.ts finish` (a last `carryOver` and revoking the v1 hook's role on every name).
+
+**Not done, with reasons:**
+- The relayer still holds root registrar, unregister and set-resolver roles on the parent's UserRegistry (issuance and pruning need them), so a leaked relayer key could re-point a name to a resolver it controls. Recorded in `docs/11-open-questions.md`.
+- A touch bet with no crossing now settles No only after 6 h; the UI doesn't explain that wait yet.
+- Old-book events stay in the event log (only the read-model tables reset), so the activity feed can show v1 bet ids next to v2 ones until it scrolls past.
+- Slither prints "Failed to resolved name for reference id" for `PythTouchSource.sol` while still finishing with 0 results.

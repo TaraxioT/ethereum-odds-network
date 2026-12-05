@@ -40,6 +40,10 @@ Feed ids and market-hours rules come from the S0 Pyth check (`core/feeds.ts`). E
 - The hook keeps `{bets, won, lost, refunded, netMicroUsdc}` per offerer address and writes text `odds-record` = `v1 bets=17 won=12 lost=5 net=+31.20` on the offerer's own resolver via `setText(dnsName, "odds-record", value)`. It holds only the `odds-record` setter role on each resolver.
 - `link(account, resolver, dnsName)` is called by the network (hook owner) when a name is issued. Unlinked offerers are skipped with `RecordWriteFailed`.
 
+## v2 (Fable review 1, 5 December)
+
+Redeployed with the same script (D40, D46, D47). Every source has `GRACE` (600 s data window) and `NO_DATA_DELAY` (6 h: empty proofs only after it) and `sideBetsAllowed()` (false for touch). `OddsBook` adds `MIN_TAKE` (0.5 USDC; a take is at least that and leaves nothing or at least that; offers need it on each side), `NoSideBets`, and `settleMany(uint256[] betIds, bytes proof)` (bets sharing source, params, start and deadline; settled ones skipped; one hook call and gas floor per bet). `EnsRecordHook` is owned by the deployer, has a `linker` (the relayer: links only accounts with no link to names nobody uses) and `carryOver(accounts)` (copies what the v1 hook counted since the last carry). Addresses in `deployments/sepolia.json` (v1 under `previous`). Tests: `contracts/test/Hardening.t.sol`. Details and evidence: plan 03, "Fable review 1: actions".
+
 ## Steps
 
 1. Pull request (Opus agent, worktree): `contracts/src/OddsBook.sol`, `contracts/src/sources/*.sol`, `contracts/src/hooks/EnsRecordHook.sol`, interfaces, `contracts/test/*`, `contracts/script/Deploy.s.sol`.

@@ -35,3 +35,8 @@ Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md).
 - whether Hedera USDC (0.0.456858) works with approve/transferFrom for the delegate flow.
 
 Findings for each will be added to [research/](research/) as they are checked.
+
+## From the hardening pass (5 December)
+
+- The relayer's UserRegistry roles (registrar, unregister, set-resolver) still let a leaked relayer key re-point a name to a resolver it controls (see `docs/10-findings.md`). Options: per-name registry roles, or a status check that each name's registry resolver equals the hook's link.
+- A touch bet with no crossing settles No only after deadline + 6 h (`NO_DATA_DELAY`). Should the UI say "No touch: settles after the 6 h no-data wait"?

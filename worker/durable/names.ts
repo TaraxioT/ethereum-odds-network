@@ -156,7 +156,7 @@ export class Names extends DurableObject<Env> {
    * Admin, test users only: drop the finished (or failed) name reserved for `address` and issue `label` instead.
    * Refused while the old name is still being issued, so its steps can't write over the new row.
    */
-  async replace(input: EnsureInput & { label: string }): Promise<NameInfo> {
+  async reissue(input: EnsureInput & { label: string }): Promise<NameInfo> {
     const old = this.row(input.address);
     if (old && old.label !== input.label) {
       if (old.status === 'pending') throw new Error(`${fullName(old.label)} is still being issued; try again when it is done`);

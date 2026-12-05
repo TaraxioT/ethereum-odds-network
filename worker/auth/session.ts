@@ -180,7 +180,7 @@ export async function devIssueName(request: Request, env: Env): Promise<Response
   if (body.label !== undefined) {
     if (typeof body.label !== 'string' || !/^[a-z0-9]([a-z0-9-]{1,30}[a-z0-9])?$/.test(body.label)) return error(400, 'label must be 3-32 lowercase letters, digits or hyphens');
     try {
-      return json({ ok: true, name: await names(env).replace({ address, label: body.label, held: true }) });
+      return json({ ok: true, name: await names(env).reissue({ address, label: body.label, held: true }) });
     } catch (err) {
       return error(409, (err instanceof Error ? err.message : String(err)).slice(0, 200));
     }

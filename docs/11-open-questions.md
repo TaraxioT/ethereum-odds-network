@@ -11,9 +11,9 @@ These are things to check, not tasks to schedule. Each says what it decides.
 ## Ethereum Odds Network
 - ~~Can the settlement contract write the ENS record during payout?~~ Yes: shown on a mainnet fork.
 - Gas for the base-fee header check and for the full ENSIP record set in one call.
-- Uniswap Trading API: supported chains, whether a contract can be the swapper, and the in-and-out flow.
+- ~~Uniswap Trading API: supported chains, whether a contract can be the swapper, and the in-and-out flow.~~ Answered: in and out both run live on Sepolia from Worker-held keys (see [10-findings.md](10-findings.md), Uniswap).
 - Pyth Hermes API key: price and terms of the free trial versus paid plans. The on-chain fee is 0.
-- A live Uniswap quote with our own API key, and which wallets run batched calls atomically.
+- ~~A live Uniswap quote with our own API key~~ (works, 5 December). Still open: which wallets run the `/swap_5792` batch atomically. A plain RPC node has no `wallet_sendCalls`, so our Worker-held keys send the same calls one by one.
 - Capped delegation for a person's agent: our own delegate contract, or wallet-level permissions (ERC-7715, EIP-7702). Which MetaMask supports today.
 
 ## Hedera Odds
@@ -29,7 +29,7 @@ Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md).
 - Codex and Cursor support for the July 2026 MCP spec;
 - when WebMCP's origin trial in Chrome and Edge ends;
 - Privy on Hedera: the owner confirmed it works as a custom EVM chain (D30). Smoke test in S0: chain 296 sign-in, a contract call, and `raw_sign` to an HCS message;
-- liquidity on SaucerSwap testnet and Uniswap Sepolia, for on-camera settlement and the swap scene;
+- liquidity on SaucerSwap testnet for on-camera settlement (Uniswap Sepolia has enough for the swap scene: 0.05 ETH swapped for 2,352 USDC on 5 December, at a testnet rate);
 - whether the Hedera SDK runs inside a Cloudflare Worker (test H-2);
 - ETHGlobal's video length limit (the Hedera prize says 5 minutes or less);
 - whether Hedera USDC (0.0.456858) works with approve/transferFrom for the delegate flow.

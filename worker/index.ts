@@ -24,6 +24,7 @@ import { devLogin, logout } from './session';
 import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, issueToken, react, setFollow } from './social';
 import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
+import { getUniswapQuote } from './uniswap/rest';
 
 export { Agents } from './durable/agents';
 export { EventLog } from './durable/event-log';
@@ -72,6 +73,7 @@ const routes: Route[] = [
   route('GET', '/api/people', (_req, env) => getPeople(env)),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),
   route('GET', '/api/me', (req, env) => getMeWithName(req, env)),
+  route('GET', '/api/uniswap/quote', (req, env) => getUniswapQuote(req, env)),
   route('POST', '/api/logout', (req) => logout(req)),
   route('GET', '/dev/login', (req, env) => devLogin(req, env)),
   route('POST', '/dev/reset', (_req, env) => devReset(env)),

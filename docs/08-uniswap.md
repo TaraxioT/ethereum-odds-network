@@ -21,11 +21,18 @@ Bets settle in USDC, but nobody should need to hold USDC to play.
 - A contract can also be the swapper, through Uniswap's no-Permit2 proxy, or by funding the router directly (exact-input only).
 - A v4 hook isn't worth it: bets don't need a pool.
 
+## Checked live (5 December 2026)
+
+- A live quote with our own API key works on Sepolia, both ways. Testnet rates are not prices.
+- Swap then bet works for keys the Worker holds: ETH → exactly the USDC needed, approve, then `take` or `postOffer` (tx hashes in [plans/04-agents.md](plans/04-agents.md)).
+- Payout in the preferred token works: the name's ENSIP-31 record is read through the Universal Resolver and the winnings are swapped (USDC → ETH through the no-Permit2 proxy).
+- The batched call (`/swap_5792`) is one Uniswap call for ETH input; a plain key with no `wallet_sendCalls` sends the calls one by one.
+
 ## Still open
 
-- A live quote with our own API key.
-- Which wallets execute the batched swap-then-bet call atomically.
-- Gas for the payout swap into the winner's chosen token.
+- Which wallets run the batched swap-then-bet call atomically (for people, in the web app).
+
+The code is in `worker/uniswap/`; developer feedback is in `FEEDBACK.md`.
 
 Details: [research/ethereum-stack.md](research/ethereum-stack.md).
 

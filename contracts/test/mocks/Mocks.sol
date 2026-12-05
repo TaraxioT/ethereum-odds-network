@@ -114,3 +114,33 @@ contract MockResolver {
         return _text[keccak256(abi.encode(name, key))];
     }
 }
+
+/// @dev Chainlink feed stand-in: 8 decimals, round ids `(1 << 64) + n` like a phase-1 proxy, and a revert for
+/// a round that does not exist (as the real proxy does).
+contract MockFeed {
+    uint80 constant PHASE = uint80(1) << 64;
+
+    int256[] public answers;
+    uint256[] public times;
+
+    function decimals() external pure returns (uint8) {
+        return 8;
+    }
+
+    /// @dev Publish a round; returns its id.
+    function push(int256 answer, uint256 updatedAt) external returns (uint80) {
+        answers.push(answer);
+        times.push(updatedAt);
+        return PHASE + uint80(answers.length);
+    }
+
+    function latestRoundData() external view returns (uint80, int256, uint256, uint256, uint80) {
+        return getRoundData(PHASE + uint80(answers.length));
+    }
+
+    function getRoundData(uint80 id) public view returns (uint80, int256, uint256, uint256, uint80) {
+        uint256 n = uint64(id);
+        require(id >> 64 == 1 && n != 0 && n <= answers.length, "No data present");
+        return (id, answers[n - 1], times[n - 1], times[n - 1], id);
+    }
+}

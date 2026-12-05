@@ -18,7 +18,8 @@
     "e2e": "playwright test",
     "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts",
     "video": "playwright test -c playwright.video.config.ts",
-    "uniswap:demo": "npx tsx scripts/uniswap-demo.ts"
+    "uniswap:demo": "npx tsx scripts/uniswap-demo.ts",
+    "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",
@@ -38,6 +39,7 @@
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "vitest": "^5.1.2",

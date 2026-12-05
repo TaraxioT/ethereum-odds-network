@@ -5,7 +5,7 @@ Stage window: Saturday 5 December 23:45 IST to Sunday 6 December 11:00 IST (the 
 ## Progress (6 December)
 
 - Done on branch `hedera-in-the-app`: the `HederaDesk` object with both agents, the desk account `0.0.11750379` (co-signed writes checked live, message 391), the owner's buttons and private link, the "Who runs the agents" panel with last turns and gas, the newest decision opened with its checks, Hedera in the main menu and a card on the Grid, tests for the approval states and the desk counted as the owner.
-- Next: merge, deploy with the desk off, set the five secrets, `/admin/hedera/check`, stop the laptop agents, turn the desk on, then remove `scripts/hedera/quoter.ts`, `agent.ts` and `owner.ts`.
+- Switched over (6 December, 19:23 UTC): merged (#18), deployed with the desk off, set the five secrets, `/admin/hedera/check` passed, stopped the laptop agents and turned the desk on. The first turns failed with `window is not defined`: the SDK's web crypto files call `window.crypto`, so the Worker build now keeps the Node versions of those. Every turn since has been clean (first server offers: 154 and 155; AI decisions from message 422 on). The laptop scripts and their `pnpm` commands are deleted.
 - Not started: steps 4 to 6 (ENS `accounts[296]` and `odds-record[hedera]`, `GET /api/hedera`, the MCP tool).
 
 ## Why

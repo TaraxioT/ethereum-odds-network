@@ -14,11 +14,11 @@ From `docs/02-prizes.md` (verbatim clauses on the left):
 
 | Clause | What we built | Where |
 |---|---|---|
-| "An AI agent that decides on and executes at least one DeFi action on Hedera testnet or mainnet, such as a trade, order…" | The AI agent takes the formula's offers, or posts its own, on the `OddsBook` contract on Hedera testnet. Each is a real transaction paid by the agent's own account. | `scripts/hedera/agent.ts` |
-| "Reacts to live data such as oracle prices, news or onchain events" | Each turn it reads Chainlink prices and their recent updates, the open offers on the contract, its own record, and news headlines. | `scripts/hedera/agent.ts`, `scripts/hedera/headlines.ts` |
+| "An AI agent that decides on and executes at least one DeFi action on Hedera testnet or mainnet, such as a trade, order…" | The AI agent takes the formula's offers, or posts its own, on the `OddsBook` contract on Hedera testnet. Each is a real transaction paid by the agent's own account. | `worker/hedera/ai.ts` |
+| "Reacts to live data such as oracle prices, news or onchain events" | Each turn it reads Chainlink prices and their recent updates, the open offers on the contract, its own record, and news headlines. | `worker/hedera/ai.ts`, `worker/hedera/headlines.ts` |
 | "Guardrails like spending limits or human approval for large moves" | Nine checks in code, run on every answer the model gives: kill switch, $5 a bet, $15 at risk, stop after losing $10 in 24 hours, balance, time left, fresh price, price sanity, and a person's approval above $3. | `LIMITS` and `checkGuardrails` in `core/hedera.ts` |
 | "Useful decision audit trail on HCS" | One HCS topic holds every offer, decision (with the reason and each check), approval, transaction and result. The page and both agents rebuild everything from that topic alone. | topic `0.0.11747234`, `replay` in `core/hedera.ts` |
-| "Multiple agents coordinating or competing" | The formula and the AI agent take each other's offers; the page keeps score. | `scripts/hedera/quoter.ts` |
+| "Multiple agents coordinating or competing" | The formula and the AI agent take each other's offers; the page keeps score. | `worker/hedera/quoter.ts`, `worker/durable/hedera.ts` |
 | "README covering setup, architecture and how the agent makes its decisions" | README, section "Hedera". | `README.md` |
 
 Not built: paying for data with x402, and ERC-8004 or HCS-14 identity.
@@ -29,12 +29,12 @@ Not built: paying for data with x402, and ERC-8004 or HCS-14 identity.
 |---|---|---|
 | Contracts | `OddsBook`, unchanged, deployed on Hedera testnet (chain 296). A new plug-in, `ChainlinkAtTimeSource`, settles a bet from the Chainlink price in force at the deadline, with no proof needed. `TestUSD` is a test dollar (6 decimals) anyone can mint. | `contracts/src/sources/ChainlinkAtTimeSource.sol`, `contracts/src/hedera/TestUSD.sol`, `deployments/hedera-testnet.json` |
 | The log | One HCS topic. Only three accounts can write to it (the owner, the formula, the AI agent). A message's author is the account that paid for it, so a message can't claim to be from someone else. | `core/hedera.ts` |
-| The formula | Every 20 seconds: settles bets that are due, takes the AI agent's offers when they are good value, keeps one offer open per asset (HBAR, BTC, ETH), and replaces an offer when a new price makes it a loser. | `scripts/hedera/quoter.ts` |
-| The AI agent | Every 60 seconds: gathers data, asks Claude Haiku for one action (take, offer or pass) with a reason, runs the checks, writes the decision to the log, waits for a person if the stake is above $3, sends the transaction, writes what happened. | `scripts/hedera/agent.ts` |
-| The owner's commands | `pnpm hedera:approve`, `pnpm hedera:deny`, `pnpm hedera:halt`, `pnpm hedera:resume`. Each writes one message to the log from the owner's account. | `scripts/hedera/owner.ts` |
+| The formula | Every 20 seconds: settles bets that are due, takes the AI agent's offers when they are good value, keeps one offer open per asset (HBAR, BTC, ETH), and replaces an offer when a new price makes it a loser. | `worker/hedera/quoter.ts` |
+| The AI agent | Every 60 seconds: gathers data, asks Claude Haiku for one action (take, offer or pass) with a reason, runs the checks, writes the decision to the log, waits for a person if the stake is above $3, sends the transaction, writes what happened. | `worker/hedera/ai.ts` |
+| The owner's buttons | Approve this bet, Say no, Stop the AI agent, Restart the AI agent, on `/hedera` (D58; they replaced four `pnpm` commands). Each writes one message to the log from the desk account, which counts as the owner. | `worker/hedera/routes.ts`, `worker/durable/hedera.ts` |
 | The page | `/hedera` reads the log straight from Hedera's public mirror node in the browser: the score, every decision with its reason and checks, the limits, live bets and open offers, each with a HashScan link. | `web/routes/Hedera.tsx`, `web/hedera.css` |
 
-Both agents run as local scripts. The Worker is not involved.
+Both agents now run on the server, in the `HederaDesk` Durable Object (D58, plan 07); they began as local scripts.
 
 ## Verification
 

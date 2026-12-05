@@ -415,7 +415,7 @@ export function standing(
 export const LIMITS = {
   /** The most the AI agent may put on one bet. */
   maxStake: 5_000_000,
-  /** A bet above this waits for a person to approve it (`pnpm hedera:approve <id>`). */
+  /** A bet above this waits for a person to approve it (the owner's Approve button on /hedera). */
   approvalAbove: 3_000_000,
   /** The most it may have at risk at one time, over all open bets and offers. */
   maxOpen: 15_000_000,

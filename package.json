@@ -21,12 +21,6 @@
     "uniswap:demo": "npx tsx scripts/uniswap-demo.ts",
     "hedera:deploy": "forge build --root contracts && tsx scripts/hedera/deploy.ts",
     "hedera:smoke": "tsx scripts/hedera/smoke.ts",
-    "hedera:quoter": "tsx scripts/hedera/quoter.ts",
-    "hedera:agent": "tsx scripts/hedera/agent.ts",
-    "hedera:approve": "tsx scripts/hedera/owner.ts approve",
-    "hedera:deny": "tsx scripts/hedera/owner.ts deny",
-    "hedera:halt": "tsx scripts/hedera/owner.ts halt",
-    "hedera:resume": "tsx scripts/hedera/owner.ts resume",
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {

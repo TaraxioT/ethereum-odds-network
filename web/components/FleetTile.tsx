@@ -1,7 +1,9 @@
 // One agent in the fleet's grid world: its ENS name, record, bankroll, open
 // quotes and status. `anim` plays the rez-up (spawn) or de-rez (prune) once.
 
+import type { CSSProperties } from 'react';
 import type { FleetAgent } from '../../core/api';
+import { circuitColor } from '../lib/circuit';
 import { formatUsd } from '../../core/money';
 import { formatAgo } from '../lib/time';
 import { EnsName } from './EnsName';
@@ -19,9 +21,9 @@ export function FleetTile({ agent, now, anim }: { agent: FleetAgent; now: number
   const settled = rec.won + rec.lost;
   const net = BigInt(rec.net);
   return (
-    <article className="fleet-tile" data-state={agent.status} data-agent={agent.name} data-anim={anim} aria-label={`${agent.name}: ${STATUS_WORD[agent.status]}`}>
+    <article className="fleet-tile" data-state={agent.status} data-agent={agent.name} data-anim={anim} aria-label={`${agent.name}: ${STATUS_WORD[agent.status]}`} style={{ ['--c' as string]: circuitColor(agent.name, 'agent') } as CSSProperties}>
       <header className="ft-head">
-        <IdentityDisc name={agent.name} kind="agent" record={rec} size={48} side={agent.status === 'probation' ? 'no' : 'yes'} parent={agent.parent} ticks={settled} />
+        <IdentityDisc name={agent.name} kind="agent" record={rec} size={48} parent={agent.parent} ticks={settled} />
         <span className="ft-status" data-state={agent.status}>
           {STATUS_WORD[agent.status]}
         </span>

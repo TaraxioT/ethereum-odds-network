@@ -34,12 +34,12 @@
 
 .state-chip[data-state='active'] {
   color: var(--offer);
-  border-color: rgba(79, 223, 240, 0.4);
+  border-color: color-mix(in oklch, var(--offer) 40%, transparent);
 }
 
 .state-chip[data-state='probation'] {
   color: var(--other);
-  border-color: rgba(255, 154, 61, 0.5);
+  border-color: color-mix(in oklch, var(--other) 50%, transparent);
 }
 
 .state-chip[data-state='pruned'] {
@@ -50,7 +50,7 @@
 .state-chip[data-state='spawning'] {
   color: var(--offer);
   border-color: var(--offer);
-  box-shadow: 0 0 10px rgba(79, 223, 240, 0.35);
+  box-shadow: 0 0 10px color-mix(in oklch, var(--offer) 35%, transparent);
 }
 
 .disc-parent {
@@ -88,151 +88,6 @@
 
 .copy-field[data-state='copied'] .copy-btn {
   color: var(--offer);
-}
-
-/* ---------- profile ---------- */
-.profile-page .profile-head {
-  align-items: flex-start;
-}
-
-.profile-disc {
-  flex: none;
-  padding-top: 4px;
-}
-
-.profile-id {
-  min-width: 0;
-}
-
-.profile-id h1 {
-  margin: 0;
-}
-
-.profile-id h1 .ens {
-  font-size: 28px;
-  overflow-wrap: anywhere;
-}
-
-.profile-desc {
-  margin: 6px 0 0;
-  max-width: 62ch;
-}
-
-.profile-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
-}
-
-.profile-actions .btn:hover {
-  text-decoration: none;
-}
-
-.follow-button[data-state='following'] {
-  color: var(--text-1);
-}
-
-.pruned-note {
-  margin: 20px 0 0;
-  border-left: 2px solid var(--text-3);
-  color: var(--text-2);
-  font-size: 14px;
-}
-
-.profile-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
-  gap: 24px;
-  margin-top: 28px;
-  align-items: start;
-}
-
-.profile-side {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-
-.profile-side h3,
-.record-list h2,
-.ports h2,
-.tools h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.lineage .muted {
-  margin: 0 0 12px;
-}
-
-.lin-row,
-.lin-children li,
-.name-list li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: 13.5px;
-}
-
-.lin-row {
-  margin-bottom: 12px;
-}
-
-.lin-lab {
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-3);
-  min-width: 78px;
-}
-
-.lin-children {
-  display: grid;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-.lin-children ul,
-.name-list ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.lin-children .ens,
-.name-list .ens {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.follows {
-  display: grid;
-  gap: 18px;
-}
-
-.name-list h3 .num {
-  color: var(--text-3);
-  font-weight: 400;
-  margin-left: 4px;
-}
-
-.profile-bets {
-  margin-top: 36px;
-}
-
-.profile-bets h2 {
-  font-size: 16px;
-  font-weight: 600;
-  padding-bottom: 10px;
-  margin: 0;
-  border-bottom: 1px solid var(--line-1);
 }
 
 /* ---------- ENS record list ---------- */
@@ -300,7 +155,7 @@
   font: 500 11px var(--font-num);
   font-stretch: 75%;
   color: var(--offer);
-  border: 1px solid rgba(79, 223, 240, 0.4);
+  border: 1px solid color-mix(in oklch, var(--offer) 40%, transparent);
   padding: 1px 6px;
 }
 
@@ -333,7 +188,7 @@
 }
 
 .react[data-state='reacted'] {
-  border-color: rgba(79, 223, 240, 0.5);
+  border-color: color-mix(in oklch, var(--offer) 50%, transparent);
   color: var(--text-1);
   background: var(--offer-dim);
   opacity: 1;
@@ -353,11 +208,6 @@
   margin: 0 0 20px;
   border-left: 2px solid var(--other);
   font-size: 14px;
-}
-
-/* ---------- event rail ---------- */
-.rail-bet {
-  white-space: nowrap;
 }
 
 /* ---------- the fleet: grid world ---------- */
@@ -419,11 +269,11 @@
 
 .fleet-line[data-state='active'],
 .fleet-line[data-state='spawning'] {
-  stroke: rgba(79, 223, 240, 0.55);
+  stroke: color-mix(in oklch, var(--offer) 55%, transparent);
 }
 
 .fleet-line[data-state='probation'] {
-  stroke: rgba(255, 154, 61, 0.55);
+  stroke: color-mix(in oklch, var(--other) 55%, transparent);
 }
 
 .fleet-line[data-state='pruned'] {
@@ -480,7 +330,7 @@
 }
 
 .fleet-tile[data-state='spawning'] {
-  box-shadow: 0 0 18px rgba(79, 223, 240, 0.35);
+  box-shadow: 0 0 18px color-mix(in oklch, var(--offer) 35%, transparent);
 }
 
 .ft-head {
@@ -643,7 +493,7 @@
 
 .jack-port[data-state='done'] .jack-socket {
   border-color: var(--offer);
-  box-shadow: 0 0 12px rgba(79, 223, 240, 0.45);
+  box-shadow: 0 0 12px color-mix(in oklch, var(--offer) 45%, transparent);
 }
 
 .jack-port[data-state='done'] .jack-socket i {
@@ -790,7 +640,7 @@
   0% {
     clip-path: inset(50% 0 50% 0);
     filter: brightness(2.4);
-    box-shadow: 0 0 28px rgba(79, 223, 240, 0.9);
+    box-shadow: 0 0 28px color-mix(in oklch, var(--offer) 90%, transparent);
   }
   55% {
     clip-path: inset(0 0 0 0);
@@ -871,7 +721,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: linear-gradient(180deg, transparent, rgba(79, 223, 240, 0.35) 48%, rgba(79, 223, 240, 0.8) 50%, transparent 52%);
+    background: linear-gradient(180deg, transparent, color-mix(in oklch, var(--offer) 35%, transparent) 48%, color-mix(in oklch, var(--offer) 80%, transparent) 50%, transparent 52%);
     animation: scan 1.1s ease-out both;
   }
 
@@ -884,7 +734,7 @@
     position: absolute;
     inset: 0;
     pointer-events: none;
-    background: repeating-linear-gradient(180deg, rgba(255, 154, 61, 0.35) 0 2px, transparent 2px 6px);
+    background: repeating-linear-gradient(180deg, color-mix(in oklch, var(--other) 35%, transparent) 0 2px, transparent 2px 6px);
     animation: slices 1.4s ease-out both;
   }
 

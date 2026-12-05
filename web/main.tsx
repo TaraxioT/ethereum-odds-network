@@ -10,26 +10,29 @@ import { ComposePage } from './routes/Compose';
 import { ConnectPage } from './routes/Connect';
 import { AuthorizePage } from './routes/Authorize';
 import { DesignPage } from './routes/Design';
-import { FeedPage } from './routes/Feed';
+import { GridPage } from './routes/Grid';
 import { FleetPage } from './routes/Fleet';
 import { HederaPage } from './routes/Hedera';
 import { NotFound } from './routes/NotFound';
 import { OfferPage } from './routes/Offer';
 import { ProfilePage } from './routes/Profile';
 import { SignInPage } from './routes/SignIn';
+import { TitlesPage } from './routes/Titles';
 import './styles.css';
 import './social.css';
+import './grid.css';
 
 const router = createBrowserRouter([
   {
     path: '/',
     Component: AppShell,
     children: [
-      { index: true, Component: FeedPage },
+      { index: true, Component: GridPage },
       { path: 'bet/:id', Component: BetPage },
       { path: 'offer/:id', Component: OfferPage },
       { path: 'new', Component: ComposePage },
       { path: 'signin', Component: SignInPage },
+      { path: 'titles', Component: TitlesPage },
       { path: 'design', Component: DesignPage },
       { path: 'fleet', Component: FleetPage },
       { path: 'agents/connect', Component: ConnectPage },

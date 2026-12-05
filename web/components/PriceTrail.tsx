@@ -1,6 +1,10 @@
-// The price as a light trail running at the deadline wall. The offer's line
-// (or band) is cyan; the wall is the deadline. Head-to-head draws both assets
-// as change from the start: cyan for the offerer's pick, amber for the other.
+// The price as a light trail running at the deadline wall. In the Arena the
+// trail is ridden by both sides: each stretch is drawn in the colour of the
+// side that would win if the bet ended there, so you watch the lead change
+// hands. Head-to-head draws both assets as change from the start, each in its
+// backer's colour. Before the bet starts (offer page, composer preview) the
+// trail is plain white light. The line (or band) the question asks about is a
+// dashed hairline; the wall is the deadline.
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { assetLabel, formatPrice } from '../../core/describe';
@@ -22,6 +26,8 @@ export interface PriceTrailProps {
   state?: string;
   height?: number;
   label: string;
+  /** The two sides' circuit colours: the offerer's ("yes") and the taker's ("no"). */
+  sides?: { yes: string; no: string };
 }
 
 interface Guide {
@@ -36,7 +42,27 @@ function pctText(v: number): string {
   return `${v >= 0 ? '+' : ''}${s}%`;
 }
 
-export function PriceTrail({ params, series, from, start, deadline, now, startPrices, state = 'live', height = 260, label }: PriceTrailProps) {
+/** Would the offerer win if the bet ended at price p (single-feed templates)? `touched` carries touch state. */
+function offererLeads(params: OfferParams, p: number, s0: number, touched: boolean): boolean {
+  switch (params.template) {
+    case 'touch':
+      return touched || (params.direction === 'up' ? p >= params.lineCents / 100 : p <= params.lineCents / 100);
+    case 'above-below':
+      return params.side === 'above' ? p >= params.lineCents / 100 : p < params.lineCents / 100;
+    case 'range':
+      return p >= params.lowCents / 100 && p <= params.highCents / 100;
+    case 'big-move':
+      return touched || Math.abs(p / s0 - 1) >= params.moveBps / 10_000;
+    case 'moonshot': {
+      const line = params.moveBps !== undefined ? s0 * (1 + params.moveBps / 10_000) : params.lineCents / 100;
+      return p >= line;
+    }
+    default:
+      return false;
+  }
+}
+
+export function PriceTrail({ params, series, from, start, deadline, now, startPrices, state = 'live', height = 260, label, sides }: PriceTrailProps) {
   const ref = useRef<SVGSVGElement>(null);
   const [w, setW] = useState(720);
   const gid = useId().replace(/:/g, '');
@@ -50,7 +76,7 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
 
   const pair = params.template === 'head-to-head';
   const symbols = pair ? [params.a, params.b] : [params.feed];
-  const pts = symbols.map((s) => series[s] ?? []);
+  const pts = symbols.map((s) => (series[s] ?? []).filter(([t]) => t >= from));
   const base = symbols.map((s, i) => startPrices?.[s] ?? pts[i]?.[0]?.[1] ?? 1);
   const value = (i: number, p: number) => (pair ? p / base[i]! - 1 : p);
 
@@ -95,37 +121,66 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
   lo -= pad;
   hi += pad;
 
+  const narrow = w < 520;
   const padL = 8;
-  const padR = small(w) ? 64 : 96;
+  const padR = narrow ? 64 : 96;
   const padT = 18;
   const padB = 26;
   const end = deadline + (deadline - from) * 0.05;
   const X = (t: number) => padL + ((t - from) / (end - from)) * (w - padL - padR);
   const Y = (v: number) => padT + (1 - (v - lo) / (hi - lo)) * (height - padT - padB);
   const wallX = X(deadline);
+  const P = (t: number, v: number) => `${X(t).toFixed(1)} ${Y(v).toFixed(1)}`;
 
-  const paths = pts.map((arr, i) => arr.filter(([t]) => t >= from).map(([t, p], k) => `${k === 0 ? 'M' : 'L'}${X(t).toFixed(1)} ${Y(value(i, p)).toFixed(1)}`).join(''));
-  const heads = pts.map((arr, i) => {
+  // Segments: [path, colour]. Before the bet starts the trail is plain light.
+  const NEUTRAL = 'var(--text-2)';
+  const segs: Array<{ d: string; color: string; key: string }> = [];
+  const heads: Array<{ x: number; y: number; text: string; color: string; key: string }> = [];
+  if (pair) {
+    pts.forEach((arr, i) => {
+      if (arr.length === 0) return;
+      const color = sides ? (i === 0 ? sides.yes : sides.no) : NEUTRAL;
+      segs.push({ key: `p${i}`, color, d: arr.map(([t, p], k) => `${k === 0 ? 'M' : 'L'}${P(t, value(i, p))}`).join('') });
+      const last = arr.at(-1)!;
+      heads.push({ key: `h${i}`, x: X(last[0]), y: Y(value(i, last[1])), text: `${assetLabel(symbols[i]!)} ${pctText(value(i, last[1]))}`, color });
+    });
+  } else {
+    const arr = pts[0] ?? [];
+    const s0 = base[0]!;
+    let touched = false;
+    let cur: { color: string; pts: string[] } | null = null;
+    let prev: string | null = null;
+    arr.forEach(([t, p], k) => {
+      let color = NEUTRAL;
+      if (sides && start !== undefined && t >= start) {
+        const leads = offererLeads(params, p, s0, touched);
+        if ((params.template === 'touch' || params.template === 'big-move') && leads) touched = true;
+        color = leads ? sides.yes : sides.no;
+      }
+      const pt = P(t, p);
+      if (!cur || cur.color !== color) {
+        if (cur) segs.push({ key: `s${k}`, color: cur.color, d: `M${cur.pts.join('L')}` });
+        cur = { color, pts: prev ? [prev, pt] : [pt] };
+      } else cur.pts.push(pt);
+      prev = pt;
+    });
+    if (cur) segs.push({ key: 'last', color: (cur as { color: string }).color, d: `M${(cur as { pts: string[] }).pts.join('L')}` });
     const last = arr.at(-1);
-    return last ? { x: X(last[0]), y: Y(value(i, last[1])), v: value(i, last[1]), raw: last[1] } : null;
-  });
+    if (last) heads.push({ key: 'h', x: X(last[0]), y: Y(last[1]), text: formatPrice(symbols[0]!, last[1]), color: segs.at(-1)?.color ?? NEUTRAL });
+  }
 
   const ticks = 4;
   const grid = Array.from({ length: ticks + 1 }, (_, k) => lo + ((hi - lo) * k) / ticks);
   const fmt = (v: number) => (pair ? pctText(v) : formatPrice(symbols[0]!, v));
-  const colors = pair ? ['var(--offer)', 'var(--other)'] : ['var(--text-1)'];
+  const soon = deadline - now < 5 * 60_000 && deadline > now;
 
   return (
     <figure className="price-trail" data-state={state}>
       <svg ref={ref} viewBox={`0 0 ${w} ${height}`} height={height} role="img" aria-label={label}>
         <defs>
-          {colors.map((c, i) => (
-            <linearGradient key={i} id={`${gid}-g${i}`} x1="0" x2="1" gradientUnits="objectBoundingBox">
-              <stop offset="0" stopColor={c} stopOpacity=".08" />
-              <stop offset=".75" stopColor={c} stopOpacity=".7" />
-              <stop offset="1" stopColor={c} stopOpacity="1" />
-            </linearGradient>
-          ))}
+          <filter id={`${gid}-glow`} x="-20%" y="-20%" width="140%" height="140%">
+            <feGaussianBlur stdDeviation="3" />
+          </filter>
         </defs>
         {grid.map((v, k) => (
           <g key={k} className="pt-grid">
@@ -138,7 +193,7 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
         {guides.map((g, k) =>
           g.kind === 'band' ? (
             <g key={k} className="pt-guide" data-kind="band">
-              <rect x={padL} y={Y(g.y2!)} width={wallX - padL} height={Math.max(1, Y(g.y1) - Y(g.y2!))} />
+              <rect x={padL} y={Y(g.y2!)} width={Math.max(0, wallX - padL)} height={Math.max(1, Y(g.y1) - Y(g.y2!))} />
               <path d={`M${padL} ${Y(g.y1).toFixed(1)}H${wallX.toFixed(1)}M${padL} ${Y(g.y2!).toFixed(1)}H${wallX.toFixed(1)}`} />
               <text x={padL + 4} y={Y(g.y2!) - 6}>
                 {g.text}
@@ -166,33 +221,32 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
             </text>
           </g>
         )}
-        <g className="pt-wall" data-soon={deadline - now < 5 * 60_000 && deadline > now}>
+        <g className="pt-wall" data-soon={soon}>
           <rect x={wallX - 1} y={padT - 8} width={2} height={height - padT - padB + 8} />
+          {Array.from({ length: Math.floor((height - padT - padB) / 14) }, (_, k) => (
+            <rect key={k} className="pt-wall-cell" x={wallX + 3} y={padT + k * 14} width={5} height={10} />
+          ))}
           <text x={wallX - 6} y={height - 8} textAnchor="end">
             deadline
           </text>
         </g>
-        {paths.map((d, i) => (
-          <path key={`glow${i}`} className="pt-glow" d={d} stroke={colors[i]} />
+        <g filter={`url(#${gid}-glow)`} className="pt-glow">
+          {segs.map((s) => (
+            <path key={s.key} d={s.d} stroke={s.color} />
+          ))}
+        </g>
+        {segs.map((s) => (
+          <path key={s.key} className="pt-path" d={s.d} stroke={s.color} />
         ))}
-        {paths.map((d, i) => (
-          <path key={i} className="pt-path" d={d} stroke={`url(#${gid}-g${i})`} />
+        {heads.map((h) => (
+          <g key={h.key} className="pt-head">
+            <rect x={h.x - 7} y={h.y - 2.5} width={10} height={5} rx={2.5} fill={h.color} />
+            <text x={Math.min(h.x + 8, wallX - 4)} y={h.y - 9} textAnchor={h.x + 90 > wallX ? 'end' : 'start'} fill={h.color}>
+              {h.text}
+            </text>
+          </g>
         ))}
-        {heads.map((h, i) =>
-          h ? (
-            <g key={i} className="pt-head" data-asset={symbols[i]}>
-              <circle cx={h.x} cy={h.y} r={3.5} fill={colors[i]} />
-              <text x={Math.min(h.x + 8, wallX - 4)} y={h.y - 8} textAnchor={h.x + 90 > wallX ? 'end' : 'start'} fill={colors[i]}>
-                {pair ? `${assetLabel(symbols[i]!)} ${pctText(h.v)}` : formatPrice(symbols[0]!, h.raw)}
-              </text>
-            </g>
-          ) : null,
-        )}
       </svg>
     </figure>
   );
-}
-
-function small(w: number) {
-  return w < 520;
 }

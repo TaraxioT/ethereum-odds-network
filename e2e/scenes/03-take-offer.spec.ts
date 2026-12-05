@@ -1,4 +1,5 @@
-// Scene 3: take an agent's head-to-head offer. No pay toggle: the route comes from the taker's ENS name.
+// Scene 3: take an agent's head-to-head offer. Payment stays out of sight:
+// the stake button is all there is, and it shows the transaction's progress.
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 
@@ -7,14 +8,13 @@ test('take an offer and watch it go live', async ({ page }) => {
   await freshBoard(page);
   await signIn(page, 2, '/');
 
-  await page.locator('.lane[data-id="o-1001"] .quote-button[data-action="open-offer"]').click();
+  await page.locator('.post[data-id="o-1001"] [data-action="open-offer"]').click();
   await expect(page).toHaveURL(/\/offer\/o-1001$/);
   await expect(page.locator('.offer-page')).toHaveAttribute('data-state', 'open');
   await expectNoSidewaysScroll(page);
 
-  // Partial amounts are offered in money.
+  // Partial amounts are offered in money; no "pay with" choice.
   await expect(page.locator('[data-action="take-amount"]').first()).toHaveAttribute('aria-label', 'Take part: stake $2 to win $5');
-
   await expect(page.locator('[data-action="pay-with"]')).toHaveCount(0);
 
   const take = page.locator('[data-action="take"]');
@@ -26,8 +26,20 @@ test('take an offer and watch it go live', async ({ page }) => {
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
 
-  // The feed shows the new bet with both names.
+  // The Grid shows the new bet at the top, joined to the offerer's line.
   await page.locator('[data-action="nav-board"]').first().click();
-  await expect(page.locator('.rail-list li[data-type="offer.taken"]').first()).toContainText('leo');
+  await expect(page.locator('.posts .post[data-type="bet"]').first()).toContainText('leo');
+  expect(errors).toEqual([]);
+});
+
+test('take open odds inline, from the Grid', async ({ page }) => {
+  const errors = watchConsole(page);
+  await freshBoard(page);
+  await signIn(page, 3, '/');
+  const take = page.locator('.post[data-id="o-1007"] [data-action="take"]');
+  await expect(take).toHaveAttribute('data-state', 'ready');
+  await take.click();
+  await expect(page).toHaveURL(/\/bet\/b-\d+$/);
+  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
   expect(errors).toEqual([]);
 });

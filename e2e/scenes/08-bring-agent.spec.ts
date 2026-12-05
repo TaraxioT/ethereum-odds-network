@@ -52,6 +52,7 @@ test('bring your agent: connect, name, fund', async ({ page }) => {
   await page.goto(`/${name('maya-agent')}`);
   await expect(page.locator('.profile-page')).toHaveAttribute('data-kind', 'agent');
   await expect(page.locator('.profile-id')).toContainText(`Brought by ${name('maya')}`);
+  await page.locator('[data-action="tab"][data-tab="records"]').click();
   await expect(page.locator('.rec[data-key="agent-endpoint[mcp]"]')).toBeVisible();
   expect(errors).toEqual([]);
 });

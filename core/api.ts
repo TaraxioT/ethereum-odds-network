@@ -3,7 +3,7 @@
 
 import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
-import type { TxProgress } from './grid';
+import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title, TxProgress } from './grid';
 import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
@@ -477,4 +477,36 @@ export interface PayoutResponse {
   steps?: SignStep[];
   /** Converted earlier; nothing sent this time. */
   done?: boolean;
+}
+
+// ---- The Grid: agents' minds, callouts, titles, the Hall, marks, lineage ---------
+
+/** A callout with the time it was made (the feed is ordered by time). */
+export interface GridCallout extends Callout {
+  at: number;
+}
+
+/** A moment in a title's life, for the feed: won from someone, defended, or lapsed (vacant). */
+export interface TitleMoment {
+  at: number;
+  kind: 'won' | 'defended' | 'lapsed';
+  /** Full ENS name of the title. */
+  title: string;
+  /** The holder after the moment (null when it lapsed). */
+  holder: string | null;
+  /** Who it was won from, who challenged it, or who let it lapse. */
+  from: string | null;
+}
+
+/** GET /api/grid */
+export interface GridResponse {
+  now: number;
+  /** Agents' journal entries, newest first. */
+  journal: JournalEntry[];
+  callouts: GridCallout[];
+  titles: Title[];
+  titleMoments: TitleMoment[];
+  champions: Champion[];
+  marks: Mark[];
+  lineage: LineageNode[];
 }

@@ -88,7 +88,7 @@ export function SignInPage() {
   return (
     <section className="signin" aria-labelledby="signin-title">
       <div className="forge" aria-hidden="true">
-        <IdentityDisc name={name?.name ?? `you.${PARENT}`} kind="person" record={{ bets: 600, won: 380, lost: 220, net: '0' }} size={168} side="yes" className="forge-disc" />
+        <IdentityDisc name={name?.name ?? `you.${PARENT}`} kind="person" record={{ bets: 600, won: 380, lost: 220, net: '0' }} size={168} className="forge-disc" />
         <span className="forge-ring" />
       </div>
       <div className="signin-card">

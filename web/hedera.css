@@ -1,0 +1,483 @@
+/* /hedera: the formula versus the AI agent. Uses the tokens in styles.css.
+   Cyan is the formula (it makes the offers), amber is the AI agent (the other side). Glow is state only. */
+
+.hd-head h1 {
+  max-width: none;
+}
+
+.hd-lede {
+  max-width: 68ch;
+  margin: 10px 0 0;
+  color: var(--text-2);
+}
+
+.hd-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 18px;
+  margin: 16px 0 0;
+}
+
+.hd-out {
+  color: var(--text-2);
+  border-bottom: 1px solid var(--line-2);
+  white-space: nowrap;
+}
+
+.hd-out:hover {
+  color: var(--text-1);
+  border-bottom-color: var(--text-1);
+}
+
+/* ---------- the two agents ---------- */
+.hd-duel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: stretch;
+  gap: 0;
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+}
+
+.hd-vs {
+  display: flex;
+  align-items: center;
+  padding: 0 18px;
+  border-left: 1px solid var(--line-1);
+  border-right: 1px solid var(--line-1);
+  color: var(--text-3);
+  font: 500 12px var(--font-num);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hd-agent {
+  min-width: 0;
+  padding: 22px 24px;
+  border-top: 2px solid var(--offer);
+}
+
+.hd-agent[data-agent='aiAgent'] {
+  border-top-color: var(--other);
+}
+
+.hd-agent header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+
+.hd-agent h2 {
+  font-size: 20px;
+  color: var(--offer);
+}
+
+.hd-agent[data-agent='aiAgent'] h2 {
+  color: var(--other);
+}
+
+.hd-agent header .hd-out {
+  font-size: 12px;
+}
+
+.hd-agent-how {
+  margin: 6px 0 14px;
+  max-width: 46ch;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.hd-result {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.1;
+  color: var(--text-1);
+}
+
+.hd-result[data-state='down'] {
+  color: var(--text-3);
+}
+
+.hd-agent[data-agent='quoter'] .hd-result[data-state='up'] {
+  color: var(--offer);
+  text-shadow: var(--offer-glow);
+}
+
+.hd-agent[data-agent='aiAgent'] .hd-result[data-state='up'] {
+  color: var(--other);
+  text-shadow: var(--other-glow);
+}
+
+.hd-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, auto));
+  justify-content: start;
+  gap: 8px 28px;
+  margin: 14px 0 0;
+}
+
+.hd-stats dt {
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.hd-stats dd {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* ---------- layout ---------- */
+.hd-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  padding-top: 28px;
+}
+
+.hd-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.hd-side h2,
+.hd-log h2 {
+  font-size: 17px;
+}
+
+.hd-side .panel > h2 {
+  margin-bottom: 8px;
+}
+
+.hd-log {
+  min-width: 0;
+}
+
+.hd-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding-bottom: 14px;
+}
+
+.hd-log-head p {
+  margin: 4px 0 0;
+}
+
+/* ---------- decisions ---------- */
+.hd-decisions,
+.hd-list,
+.hd-checks,
+.hd-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.hd-decision {
+  padding: 16px 0 16px 16px;
+  border-top: 1px solid var(--line-1);
+  border-left: 2px solid var(--line-1);
+  min-width: 0;
+}
+
+.hd-decision + .hd-decision {
+  margin-top: 0;
+}
+
+.hd-decision[data-state='live'],
+.hd-decision[data-state='sending'],
+.hd-decision[data-state='settling'],
+.hd-decision[data-state='posted'],
+.hd-decision[data-state='waiting'],
+.hd-decision[data-state='won'] {
+  border-left-color: var(--other);
+}
+
+.hd-decision[data-state='blocked'],
+.hd-decision[data-state='failed'],
+.hd-decision[data-state='denied'],
+.hd-decision[data-state='lapsed'] {
+  border-left-color: var(--danger);
+}
+
+.hd-decision[data-state='passed'] h3 {
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.hd-decision-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 6px;
+}
+
+.hd-decision h3 {
+  font-size: 16px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.hd-money {
+  margin: 4px 0 0;
+  font-size: 15px;
+  color: var(--other);
+}
+
+.hd-reason {
+  margin: 8px 0 0;
+  max-width: 72ch;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.hd-block {
+  margin: 8px 0 0;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.hd-decision-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 20px;
+  margin-top: 10px;
+}
+
+.hd-decision-foot .link-button {
+  min-height: 32px;
+  color: var(--text-2);
+  text-align: left;
+}
+
+.hd-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13px;
+  margin: 0;
+}
+
+.hd-checks {
+  margin-top: 10px;
+  border-top: 1px solid var(--line-1);
+}
+
+.hd-checks li {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 11em) minmax(0, 1fr);
+  gap: 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line-1);
+  font-size: 13px;
+}
+
+.hd-checks li > span:first-child {
+  color: var(--offer);
+}
+
+.hd-checks li[data-state='failed'] > span:first-child,
+.hd-checks li[data-state='failed'] > span:nth-child(2) {
+  color: var(--danger);
+}
+
+.hd-approve {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 154, 61, 0.5);
+  background: var(--other-dim);
+  box-shadow: var(--other-glow);
+}
+
+.hd-approve p {
+  margin: 0 0 8px;
+}
+
+.hd-cmd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.hd-cmd code {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  background: var(--page);
+  border: 1px solid var(--line-2);
+  overflow-wrap: anywhere;
+}
+
+.hd-more {
+  margin-top: 18px;
+}
+
+/* ---------- limits ---------- */
+.hd-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 12px 0 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.hd-limits[data-state='stopped'] {
+  border-color: rgba(255, 154, 61, 0.6);
+}
+
+.hd-meter {
+  margin-top: 14px;
+}
+
+.hd-meter-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.hd-bar {
+  height: 4px;
+  margin: 6px 0 4px;
+  background: var(--plane-3);
+}
+
+.hd-bar span {
+  display: block;
+  height: 100%;
+  background: var(--other);
+  transition: width 0.4s ease;
+}
+
+.hd-meter[data-state='near'] .hd-bar span,
+.hd-meter[data-state='full'] .hd-bar span {
+  box-shadow: var(--other-glow);
+}
+
+.hd-meter[data-state='full'] .hd-bar span {
+  background: var(--danger);
+  box-shadow: none;
+}
+
+.hd-meter p {
+  margin: 0;
+}
+
+.hd-rules {
+  margin-top: 14px;
+  border-top: 1px solid var(--line-1);
+}
+
+.hd-rules li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line-1);
+  font-size: 13px;
+}
+
+.hd-rules li > span:first-child {
+  color: var(--text-2);
+}
+
+/* ---------- offers and bets ---------- */
+.hd-list > li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line-1);
+  min-width: 0;
+}
+
+.hd-list > li:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.hd-list p {
+  margin: 4px 0 0;
+}
+
+.hd-bet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.hd-bet-top strong {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.hd-how ol {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--text-2);
+  font-size: 13px;
+}
+
+.hd-how li + li {
+  margin-top: 6px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hd-bar span {
+    transition: none;
+  }
+}
+
+@media (max-width: 1040px) {
+  .hd-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 820px) {
+  .hd-duel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hd-vs {
+    justify-content: center;
+    padding: 6px 0;
+    border: 0;
+    border-top: 1px solid var(--line-1);
+  }
+
+  .hd-agent {
+    padding: 18px 0;
+    border-top-width: 2px;
+  }
+
+  .hd-result {
+    font-size: 32px;
+  }
+
+  .hd-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hd-checks li {
+    grid-template-columns: 18px minmax(0, 1fr);
+  }
+
+  .hd-checks li > span:nth-child(3) {
+    grid-column: 2;
+  }
+}

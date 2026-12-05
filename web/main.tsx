@@ -11,6 +11,7 @@ import { ConnectPage } from './routes/Connect';
 import { DesignPage } from './routes/Design';
 import { FeedPage } from './routes/Feed';
 import { FleetPage } from './routes/Fleet';
+import { HederaPage } from './routes/Hedera';
 import { NotFound } from './routes/NotFound';
 import { OfferPage } from './routes/Offer';
 import { ProfilePage } from './routes/Profile';
@@ -31,6 +32,7 @@ const router = createBrowserRouter([
       { path: 'design', Component: DesignPage },
       { path: 'fleet', Component: FleetPage },
       { path: 'agents/connect', Component: ConnectPage },
+      { path: 'hedera', Component: HederaPage },
       { path: ':name', Component: ProfilePage },
       { path: '*', Component: NotFound },
     ],

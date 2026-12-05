@@ -19,7 +19,7 @@ const NOUNS = [
 export const RESERVED_LABELS = new Set([
   'house', 'pairs', 'touch', 'moonshot', 'rwa', 'agent', 'agents', 'admin', 'api', 'www', 'root',
   'network', 'odds', 'keeper', 'relayer', 'deployer', 'treasury', 'probe', 'test', 'new', 'signin',
-  'design', 'bet', 'offer', 'maya', 'leo', 'priya', 'noor',
+  'design', 'bet', 'offer', 'fleet', 'hedera', 'maya', 'leo', 'priya', 'noor',
 ]);
 
 const MIN = 3;

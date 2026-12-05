@@ -1,0 +1,116 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {PythStructs} from "@pythnetwork/pyth-sdk-solidity/PythStructs.sol";
+
+/// @dev USDC stand-in: 6 decimals, open mint, and a block list (like Circle's) that makes transfers to an
+/// address revert.
+contract MockUSDC is ERC20 {
+    mapping(address => bool) public blocked;
+
+    constructor() ERC20("USD Coin", "USDC") {}
+
+    function decimals() public pure override returns (uint8) {
+        return 6;
+    }
+
+    function mint(address to, uint256 amount) external {
+        _mint(to, amount);
+    }
+
+    function setBlocked(address account, bool b) external {
+        blocked[account] = b;
+    }
+
+    function _update(address from, address to, uint256 value) internal override {
+        require(!blocked[to] && !blocked[from], "blocked");
+        super._update(from, to, value);
+    }
+}
+
+/// @dev Pyth stand-in with real `parsePriceFeedUpdatesUnique` semantics (prevPublishTime < min), which the SDK's
+/// MockPyth skips. Update data = abi.encode(PythStructs.PriceFeed, uint64 prevPublishTime).
+contract MockPythStrict {
+    uint256 public immutable FEE;
+
+    error InsufficientFee();
+    error PriceFeedNotFoundWithinRange();
+
+    constructor(uint256 fee) {
+        FEE = fee;
+    }
+
+    function getUpdateFee(bytes[] calldata data) external view returns (uint256) {
+        return FEE * data.length;
+    }
+
+    function parsePriceFeedUpdates(bytes[] calldata data, bytes32[] calldata ids, uint64 minT, uint64 maxT)
+        external
+        payable
+        returns (PythStructs.PriceFeed[] memory)
+    {
+        return _parse(data, ids, minT, maxT, false);
+    }
+
+    function parsePriceFeedUpdatesUnique(bytes[] calldata data, bytes32[] calldata ids, uint64 minT, uint64 maxT)
+        external
+        payable
+        returns (PythStructs.PriceFeed[] memory)
+    {
+        return _parse(data, ids, minT, maxT, true);
+    }
+
+    function _parse(bytes[] calldata data, bytes32[] calldata ids, uint64 minT, uint64 maxT, bool unique)
+        internal
+        returns (PythStructs.PriceFeed[] memory feeds)
+    {
+        if (msg.value < FEE * data.length) revert InsufficientFee();
+        feeds = new PythStructs.PriceFeed[](ids.length);
+        for (uint256 i; i < ids.length; i++) {
+            bool found;
+            for (uint256 j; j < data.length; j++) {
+                (PythStructs.PriceFeed memory f, uint64 prev) = abi.decode(data[j], (PythStructs.PriceFeed, uint64));
+                uint256 t = f.price.publishTime;
+                if (f.id == ids[i] && t >= minT && t <= maxT && (!unique || prev < minT)) {
+                    feeds[i] = f;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) revert PriceFeedNotFoundWithinRange();
+        }
+    }
+}
+
+/// @dev ENSv2 PermissionedResolver stand-in: per-caller permission for `setText`, an optional gas burn to
+/// model an expensive first write, and a switch to make writes revert.
+contract MockResolver {
+    mapping(address => bool) public canSet;
+    mapping(bytes32 => string) internal _text;
+    uint256 public burn;
+    bool public broken;
+
+    function allow(address who, bool ok) external {
+        canSet[who] = ok;
+    }
+
+    function setBurn(uint256 gasToBurn) external {
+        burn = gasToBurn;
+    }
+
+    function setBroken(bool b) external {
+        broken = b;
+    }
+
+    function setText(bytes calldata name, string calldata key, string calldata value) external {
+        require(canSet[msg.sender] && !broken, "no role");
+        uint256 stop = gasleft() - burn;
+        while (gasleft() > stop) {}
+        _text[keccak256(abi.encode(name, key))] = value;
+    }
+
+    function text(bytes calldata name, string calldata key) external view returns (string memory) {
+        return _text[keccak256(abi.encode(name, key))];
+    }
+}

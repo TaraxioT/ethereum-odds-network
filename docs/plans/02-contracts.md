@@ -58,4 +58,72 @@ No UI. The checkpoint is a settled bet on Sepolia Etherscan with the `odds-recor
 
 ## How to check (log)
 
-_(filled in during the stage)_
+Checked 5 December 2026 on branch `s2-contracts`.
+
+**Tests.** `cd contracts && forge test` (CI skips the fork suite when `SEPOLIA_RPC_URL` is not set):
+
+```
+Ran 4 test suites: 45 tests passed, 0 failed, 1 skipped (46 total tests)
+  OddsBookTest        34 passed   offer, take, partial fill, challenge-only take, cancel, expire, replace,
+                                  side bets (both sides, empty side, refund, after close), settle yes/no,
+                                  refund (tie, no data), first update at the deadline only, touch, big move,
+                                  head-to-head, between/up%/down%, maxPot, pause, fee fixed per bet,
+                                  claim after a blocked payout, source float, sources answer only the book
+  EnsRecordHookTest    8 passed   record text after win/loss/refund, unlinked skip then sync, resolver revert,
+                                  gas floor: smallest succeeding gas limit writes the record (427k with a
+                                  250k-gas resolver); one gas less reverts the whole settle
+  InvariantTest        3 passed   USDC held == unmatched offers + live pots + side pools held + claimable
+                                  (256 runs x 500 calls), plus a fixed walk through every money path
+```
+
+`forge test --fork-url $SEPOLIA_RPC_URL --match-contract Fork` (real Pyth, real USDC, real house resolver, real Universal Resolver, Hermes updates for 1796435640 and 1796435580 stored in `contracts/test/fixtures/HermesFixtures.sol`):
+
+```
+[PASS] test_fork_atTime_realHermes_writesOddsRecord()   smallest succeeding gas limit 652,979 (local gas schedule);
+                                                       UR text(house, odds-record) = "v1 bets=1 won=1 lost=0 net=+0.98"
+[PASS] test_fork_atTime_rejectsWrongTimeUpdate()
+[PASS] test_fork_touch_realHermes()
+```
+
+**Slither** (`cd contracts && slither .`, config in `contracts/slither.config.json`): no high or medium. Left: `timestamp` (deadlines are the product), `reentrancy-benign`/`reentrancy-events` (the allow-listed source call before state writes in `settle`, guarded by `nonReentrant`; the hook's event after its resolver call), `naming-convention` (immutables in upper case).
+
+**Deploy.** `forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --account sepolia-deployer --password '' --broadcast --slow --gas-estimate-multiplier 1000`. The first attempt ran out of gas: forge sizes transactions from its local simulation, and Sepolia's EIP-8037 made the OddsBook creation cost 20,806,382 gas (local estimate 2.98M). Sepolia accepted that single 20.8M transaction, above the 16.78M per-transaction cap of EIP-7825. All five contracts are verified on Sourcify (exact match).
+
+| Contract | Address | Creation gas on Sepolia |
+|---|---|---|
+| OddsBook (fee 100 bps, treasury = deployer, maxPot 100 USDC, HOOK_GAS 500,000) | `0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363` | 20,806,382 |
+| PythHeadToHeadSource (GRACE 600) | `0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C` | 5,745,809 |
+| PythAtTimeSource | `0x3eff6087a021844025F37a78Ba6d88a67193E197` | 6,664,418 |
+| PythTouchSource | `0x241ac4Ac3c69FCd025621F1d1aCdAA9FEB9dfEe7` | 6,441,198 |
+| EnsRecordHook | `0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e` | 7,946,708 |
+
+Deploy block 12273419. Each source holds 0.001 ETH. The script also linked the house agent (`0x09bF…4d8C`) to its resolver, and `cast send 0x3a16…4789 'grantSetterRoles(bytes,address)' <setText(house,"odds-record","")> 0xD04d…C21e` (tx `0x18912d5c0046968f0990a760ed1d3eac288d81e4dd4234b40ae7ff010af182d9`) gave the hook the `odds-record` role on the house resolver: `roles(keccak("odds-record"), hook) = 16`, and a simulated `setText(house, "class", …)` from the hook reverts.
+
+**Live end to end on Sepolia.** The house key can't sign, so the deployer got a throwaway name: `scripts/ens/create-agent.sh odds-zzcvgh.eth probe 0xB2b6…C30E 7` → `probe.odds-zzcvgh.eth`, resolver `0xf1ad7D5F95f7C5756b3ad750E1d47ebA69154277`.
+
+```
+$ cast send 0xf1ad…4277 'grantSetterRoles(bytes,address)' <setText(probe,odds-record,"")> 0xD04d…C21e
+  tx 0x69df4fb4a59f263c323b02e6d3db276eb2137a8094e403d345e7a57bb9a84af2 status 1 gasUsed 258544
+$ cast send 0xD04d…C21e 'link(address,address,bytes)' 0xB2b6…C30E 0xf1ad…4277 0x0570726f62650b6f6464732d7a7a637667680365746800
+  tx 0x9f5ed537f2c66693633163617a90d7507fed1c3d7077724ee9e648f3ab969cd9 status 1 gasUsed 242891
+$ cast send <USDC> 'transfer(address,uint256)' <sepolia-relayer> 2000000
+  tx 0x97c8e247536b367df001fb79e4cddb68eb0a3706f27c484c27e2a1f77c3d8773 status 1 gasUsed 151779
+$ cast send <USDC> 'approve(address,uint256)' 0x2380…a363 1000000          (deployer, then relayer)
+  tx 0xd40a8f1551cfc41ea6dd23314961a9319a92765aac225da5beadb07997829e05 / 0x1e3c1a7bdcf97a53fd0a11c17809de07813c8248112d2f9c378fe2b92caf7a2b
+# latest ETH/USD 1378.30889306 -> offer "ETH above $1,378 at the bell", 1 USDC vs 1 USDC, 120 s from the take
+$ cast send 0x2380…a363 'postOffer((address,bytes,uint256,uint256,uint64,uint64,uint64,address))' "(0x3eff…e197,<params>,1000000,1000000,1796440393,0,120,0x0)"
+  tx 0x58173e55146734d528a70badf6ad9a029abc64e7c6107d85881bb8179f80a894 status 1 gasUsed 968653   -> offerId 1
+$ cast send 0x2380…a363 'take(uint256,uint256)' 1 1000000                     (as sepolia-relayer)
+  tx 0x06fbbe85ff4c5cc52057db74068ea0a58a68cb9a0d7d14d0f2adc453d3de996b status 1 gasUsed 563331   -> betId 1
+  startAt 1796440131, deadline 1796440251, sideCloseAt 1796440191
+# Hermes /v2/updates/price/1796440251: publish_time 1796440251 (= deadline), price 1382.25510450
+$ cast estimate 0x2380…a363 'settle(uint256,bytes)' 1 <abi.encode([], [hermesUpdate])>
+  750425
+$ cast send 0x2380…a363 'settle(uint256,bytes)' 1 <proof>                     (gas limit from eth_estimateGas)
+  tx 0xbcccfa08a482d94aae62b6a96b0bf2611f3325003bb0383a4ed5c4d37cd69704 status 1 gasUsed 585981
+  BetSettled(betId 1, Yes, winner deployer, payout 1,980,000, fee 20,000), RecordWritten(1, deployer)
+$ cast call 0xeEeE…EeEe 'resolve(bytes,bytes)(bytes,address)' <dns(probe.odds-zzcvgh.eth)> <text(node,"odds-record")>
+  odds-record = "v1 bets=1 won=1 lost=0 net=+0.98"
+```
+
+The first `odds-record` write on a name went through a transaction sized by `eth_estimateGas`. The settle with that write used 585,981 gas on Sepolia; the estimate (750,425) is higher because the gas floor makes it keep HOOK_GAS + 30,000 in hand before the hook call.

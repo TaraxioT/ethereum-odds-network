@@ -21,3 +21,7 @@ remappings = [
 line_length = 120
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
+
+[lint]
+# Narrowing casts in OddsBook are on values already bounded by uint96 fields (checked with SafeCast on entry).
+exclude_lints = ["unsafe-typecast", "unwrapped-modifier-logic"]

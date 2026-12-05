@@ -18,3 +18,4 @@ contracts/broadcast/*/31337/
 .claude/
 test-results/
 playwright-report/
+videos/

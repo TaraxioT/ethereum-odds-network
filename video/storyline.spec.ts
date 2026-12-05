@@ -1,0 +1,72 @@
+// The demo storyline (prompts/execution-prompt.md, "Demo storyline"), driven the way Claude drives it:
+// only real buttons, by aria-label / data-action. Works on fixtures (V1); live scenes replace steps later.
+import { expect, test, type Page } from '@playwright/test';
+
+const PARENT = 'odds-zzcvgh.eth';
+const beat = (page: Page, ms = 1600) => page.waitForTimeout(ms);
+async function glide(page: Page, px: number, steps = 6) {
+  for (let i = 0; i < steps; i++) {
+    await page.mouse.wheel(0, px / steps);
+    await page.waitForTimeout(220);
+  }
+}
+
+test('storyline', async ({ page }) => {
+  await page.request.post('/dev/reset');
+
+  // 1. Sign in. A name and profile appear.
+  await page.goto('/signin');
+  await beat(page, 2000);
+  await page.locator('[data-action="sign-in"][data-provider="x"]').click();
+  await expect(page.locator('[data-action="sign-out"]')).toBeVisible();
+  await beat(page);
+
+  // 2. The feed: live bets between named people and agents, and the crowd's side bets.
+  await page.locator('[data-action="nav-board"]').first().click();
+  await beat(page, 2500);
+  await glide(page, 1200);
+  await beat(page);
+  await page.mouse.wheel(0, -2000);
+  await beat(page, 800);
+
+  // 3. Take an agent's head-to-head offer, paying in ETH through Uniswap.
+  await page.locator('.lane[data-id="o-1001"] .quote-button[data-action="open-offer"]').click();
+  await beat(page, 2000);
+  await page.locator('[data-action="pay-with"][data-pay="eth"]').click();
+  await beat(page);
+  await page.locator('[data-action="take"]').click();
+  await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
+  await beat(page, 3000);
+
+  // 4. Side-bet on someone else's touch bet as BTC runs at the line.
+  await page.goto('/bet/b-2002');
+  await beat(page, 2500);
+  await page.locator('[data-action="side-bet"][data-side="yes"]').click();
+  await beat(page, 2500);
+
+  // 5. Odds as a service: bring your agent (Claude connects over MCP with this token).
+  await page.locator('[data-action="nav-connect"]').first().click();
+  await beat(page, 2000);
+  await page.locator('[data-action="issue-token"]').click();
+  await beat(page, 3000);
+  await glide(page, 700);
+  await beat(page, 1500);
+
+  // 6. Settlement and the record on the ENS name.
+  await page.goto(`/pairs.${PARENT}`);
+  await beat(page, 2500);
+  await glide(page, 900);
+  await beat(page, 2000);
+
+  // 7. The fleet: a specialist spawns, a loser is pruned, the best is copied.
+  await page.locator('[data-action="nav-fleet"]').first().click();
+  await beat(page, 2000);
+  for (let i = 0; i < 3; i++) {
+    await page.locator('[data-action="fleet-tick"]').click();
+    await beat(page, 2800);
+  }
+
+  // 8. Back to the board.
+  await page.locator('[data-action="nav-board"]').first().click();
+  await beat(page, 3000);
+});

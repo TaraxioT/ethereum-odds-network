@@ -16,7 +16,8 @@
     "check:health": "node scripts/check-health.ts",
     "contracts:test": "cd contracts && forge test",
     "e2e": "playwright test",
-    "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts"
+    "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts",
+    "video": "playwright test -c playwright.video.config.ts"
   },
   "dependencies": {
     "react": "^19.3.1",

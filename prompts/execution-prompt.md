@@ -155,8 +155,12 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 
 **Pyth on Sepolia (verified).** Contract `0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`. `getUpdateFee` returns 1 wei. A Hermes update verifies on-chain through both `parsePriceFeedUpdates` and `parsePriceFeedUpdatesUnique`. "Unique" means the update's previous publish time is earlier than `minPublishTime`, so call it with `minPublishTime = deadline` and pass the first update published at or after the deadline. A window that starts before that update's previous publish time reverts with `PriceFeedNotFoundWithinRange()`. ETH was $1,371 on 5 December, so use live prices in every example, never the $3,000 placeholder in the old docs.
 
-**Still needed from the owner.** Ask once in Stage 0 with `request_secret`, and keep building on the simulation until each arrives.
-- **Uniswap Trading API key** (from developers.uniswap.org/dashboard). It's missing.
+**Uniswap: `UNISWAP_API_KEY` is in `.env`, verified on 5 December.**
+- `POST trade-api.gateway.uniswap.org/v1/quote` on Sepolia (chain 11155111) returns CLASSIC routes both ways: ETH to exactly 1 USDC, and 5 USDC to ETH.
+- With `x-permit2-disabled: true` it still routes, and `permitData` is null.
+- **Sepolia pool prices are unrealistic** (about $47,000 per ETH). Show the swap mechanics on Sepolia, but never show the testnet rate as a real price.
+
+**All owner inputs are in except Workers Builds,** which can only be connected after the first deploy.
 - **Privy dashboard: configured and verified through the API on 5 December** (Free plan).
   - **Sign-in:** passkey sign-in and sign-up, Google, X, email and external wallet are all on.
   - **Embedded wallets:** an Ethereum wallet is created on login for users without one. Solana is off. Wallet mode is `user-controlled-server-wallets-only`.
@@ -165,7 +169,11 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
   - **Server wallets:** available. **No authorization key exists yet.** Create the P-256 authorization key in code, keep its private key only as a Worker secret, and register its public key with Privy.
   - **Networks aren't a dashboard setting.** Set them in code through `supportedChains`: viem's `sepolia`, plus Hedera testnet via `defineChain({ id: 296, name: 'Hedera Testnet', nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 }, rpcUrls: { default: { http: ['https://testnet.hashio.io/api'] } }, blockExplorers: { default: { name: 'HashScan', url: 'https://hashscan.io/testnet' } } })`.
   - To check again: `GET api.privy.io/v1/apps/<APP_ID>` with basic auth plus the `privy-app-id` header.
-- **Sepolia USDC.** Both wallets hold 0 Circle USDC (`0x1c7D…7238`). The Circle faucet (faucet.circle.com) needs a person. Ask the owner to send faucet USDC to `sepolia-deployer` and `sepolia-relayer`. ENS registration on Sepolia uses ENS's MockUSDC instead.
+- **Sepolia USDC** (Circle, `0x1c7D…7238`):
+  - `sepolia-deployer` holds 60 USDC and `sepolia-relayer` holds 0.
+  - Fund the house and specialist wallets from the deployer. The relayer only needs ETH for gas.
+  - For more USDC, ask the owner to use faucet.circle.com.
+  - ENS registration on Sepolia uses ENS's MockUSDC instead.
 
 **Environment (verified).**
 - `gh` is logged in with admin rights on `TaraxioT/ethereum-odds-network`.

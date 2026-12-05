@@ -24,7 +24,7 @@ test('take an offer and watch it go live', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
   await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer: stake $2 to win $5.`);
-  await expect(announcer(page)).toContainText('through Uniswap');
+  await expect(announcer(page)).toContainText('on Uniswap');
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
 

@@ -19,6 +19,16 @@ export const SEPOLIA = {
   userRegistry: deployment.ensParent.registry as Hex,
   verifiableFactory: deployment.ens.verifiableFactory as Hex,
   permissionedResolverImpl: deployment.ens.permissionedResolverImpl as Hex,
+  /** Cold key: owns the book and the record hook, keeps text-admin on issued resolvers. */
+  deployer: deployment.v2.deployer as Hex,
+  /** Hot key (Worker secret): names, gas drips, keeper; the hook's `linker`. */
+  relayer: deployment.v2.relayer as Hex,
+  /** Sources accept an empty proof (refund / touch No) only after deadline + this (seconds). */
+  noDataDelay: deployment.v2.noDataDelay,
+  /** Data window: an update counts for second T only if published in [T, T + grace]. */
+  grace: deployment.v2.grace,
+  /** Smallest take in micro-USDC (a whole remainder may be smaller); offers need this on each side. */
+  minTake: BigInt(deployment.v2.minTake),
 } as const;
 
 /** Settlement outcome as returned by sources and emitted in BetSettled. */

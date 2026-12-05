@@ -92,7 +92,7 @@ const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const resource = (key: string) => BigInt(keccak256(toBytes(key)));
 
-export const PROVISION_STEPS = ['gas', 'fund', 'erc8004', 'resolver', 'role', 'register', 'link', 'records', 'grants', 'agent', 'sync', 'verify'] as const;
+export const PROVISION_STEPS = ['gas', 'fund', 'erc8004', 'resolver', 'role', 'register', 'link', 'records', 'grants', 'lock', 'agent', 'sync', 'verify'] as const;
 export type ProvisionStep = (typeof PROVISION_STEPS)[number];
 
 /** What the Agents object stores per agent while provisioning. */
@@ -265,6 +265,13 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
     case 'register':
     case 'link': {
       const r = await runStep(env, step, issue);
+      return { txs: r.txs, ...(r.resolver ? { resolver: r.resolver } : {}) };
+    }
+    case 'lock': {
+      // After the network's records and the agent's grants: the relayer drops every role that could write
+      // `odds-record`, keeping per-key text roles for the keys the network still writes (names/renounce.ts).
+      const keep = agentRecords(identityOf(env, s)).flatMap((r) => (r.kind === 'text' && r.writer === 'network' ? [r.key] : []));
+      const r = await runStep(env, 'lock', { ...issue, keepTextKeys: keep });
       return { txs: r.txs, ...(r.resolver ? { resolver: r.resolver } : {}) };
     }
     case 'records':

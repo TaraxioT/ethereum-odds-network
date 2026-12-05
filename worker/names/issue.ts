@@ -7,7 +7,8 @@
 //   2. role      resolver.grantSetterRoles(setText(dns, "odds-record", ""), hook)
 //   3. register  UserRegistry.register(label, user, 0x0, resolver, 0, now + 1 year)
 //   4. link      EnsRecordHook.link(user, resolver, dns)
-//   5. gas       0.01 Sepolia ETH to the user, once
+//   5. lock      the relayer gives up every resolver role that could write `odds-record` (renounce.ts)
+//   6. gas       0.01 Sepolia ETH to the user, once
 //
 // Every step first checks the chain and skips work already done, so a retry resumes.
 
@@ -17,6 +18,7 @@ import { SEPOLIA, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
+import { PEOPLE_KEEP_TEXT_KEYS, RENOUNCED_ROOT_ROLES, renounceAbi, renounceCalls } from './renounce';
 
 export const factoryAbi = parseAbi([
   'function deployProxy(address implementation, uint256 salt, bytes data) returns (address)',
@@ -50,7 +52,7 @@ const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 export const GAS_DRIP = parseEther('0.01');
 const YEAR = 365n * 24n * 3600n;
 
-export const STEPS = ['resolver', 'role', 'register', 'link', 'gas'] as const;
+export const STEPS = ['resolver', 'role', 'register', 'link', 'lock', 'gas'] as const;
 export type IssueStep = (typeof STEPS)[number];
 
 export const fullName = (label: string): string => `${label}.${SEPOLIA.ensParent}`;
@@ -93,6 +95,8 @@ export interface IssueState {
   noDrip?: boolean;
   /** ENSIP-27 class written at deploy (default "Person"; fleet agents use "Agent"). */
   className?: string;
+  /** Text keys the relayer keeps after `lock` (default: class, parent, settings). Never `odds-record`. */
+  keepTextKeys?: readonly string[];
   /** Lease length in seconds (default one year; fleet specialists get short leases the network renews). */
   leaseSeconds?: bigint;
   /** "agent" writes class=Agent instead of Person (people's agents). */
@@ -180,6 +184,16 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       if (same(linked, resolver)) return { step, txs: [], resolver };
       const txs = await send([
         { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` },
+      ]);
+      return { step, txs, resolver };
+    }
+    case 'lock': {
+      // Only on resolvers the relayer administers; one it doesn't (e.g. made by the deployer) has nothing to drop.
+      const held = await pc.readContract({ address: resolver, abi: renounceAbi, functionName: 'roles', args: [0n, relayer.address] });
+      if ((held & RENOUNCED_ROOT_ROLES) === 0n) return { step, txs: [], resolver };
+      const calls = renounceCalls({ dns, relayer: relayer.address, deployer: SEPOLIA.deployer, keepTextKeys: s.keepTextKeys ?? PEOPLE_KEEP_TEXT_KEYS });
+      const txs = await send([
+        { to: resolver, data: encodeFunctionData({ abi: renounceAbi, functionName: 'multicall', args: [calls] }), label: `${s.label}:lock` },
       ]);
       return { step, txs, resolver };
     }

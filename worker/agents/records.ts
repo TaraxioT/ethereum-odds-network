@@ -45,7 +45,7 @@ export const CONSENT_TYPES = {
 } as const;
 
 export function consentDomain(nameChainId: number) {
-  return { name: "ENS Name Owned Accounts", version: "1", chainId: BigInt(nameChainId) } as const satisfies TypedDataDomain;
+  return { name: 'ENS Name Owned Accounts', version: '1', chainId: BigInt(nameChainId) } as const satisfies TypedDataDomain;
 }
 
 export function consentDomainSeparator(nameChainId: number): Hex {

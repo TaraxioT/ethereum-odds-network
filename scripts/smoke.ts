@@ -179,7 +179,8 @@ const posted = await send(maya, 'maya: postOffer', {
       expiresAt,
       deadline,
       duration: 0n,
-      challengeTo: '0x0000000000000000000000000000000000000000',
+      // Directed at leo: live agents and people take open offers within a block.
+      challengeTo: leo.address,
     },
   ],
 });

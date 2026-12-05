@@ -86,12 +86,15 @@ function both(name: string, action: Rule['action'], conditions: Condition[]): Ru
   ];
 }
 
+const BOOKS = [SEPOLIA.oddsBook, SEPOLIA.legacy.oddsBook];
+
 /** The rules for one wallet. Pure: the same inputs give the same rules (compared to decide on an update). */
 export function policyRules(kind: PolicyKind, opts: PolicyOptions = {}): Rule[] {
   const rules: Rule[] = [
-    ...both('odds book', 'ALLOW', [tx('to', 'eq', SEPOLIA.oddsBook)]),
-    ...both('take over the cap', 'DENY', [tx('to', 'eq', SEPOLIA.oddsBook), call(TAKE_ABI, 'take.takerAmount', 'gt', STAKE_CAP.toString())]),
-    ...both('side bet over the cap', 'DENY', [tx('to', 'eq', SEPOLIA.oddsBook), call(SIDE_ABI, 'sideBet.amount', 'gt', STAKE_CAP.toString())]),
+    // The legacy book too: bets opened there still settle and are claimed there (D40).
+    ...both('odds book', 'ALLOW', [tx('to', 'in', BOOKS)]),
+    ...both('take over the cap', 'DENY', [tx('to', 'in', BOOKS), call(TAKE_ABI, 'take.takerAmount', 'gt', STAKE_CAP.toString())]),
+    ...both('side bet over the cap', 'DENY', [tx('to', 'in', BOOKS), call(SIDE_ABI, 'sideBet.amount', 'gt', STAKE_CAP.toString())]),
     ...both('approve USDC to the odds book or Uniswap', 'ALLOW', [
       tx('to', 'eq', SEPOLIA.usdc),
       call(APPROVE_ABI, 'approve.spender', 'in', [SEPOLIA.oddsBook, ...SWAP_PROXIES, PERMIT2]),

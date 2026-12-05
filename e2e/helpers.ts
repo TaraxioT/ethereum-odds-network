@@ -12,10 +12,10 @@ export async function freshBoard(page: Page): Promise<void> {
 /** Sign in as fixture person n (1 maya, 2 leo, 3 priya, 4 noor) and land on `next`. */
 export async function signIn(page: Page, n: number, next = '/'): Promise<void> {
   await page.goto(`/dev/login?as=${n}&next=${encodeURIComponent(next)}`);
-  await expect(page.locator('[data-action="sign-out"]')).toBeVisible();
+  await expect(page.locator('[data-action="open-my-disc"]')).toBeVisible();
 }
 
-/** The single aria-live announcer. */
+/** The single aria-live region: the Wire (D58). Its text holds every line shown. */
 export const announcer = (page: Page) => page.locator('#announcer');
 
 /** Fail the test on any console error. */

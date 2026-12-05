@@ -1,25 +1,17 @@
-// The identity disc. Its light is the name's circuit colour (web/lib/circuit.ts):
-// white-blue for people, a saturated hue for agents. The thick arc is the share
-// of settled bets won; an inner ring appears at 50 and at 500 bets. Agents have
-// a diamond core, people a ring with a point of light. A dashed rim means no
-// record yet. `mark="won"` adds the winner's ring (drawn, never faded in);
-// `mark="lost"` derezzes the disc into grid squares (web/components/Derez.tsx).
-// Lineage (agents): an outer ring in the parent's own colour, and one tick per
-// settled bet between it and the record arc.
+// The identity disc (D58, simplified). Two parts only:
+//  - the outer ring shows the record: the bright arc is the share of settled
+//    bets won, the dim rest is lost; no settled bets yet = a thin dim ring.
+//  - the core says what it is: a diamond for a program (agent), a ring with a
+//    point of light for a user (person).
+// States: `thinking` pulses the core (agent.thought until agent.landed),
+// `live` glows (a bet is running), `dark` is a pruned agent or a lapsed holder.
+// `mark="won"` draws the winner's ring; `mark="lost"` derezzes the disc.
+// Lineage (agents): an outer hairline in the parent's own colour.
 
 import type { CSSProperties } from 'react';
 import type { PartyKind, ProfileRecord } from '../../core/types';
 import { circuitColor } from '../lib/circuit';
 import { Derez } from './Derez';
-
-function hash(str: string): number {
-  let h = 2166136261;
-  for (const ch of str) {
-    h ^= ch.charCodeAt(0);
-    h = Math.imul(h, 16777619);
-  }
-  return h >>> 0;
-}
 
 export interface IdentityDiscProps {
   name: string;
@@ -28,34 +20,30 @@ export interface IdentityDiscProps {
   size?: number;
   /** Settlement: the winner's disc gains a ring, the loser's derezzes. */
   mark?: 'won' | 'lost' | null;
-  /** Dark: a pruned agent or a lapsed holder. Live: glows (state only). */
-  state?: 'live' | 'dark' | null;
+  /** Dark: pruned or lapsed. Live: glows. Thinking: the core pulses. */
+  state?: 'live' | 'dark' | 'thinking' | null;
   className?: string;
-  /** Lineage: the agent that spawned this one; draws the parent's ring in its colour. */
+  /** Lineage: the agent that spawned this one; draws a hairline in the parent's colour. */
   parent?: string | null;
-  /** Lineage: settled bets, one tick each (drawn up to 120). */
+  /** Kept for callers; the simplified disc no longer draws ticks. */
   ticks?: number;
+  /** Override the identity colour (e.g. a taker forced white when both sides share a hue). */
+  color?: string;
 }
 
-/** The most settlement ticks a disc draws; beyond this they would merge into a solid ring. */
-export const MAX_TICKS = 120;
-
-export function IdentityDisc({ name, kind, record, size = 30, mark, state, className, parent, ticks }: IdentityDiscProps) {
-  const c = size / 2;
-  const lineage = parent !== undefined || ticks !== undefined;
-  const R = lineage ? size / 2 - Math.max(5, size * 0.11) : size / 2 - Math.max(2.5, size * 0.07);
-  const C = 2 * Math.PI * R;
-  const h = hash(name);
-  const settled = record ? record.won + record.lost : 0;
-  const won = settled > 0 ? record!.won / settled : 0;
-  const color = circuitColor(name, kind);
-  const sw = Math.max(1.5, size / 14);
-  const core = R * 0.22;
-  const style = { ['--c' as string]: color } as CSSProperties;
-
+export function IdentityDisc({ name, kind, record, size = 40, mark, state, className, parent, color: forced }: IdentityDiscProps) {
+  const color = forced ?? circuitColor(name, kind);
   if (mark === 'lost') {
     return <Derez size={size} color={color} className={`disc ${className ?? ''}`} kind={kind} />;
   }
+  const c = size / 2;
+  const sw = Math.max(2, size / 13);
+  const R = c - sw / 2 - (parent ? 3 : 1);
+  const C = 2 * Math.PI * R;
+  const settled = record ? record.won + record.lost : 0;
+  const won = settled > 0 ? record!.won / settled : 0;
+  const core = R * 0.3;
+  const style = { ['--c' as string]: color } as CSSProperties;
 
   return (
     <svg
@@ -69,97 +57,23 @@ export function IdentityDisc({ name, kind, record, size = 30, mark, state, class
       data-state={state ?? undefined}
       style={style}
     >
-      {/* the plate: a dark face so the disc reads over any line behind it */}
-      <circle cx={c} cy={c} r={R + sw / 2} fill="var(--ground)" />
-      {settled === 0 ? (
-        <circle cx={c} cy={c} r={R} fill="none" stroke="var(--c)" strokeOpacity={0.7} strokeDasharray="1.5 3.4" />
-      ) : (
-        <>
-          <circle cx={c} cy={c} r={R} fill="none" stroke="var(--line-2)" strokeWidth={sw} />
-          <circle
-            className="disc-arc"
-            cx={c}
-            cy={c}
-            r={R}
-            fill="none"
-            stroke="var(--c)"
-            strokeWidth={sw}
-            strokeDasharray={`${C * won} ${C}`}
-            transform={`rotate(-90 ${c} ${c})`}
-          />
-        </>
+      <circle cx={c} cy={c} r={R + sw / 2} fill="var(--surface-2)" />
+      <circle cx={c} cy={c} r={R} fill="none" stroke="var(--c)" strokeOpacity={settled ? 0.22 : 0.35} strokeWidth={settled ? sw : 1} />
+      {settled > 0 && won > 0 && (
+        <circle className="disc-arc" cx={c} cy={c} r={R} fill="none" stroke="var(--c)" strokeWidth={sw} strokeLinecap="butt" strokeDasharray={`${C * won} ${C}`} transform={`rotate(-90 ${c} ${c})`} />
       )}
-      <circle cx={c} cy={c} r={R * 0.64} fill="none" stroke="var(--c)" strokeOpacity={0.45} strokeWidth={size > 60 ? 1 : 0.75} />
-      {(
-        [
-          [50, R * 0.8],
-          [500, R * 0.48],
-        ] as const
-      ).map(([min, r], i) => {
-        if (settled < min) return null;
-        const ci = 2 * Math.PI * r;
-        const a = ci * (0.18 + ((h >> (i * 7)) & 15) / 60);
-        const g = 2 + ((h >> (i * 5 + 3)) & 3);
-        const rot = (((h >> (i * 9)) & 255) / 255) * 360;
-        return (
-          <circle
-            key={min}
-            cx={c}
-            cy={c}
-            r={r}
-            fill="none"
-            stroke="var(--c)"
-            strokeOpacity={0.6}
-            strokeWidth={1}
-            strokeDasharray={`${a} ${g} ${(ci - a - g) * 0.6} ${(ci - a - g) * 0.4}`}
-            transform={`rotate(${rot} ${c} ${c})`}
-          />
-        );
-      })}
-      {lineage && (ticks ?? 0) > 0 && (
-        <g className="disc-ticks" stroke="var(--c)" strokeOpacity={0.55} strokeWidth={size > 60 ? 1 : 0.75}>
-          {Array.from({ length: Math.min(ticks!, MAX_TICKS) }, (_, i) => {
-            const n = Math.min(ticks!, MAX_TICKS);
-            const a = (i / n) * 2 * Math.PI - Math.PI / 2;
-            const r1 = R + size * 0.03;
-            const r2 = R + size * 0.065;
-            return <line key={i} x1={c + r1 * Math.cos(a)} y1={c + r1 * Math.sin(a)} x2={c + r2 * Math.cos(a)} y2={c + r2 * Math.sin(a)} />;
-          })}
-        </g>
-      )}
-      {lineage &&
-        parent &&
-        (() => {
-          const pr = size / 2 - 1;
-          const pc = 2 * Math.PI * pr;
-          const ph = hash(parent);
-          const seg = pc * (0.08 + (ph & 7) / 80);
-          return (
-            <circle
-              className="disc-parent"
-              cx={c}
-              cy={c}
-              r={pr}
-              fill="none"
-              stroke={circuitColor(parent, 'agent')}
-              strokeOpacity={0.75}
-              strokeWidth={1}
-              strokeDasharray={`${seg} ${2 + ((ph >> 3) & 3)} ${seg / 3} ${2 + ((ph >> 5) & 3)}`}
-              transform={`rotate(${((ph >> 9) & 255) * 1.4} ${c} ${c})`}
-            />
-          );
-        })()}
-      {kind === 'agent' ? (
-        <rect x={c - core} y={c - core} width={core * 2} height={core * 2} fill="var(--c)" transform={`rotate(45 ${c} ${c})`} />
-      ) : (
-        <>
-          <circle cx={c} cy={c} r={core} fill="none" stroke="var(--c)" strokeWidth={Math.max(1, size / 40)} />
-          <circle cx={c} cy={c} r={core * 0.38} fill="var(--c)" />
-        </>
-      )}
-      {mark === 'won' && (
-        <circle className="disc-ring-new" cx={c} cy={c} r={size / 2 - 0.75} fill="none" stroke="var(--c)" strokeWidth={1.5} pathLength={1} transform={`rotate(-90 ${c} ${c})`} />
-      )}
+      <g className="disc-core">
+        {kind === 'agent' ? (
+          <rect x={c - core} y={c - core} width={core * 2} height={core * 2} fill="var(--c)" transform={`rotate(45 ${c} ${c})`} />
+        ) : (
+          <>
+            <circle cx={c} cy={c} r={core} fill="none" stroke="var(--c)" strokeWidth={Math.max(1.25, size / 28)} />
+            <circle cx={c} cy={c} r={core * 0.4} fill="var(--c)" />
+          </>
+        )}
+      </g>
+      {parent && <circle className="disc-parent" cx={c} cy={c} r={c - 0.75} fill="none" stroke={circuitColor(parent, 'agent')} strokeOpacity={0.8} strokeWidth={1} />}
+      {mark === 'won' && <circle className="disc-ring-new" cx={c} cy={c} r={c - 0.75} fill="none" stroke="var(--c)" strokeWidth={1.5} pathLength={1} transform={`rotate(-90 ${c} ${c})`} />}
     </svg>
   );
 }

@@ -18,9 +18,14 @@ import { OfferPage } from './routes/Offer';
 import { ProfilePage } from './routes/Profile';
 import { SignInPage } from './routes/SignIn';
 import { TitlesPage } from './routes/Titles';
-import './styles.css';
-import './social.css';
-import './grid.css';
+import { LivePage } from './routes/Live';
+import { YouPage } from './routes/You';
+import './theme.css';
+import './styles/home.css';
+import './styles/arena.css';
+import './styles/profile.css';
+import './styles/titles.css';
+import './styles/you.css';
 
 const router = createBrowserRouter([
   {
@@ -28,6 +33,8 @@ const router = createBrowserRouter([
     Component: AppShell,
     children: [
       { index: true, Component: GridPage },
+      { path: 'live', Component: LivePage },
+      { path: 'you', Component: YouPage },
       { path: 'bet/:id', Component: BetPage },
       { path: 'offer/:id', Component: OfferPage },
       { path: 'new', Component: ComposePage },

@@ -17,7 +17,7 @@ import { announce } from './Announcer';
 import { TxButton, useTxProgress } from './TxButton';
 
 /** "Stake $2 to win $5": takes the whole open amount of an offer, right here. */
-export function TakeInline({ offer, question, tone, onDone }: { offer: Offer; question: string; tone?: 'hostile'; onDone?: (betId: string) => void }) {
+export function TakeInline({ offer, question, tone, onDone, verb = 'Take' }: { offer: Offer; question: string; tone?: 'hostile'; onDone?: (betId: string) => void; /** The button word: Take, Accept. */ verb?: string }) {
   const { me } = useSession();
   const { post } = useActions();
   const navigate = useNavigate();
@@ -35,8 +35,9 @@ export function TakeInline({ offer, question, tone, onDone }: { offer: Offer; qu
     try {
       const r = await post<TakeResponse>(`/api/offers/${offer.id}/take`, { amount: amount.toString() }, tx.onProgress, 'Take the bet');
       announce(`${swapWords(r.swap)}You took ${offer.offerer.ensName}'s offer: stake ${formatUsd(q.stake)} to win ${formatUsd(q.win)}. Bet ${r.bet.id} is live.`);
+      // The button holds "Opening the Arena"; the bet is handed over so the Arena draws at once.
       if (onDone) onDone(r.bet.id);
-      else navigate(`/bet/${r.bet.id}`);
+      else navigate(`/bet/${r.bet.id}`, { state: { bet: r.bet } });
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
       tx.fail(why, 'Take the bet');
@@ -45,8 +46,8 @@ export function TakeInline({ offer, question, tone, onDone }: { offer: Offer; qu
   }
 
   return (
-    <TxButton progress={tx.progress} action="take" label={label} onClick={take} className="stake-button" tone={tone} data={{ offer: offer.id }}>
-      <span className="sb-word">Stake</span> <b className="num">{formatUsd(q.stake)}</b> <span className="sb-word">to win</span> <b className="num">{formatUsd(q.win)}</b>
+    <TxButton progress={tx.progress} action="take" label={label} onClick={take} className="stake-button" tone={tone ?? 'primary'} data={{ offer: offer.id }} heldLabel="Opening the Arena" block>
+      <span className="sb-word">{verb}</span> <b className="num">{formatUsd(q.stake)}</b>
     </TxButton>
   );
 }
@@ -70,7 +71,7 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
     const tx = which === 'yes' ? back : fade;
     try {
       await post(`/api/bets/${bet.id}/side`, { side: which, amount: usdUnits(dollars) }, tx.onProgress, which === 'yes' ? 'Back' : 'Fade');
-      announce(`Side bet placed: $${dollars} on ${which} in ${bet.id}, ${which === 'yes' ? `backing ${offerer}` : `fading ${offerer}, with ${taker}`}.`);
+      announce(sideBetWords(me.user.ensName, which, offerer, taker, dollars));
       onDone?.();
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
@@ -79,15 +80,23 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
     }
   }
 
-  if (blocked) return <p className="post-note">{blocked}</p>;
+  if (blocked) return <p className="card-note">{blocked}</p>;
   return (
     <div className="back-fade" role="group" aria-label={`Side-bet on ${shortName(offerer)} vs ${shortName(taker)}`}>
-      <TxButton progress={back.progress} action="back" label={`Back ${offerer}: side-bet $${dollars} on yes`} onClick={() => side('yes')} className="react-button" data={{ side: 'yes', bet: bet.id }}>
+      <TxButton progress={back.progress} action="back" label={`Back ${offerer}: side-bet $${dollars} on yes`} onClick={() => side('yes')} className="react-button" tone="back" data={{ side: 'yes', bet: bet.id }} block>
         Back <b className="num">${dollars}</b>
       </TxButton>
-      <TxButton progress={fade.progress} action="fade" label={`Fade ${offerer}: side-bet $${dollars} on no, with ${taker}`} onClick={() => side('no')} className="react-button" data={{ side: 'no', bet: bet.id }}>
+      <TxButton progress={fade.progress} action="fade" label={`Fade ${offerer}: side-bet $${dollars} on no, with ${taker}`} onClick={() => side('no')} className="react-button" tone="fade" data={{ side: 'no', bet: bet.id }} block>
         Fade <b className="num">${dollars}</b>
       </TxButton>
     </div>
   );
+}
+
+/** A side bet in plain words: "priya backs touch with $1", "priya fades touch with $1, siding with maya". */
+export function sideBetWords(viewer: string, side: 'yes' | 'no', offerer: string, taker: string, dollars: number | string): string {
+  const amount = typeof dollars === 'number' ? `$${dollars}` : dollars;
+  return side === 'yes'
+    ? `${shortName(viewer)} backs ${shortName(offerer)} with ${amount}.`
+    : `${shortName(viewer)} fades ${shortName(offerer)} with ${amount}, siding with ${shortName(taker)}.`;
 }

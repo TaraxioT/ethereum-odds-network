@@ -18,10 +18,10 @@ const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
 /** Plain words for each phase, as the strip and the announcer say them. */
 export const PHASE_WORDS: Record<TxPhase, string> = {
   preparing: 'Preparing',
-  signing: 'Signing in your wallet',
+  signing: 'Signing, no pop-up',
   sponsoring: 'Gas covered by the network',
-  submitted: 'Sent, waiting for a block',
-  mining: 'In a block soon',
+  submitted: 'Submitted',
+  mining: 'Mining',
   confirmed: 'Confirmed',
   failed: 'Failed',
 };

@@ -2,6 +2,12 @@
 
 Stage window: Saturday 5 December 23:45 IST to Sunday 6 December 11:00 IST (the demo freeze in plan 06). Decision: D58, which replaces two lines of D46: "runs as local scripts" and "the deploy command is never run for Hedera work".
 
+## Progress (6 December)
+
+- Done on branch `hedera-in-the-app`: the `HederaDesk` object with both agents, the desk account `0.0.11750379` (co-signed writes checked live, message 391), the owner's buttons and private link, the "Who runs the agents" panel with last turns and gas, the newest decision opened with its checks, Hedera in the main menu and a card on the Grid, tests for the approval states and the desk counted as the owner.
+- Next: merge, deploy with the desk off, set the five secrets, `/admin/hedera/check`, stop the laptop agents, turn the desk on, then remove `scripts/hedera/quoter.ts`, `agent.ts` and `owner.ts`.
+- Not started: steps 4 to 6 (ENS `accounts[296]` and `odds-record[hedera]`, `GET /api/hedera`, the MCP tool).
+
 ## Why
 
 Ethereum Odds Network is one team product. The Hedera work was kept in its own folders only so it could not break the live Sepolia demo. It was never meant to be a second project. Three things are wrong today:

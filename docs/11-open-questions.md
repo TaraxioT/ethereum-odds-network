@@ -28,7 +28,7 @@ These are things to check, not tasks to schedule. Each says what it decides.
 - Where the two agents run during judging: they are local scripts, so a laptop has to stay on. Moving them into the Worker is not planned before the deadline.
 - How long 10 HBAR per agent lasts: about 1.1 HBAR a bet, plus a fraction of a cent per log message.
 - Whether the AI agent stays ahead now that the formula replaces offers when the price moves. The page's score since the change is the measure.
-- A bet that waits for a person often loses its offer, because the formula replaces offers as soon as a new price arrives. Options: the formula leaves an offer alone while a decision on it is waiting, or the approval line moves. Not decided.
+- ~~A bet that waits for a person often loses its offer.~~ Mostly answered by D58: the formula replaces an offer on a price move at most once per 10 minutes per asset, longer than the 2-minute approval window.
 - Not started: scheduled settlement (HIP-1215), x402 for paid data, and an on-chain identity (ERC-8004 or HCS-14).
 
 ## Interfaces
@@ -38,7 +38,7 @@ Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md).
 - when WebMCP's origin trial in Chrome and Edge ends;
 - Privy on Hedera: the owner confirmed it works as a custom EVM chain (D30). Smoke test in S0: chain 296 sign-in, a contract call, and `raw_sign` to an HCS message;
 - liquidity on SaucerSwap testnet for on-camera settlement (Uniswap Sepolia has enough for the swap scene: 0.05 ETH swapped for 2,352 USDC on 5 December, at a testnet rate);
-- whether the Hedera SDK runs inside a Cloudflare Worker (test H-2);
+- whether the Hedera SDK runs inside a Cloudflare Worker (test H-2): it loads there from its browser build (D58, tests run in workerd); a live write from the deployed Worker is checked with `/admin/hedera/check`;
 - ETHGlobal's video length limit (the Hedera prize says 5 minutes or less);
 - whether Hedera USDC (0.0.456858) works with approve/transferFrom for the delegate flow.
 

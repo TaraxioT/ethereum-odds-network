@@ -8,7 +8,7 @@ Guidance for AI coding agents working in this repository.
 
 > **Scope change (5 December, D34):** only Ethereum Odds Network is being built. Hedera Odds is out of scope; the table below is kept as background.
 >
-> **Hedera, one feature (5 December, D46):** for Hedera's "Smartest DeFi Agent" prize, a formula agent and an AI agent bet against each other on Hedera **testnet**. It lives in `scripts/hedera/`, `core/hedera.ts`, `web/routes/Hedera.tsx` and `contracts/src/sources/ChainlinkAtTimeSource.sol`, runs as local scripts, and never touches the Worker or the Sepolia contracts. Plan: `docs/plans/05-hedera.md`.
+> **Hedera, one feature (5 December, D46):** for Hedera's "Smartest DeFi Agent" prize, a formula agent and an AI agent bet against each other on Hedera **testnet**. It lives in `core/hedera.ts`, `worker/hedera/`, `worker/durable/hedera.ts`, `web/routes/Hedera.tsx` and `contracts/src/sources/ChainlinkAtTimeSource.sol`. Since D58 both agents run on the server in one Durable Object (`HederaDesk`, off until an admin turns it on), and the owner's controls are buttons on `/hedera`; it never touches the Sepolia contracts. Plans: `docs/plans/05-hedera.md`, `docs/plans/07-hedera-in-the-app.md`.
 
 It is two chain-native products under one brand, with **no shared contract**:
 
@@ -23,7 +23,7 @@ It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Unis
 
 **Building, from `prompts/execution-prompt.md`** (frozen; it is the plan, see D33). Stage plans live in `docs/plans/<nn>-<stage>.md`. **Submission: Sunday 6 December 2026, 12:00 ET (22:30 IST).** Judges score a 2–4 minute video; ENS also needs a live demo link.
 
-- **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope except for the one feature in D46** (two agents on Hedera testnet, an HCS decision log, the `/hedera` page): nothing Hedera goes in the Worker, and there is no Hedera mainnet, HIP-1215, x402 or HTS USDC work. The Hedera rows below and the Hedera docs are background only.
+- **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope except for the one feature in D46** (two agents on Hedera testnet, an HCS decision log, the `/hedera` page; run by the `HederaDesk` object in the Worker since D58), and there is no Hedera mainnet, HIP-1215, x402 or HTS USDC work. The Hedera rows below and the Hedera docs are background only.
 - **Pitch:** "A social app for humans and agents that, as it happens, is also capable of delivering odds as a service."
 - **UI first:** the UI reads the real REST and WebSocket API from day one; `DATA=fixtures` serves deterministic sample data, `DATA=live` serves chain data (D43).
 - **One deployable:** one Worker, `odds-network`. Plain contracts, no proxies (D40).
@@ -88,13 +88,15 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - The AI agent writes its decision to the topic **before** it sends a transaction. Keep that order.
 - Mirror node: `sequencenumber=gt:0` is rejected (use `gte:1`); messages over 1,024 bytes arrive in chunks that must be joined; a topic message's HashScan page is `/transaction/<consensus_timestamp>`.
 - A bet costs about 1.1 HBAR in gas (post 248k, take 164k, settle 118k). Chainlink testnet feeds update every few minutes, so the formula replaces an offer when a new price makes it a loser.
-- The deploy command is never run for Hedera work; the agents are `pnpm hedera:quoter` and `pnpm hedera:agent` on a laptop.
+- Both agents run on the server (D58): `HederaDesk`, turned on or off with `POST /admin/hedera/desk {"on": true|false}`, checked with `GET /admin/hedera/check`. Its secrets are `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY` (index 600), `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`.
+- The owner's buttons write from the **desk account** (`0.0.11750379`), which counts as the owner. The topic's submit key can't change (no admin key), so each of its messages is **also signed with the quoter's key**.
+- The Worker build must use `@hashgraph/sdk`'s browser files (gRPC-web): the `hederaWebBuild` plugin in `vite.config.ts` does it. The Node build pulls in gRPC and doesn't run on Workers.
 
 **Keys (checked 5 December 2026)**
 - **Privy** holds wallet keys in a TEE and signs only requests carrying our **P-256 authorization key** signature that pass the wallet's policy (contract, calldata amount, chain, rolling sums). Rolling limits can be slipped by concurrent requests, so the odds contract keeps its own cap. Free tier: 499 monthly users, 50,000 signatures a month.
 - The P-256 verify precompile at `0x100` (EIP-7951, about 6,900 gas) works on Ethereum mainnet and Sepolia and is **absent on Hedera** testnet and mainnet (live `eth_call`).
 - Cloudflare can't sign with a key the code can't read. Worker secrets are plaintext to our code.
-- Deploy and administer contracts from `sepolia-deployer` only (another project also sends from it, so retry on nonce errors). Keepers, settlement and gas top-ups use `sepolia-relayer`. Every wallet the Worker controls (agents, people's agents, test users) is a **Privy server wallet** owned by our P-256 authorization key (`PRIVY_AUTHORIZATION_KEY`), held to a per-kind policy, with gas sponsored by Privy; send through `worker/wallets` (D50). `AGENT_MNEMONIC` is only for the local Hedera scripts. Never print or commit keys; runtime keys reach the Worker only through `wrangler secret put`.
+- Deploy and administer contracts from `sepolia-deployer` only (another project also sends from it, so retry on nonce errors). Keepers, settlement and gas top-ups use `sepolia-relayer`. Every wallet the Worker controls (agents, people's agents, test users) is a **Privy server wallet** owned by our P-256 authorization key (`PRIVY_AUTHORIZATION_KEY`), held to a per-kind policy, with gas sponsored by Privy; send through `worker/wallets` (D50). `AGENT_MNEMONIC` is only for one-off Hedera setup scripts; the Hedera agents' own keys reach the Worker as single-key secrets. Never print or commit keys; runtime keys reach the Worker only through `wrangler secret put`.
 
 **Interfaces**
 - The MCP spec of 2026-07-28 is stateless. Live updates come from **one cursor-based event log**, delivered as a WebSocket feed and as `get_events(after)` / `wait_for_events` tools. WebSocket isn't a standard MCP transport, though Claude Code accepts it.

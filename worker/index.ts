@@ -14,8 +14,8 @@ import {
   sideBet,
   takeOffer,
 } from './api';
+import { adminStatus } from './admin';
 import { ensureSeeded } from './book';
-import { AGENTS_NAME } from './durable/agents';
 import { eventLogName } from './durable/event-log';
 import { KEEPER_NAME } from './durable/keeper';
 import { health } from './health';
@@ -80,11 +80,7 @@ const routes: Route[] = [
   route('POST', '/dev/fleet/tick', (_req, env) => devFleetTick(env)),
   route('GET', '/admin/status', async (req, env) => {
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
-    const [keeper, agents] = await Promise.all([
-      env.KEEPER.getByName(KEEPER_NAME).status(),
-      env.AGENTS.getByName(AGENTS_NAME).status(),
-    ]);
-    return json({ keeper, agents, settlements: [] });
+    return json(await adminStatus(env));
   }),
   route('GET', '/ws', async (req, env) => {
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
@@ -117,5 +113,10 @@ export default {
     }
     if (methodMismatch) return error(405, 'method not allowed');
     return error(404, 'not found');
+  },
+
+  // Cron (every minute): keep the keeper's alarm scheduled after deploys. No-op unless DATA=live.
+  async scheduled(_controller, env, ctx): Promise<void> {
+    ctx.waitUntil(env.KEEPER.getByName(KEEPER_NAME).poke().then(() => undefined));
   },
 } satisfies ExportedHandler<Env>;

@@ -125,6 +125,9 @@ importers:
       '@cloudflare/vitest-plugin':
         specifier: ^1.10.3
         version: 1.10.3(@types/node@26.6.11)(vitest@5.1.2(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)))
+      '@pythnetwork/pyth-sdk-solidity':
+        specifier: 4.3.1
+        version: 4.3.1
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -593,6 +596,10 @@ packages:
 
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
+
+  '@pythnetwork/pyth-sdk-solidity@4.3.1':
+    resolution: {integrity: sha512-dAzsVDSKXS/Tbhik5Hp2kix3vDp98SlCXmputDIOkVyF4SKKnhXmIn+iGVmSQdrlF9jCFtvjBj7XYP+9wwpA4A==}
+    engines: {node: '>=22.14.0'}
 
   '@remix-run/route-pattern@0.22.1':
     resolution: {integrity: sha512-czdGJWh09Lapvcqt7Vb09KlrU2PhRJ8xQaI+AItTuD9aDJ5MAgxnS38lnys6Ll+6RJEqPiaUqTwIQhVLwFvv+w==}
@@ -1764,6 +1771,8 @@ snapshots:
       supports-color: 10.2.2
 
   '@poppinss/exception@1.2.3': {}
+
+  '@pythnetwork/pyth-sdk-solidity@4.3.1': {}
 
   '@remix-run/route-pattern@0.22.1': {}
 

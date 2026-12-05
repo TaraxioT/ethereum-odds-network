@@ -227,7 +227,7 @@ function decodeLogs(logs: Log[]): Array<{ address: Hex; name: string; args: Reco
     for (const abi of ALL_ABIS) {
       try {
         const ev = decodeEventLog({ abi, data: l.data, topics: l.topics as [Hex, ...Hex[]] });
-        out.push({ address: l.address, name: ev.eventName as string, args: (ev.args ?? {}) as Record<string, unknown> });
+        out.push({ address: l.address, name: String(ev.eventName), args: (ev.args ?? {}) as Record<string, unknown> });
         break;
       } catch {
         /* try the next ABI */

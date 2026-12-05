@@ -545,7 +545,7 @@ export function ProfilePage() {
     );
   }
 
-  const { profile, records, offers, bets, followers, following, viewerFollows, lineage, fleetStatus, owner, resolver, people } = res.value;
+  const { profile, records, offers, bets, followers, following, viewerFollows, lineage, fleetStatus, owner, resolver, writers, erc8004, people } = res.value;
   const viewer = me?.user?.ensName ?? null;
   const isMe = viewer === profile.name;
   const pruned = fleetStatus === 'pruned';
@@ -683,7 +683,7 @@ export function ProfilePage() {
           </ul>
         )}
         {current === 'lineage' && <Lineage nodes={family} focus={profile.name} people={people} />}
-        {current === 'records' && <RecordList name={profile.name} records={records} resolver={resolver} />}
+        {current === 'records' && <RecordList name={profile.name} records={records} resolver={resolver} writers={writers} erc8004={erc8004} />}
       </div>
 
       <div className="follows">

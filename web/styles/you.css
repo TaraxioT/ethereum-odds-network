@@ -786,6 +786,19 @@
   min-width: 0;
 }
 
+.ds-names {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+.ds-names .ens {
+  white-space: normal;
+}
+
 .ds-swatches {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));

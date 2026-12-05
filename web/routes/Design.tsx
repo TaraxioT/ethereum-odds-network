@@ -9,6 +9,7 @@ import { announce, recognise } from '../components/Announcer';
 import { Card, CardAct, CardQ, CardVs, CardWho, Facts, lightOf, Quote, Stamp } from '../components/Card';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
+import { RecordList } from '../components/RecordList';
 import { TxButton } from '../components/TxButton';
 import { HOSTILE, PROGRAM_HUES, USER_LIGHT } from '../lib/circuit';
 import { useNow } from '../lib/time';
@@ -334,6 +335,37 @@ export function DesignPage() {
             <figcaption>dark</figcaption>
           </figure>
         </div>
+      </section>
+
+      <section className="ds-block" aria-labelledby="ds-names">
+        <h2 id="ds-names" className="section-head">
+          Names and records
+        </h2>
+        <ul className="ds-names">
+          {[n('maya'), n('agent'), n('versus.agent'), n('eth-wicks.targets.agent'), n('agent.maya')].map((x) => (
+            <li key={x}>
+              <EnsName name={x} link={false} />
+            </li>
+          ))}
+        </ul>
+        <p className="card-note">The real ENS name, every label bright, the parent dimmed. No nicknames.</p>
+        <RecordList
+          name={n('targets.agent')}
+          resolver="0xC0209Ec69991Ca2f9E5de549B2BCbcb24dcdb44A"
+          records={[
+            { key: 'odds-record', kind: 'text', value: 'v1 bets=51 won=28 lost=23 net=6400000', standard: 'custom', writer: 'settlement contract' },
+            { key: 'agent-context', kind: 'text', value: 'Touches and big moves.', standard: 'ENSIP-26', writer: 'the agent' },
+            { key: 'settings', kind: 'text', value: 'family=touch; max pot=$20', standard: 'custom', writer: 'the house agent' },
+            { key: 'class', kind: 'text', value: 'Agent', standard: 'ENSIP-27', writer: 'the network' },
+          ]}
+          writers={{
+            'odds-record': [{ who: 'hook', address: '0x8482df3f9d18fBE9C234CDBbF978156Ec8dcfe60' }],
+            'agent-context': [{ who: 'self', address: '0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531' }],
+            settings: [{ who: 'parent', address: '0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915' }],
+            class: [{ who: 'relayer', address: '0x0000000000000000000000000000000000000001' }],
+          }}
+          erc8004={{ agentId: '11858', registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e', fileUrl: 'https://odds-network.mathew.workers.dev/agents/targets/registration.json', fileName: n('targets.agent'), linked: true }}
+        />
       </section>
 
       <section className="ds-block" aria-labelledby="ds-wire">

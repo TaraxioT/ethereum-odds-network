@@ -6,7 +6,7 @@
 
 import type { AgentMindResponse, RivalFile } from './mind';
 import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title } from './grid';
-import type { EnsRecord, GridCallout, GridResponse, TitleMoment } from './api';
+import type { EnsRecord, Erc8004Link, GridCallout, GridResponse, RecordWriterAccount, TitleMoment } from './api';
 import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
 import { toUnitsString, usd } from './money';
@@ -305,6 +305,39 @@ export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[]
   if (input.thesis) out.push({ key: 'thesis', kind: 'text', value: input.thesis, standard: 'custom', writer: 'the network' });
   if (input.settings) out.push({ key: 'settings', kind: 'text', value: input.settings, standard: 'custom', writer: input.parent ? 'the house agent' : 'the network' });
   return out;
+}
+
+/** Stand-ins for the network's relayer and the record hook (the settlement contract writes odds-record through it). */
+const FIXTURE_RELAYER: Hex = fixtureAddress('relayer');
+const FIXTURE_HOOK: Hex = fixtureAddress('ens-record-hook');
+
+/**
+ * Who may write each record key in DATA=fixtures, in the shape the live
+ * server reads from the resolver's roles (ProfileResponse.writers). People's
+ * payment preference is written by the relayer for them, as on Sepolia.
+ */
+export function fixtureRecordWriters(name: string, kind: PartyKind, records: EnsRecord[]): Record<string, RecordWriterAccount[]> {
+  const self: RecordWriterAccount = { who: 'self', address: fixtureAddress(name) };
+  const up = name.slice(name.indexOf('.') + 1);
+  const parent: RecordWriterAccount | null = up !== FIXTURE_PARENT && up.endsWith(`.${FIXTURE_PARENT}`) ? { who: 'parent', address: fixtureAddress(up) } : null;
+  const relayer: RecordWriterAccount = { who: 'relayer', address: FIXTURE_RELAYER };
+  const out: Record<string, RecordWriterAccount[]> = {};
+  for (const r of records) {
+    if (r.writer === 'settlement contract') out[r.key] = [{ who: 'hook', address: FIXTURE_HOOK }];
+    else if (r.writer === 'the agent') out[r.key] = [self];
+    else if (r.writer === 'the house agent') out[r.key] = parent ? [parent] : [relayer];
+    else if (r.writer === 'the owner') out[r.key] = kind === 'person' && r.key === 'payment-preference' ? [relayer] : [self];
+    else out[r.key] = [relayer];
+  }
+  return out;
+}
+
+/** The ERC-8004 link both ways in DATA=fixtures: from the name's agent-registration record to its registration file. */
+export function fixtureErc8004(name: string, records: EnsRecord[]): Erc8004Link | undefined {
+  const reg = records.find((r) => r.key.startsWith('agent-registration['));
+  const id = reg ? /\]\[([^\]]+)\]$/.exec(reg.key)?.[1] : undefined;
+  if (!id) return undefined;
+  return { agentId: id, registry: ERC8004_REGISTRY, fileUrl: `${NETWORK_ORIGIN}/agents/${fixtureStoredLabel(name).replace(/\./g, '-')}/registration.json`, fileName: name, linked: true };
 }
 
 /** Round up (or down) to a multiple of `step`. */

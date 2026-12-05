@@ -751,6 +751,68 @@
   color: var(--cta);
 }
 
+/* writers read from the resolver's roles: plain words; the relayer in orange */
+.rec-writer[data-state] {
+  color: var(--text-3);
+}
+
+.rec-who {
+  color: var(--text-2);
+}
+
+.rec-who[data-who='hook'] {
+  color: var(--cta);
+}
+
+.rec-who[data-who='relayer'] {
+  color: var(--hostile);
+}
+
+/* ERC-8004: two plain lines, one each way */
+.rec-8004 {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.rec-8004-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0;
+  font-size: var(--fs-13);
+  min-width: 0;
+}
+
+.rec-8004-from,
+.rec-8004-arrow {
+  color: var(--text-3);
+}
+
+.rec-8004-line a {
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.rec-8004-line a:hover {
+  color: var(--cta);
+}
+
+.rec-8004-tick {
+  color: var(--win);
+}
+
+.rec-8004-miss {
+  color: var(--hostile);
+  font-size: var(--fs-11);
+}
+
 /* ---------- followers ---------- */
 .follows {
   display: grid;

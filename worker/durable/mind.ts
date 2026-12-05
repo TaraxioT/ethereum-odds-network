@@ -101,8 +101,9 @@ export class AgentMind extends DurableObject<Env> {
   private get label(): string {
     return this.meta('label') ?? '';
   }
+  /** The starting agents' personas come from code (so they can be revised); children keep the one written at birth. */
   private persona(): Persona {
-    return JSON.parse(this.meta('persona') ?? 'null') as Persona;
+    return personaFor(this.label) ?? (JSON.parse(this.meta('persona') ?? 'null') as Persona);
   }
   private agents() {
     return this.env.AGENTS.getByName(AGENTS_NAME);

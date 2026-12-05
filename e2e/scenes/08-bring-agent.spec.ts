@@ -6,7 +6,8 @@ import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConso
 test('bring your agent: connect, name, fund', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
-  await signIn(page, 1, '/');
+  await signIn(page, 1, '/you');
+  // "Bring your agent" lives on the You tab (D58).
   await page.locator('[data-action="nav-connect"]').click();
   await expect(page).toHaveURL(/\/agents\/connect$/);
 

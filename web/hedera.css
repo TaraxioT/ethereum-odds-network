@@ -354,8 +354,16 @@
   overflow-wrap: anywhere;
 }
 
-.hd-more {
+.btn.hd-more {
   margin-top: 18px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+/* D58: the filter chips scroll inside the column instead of widening the page */
+.hd-log-head .chips {
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* ---------- limits ---------- */

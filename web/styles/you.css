@@ -1,1 +1,900 @@
-/* you (D58). Tokens and shared parts are in web/theme.css. */
+/* You, sign-in, bring your agent, allow an agent, not found, design (D58).
+   Tokens and shared parts (card, buttons, chips, facts, stamp) are in web/theme.css.
+   Every rule here is scoped under .acct (the page root of these screens). */
+
+.acct {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+}
+
+.acct .page-head {
+  padding-bottom: 0;
+}
+
+.acct .page-lede {
+  color: var(--text-2);
+}
+
+.acct-parent,
+.acct .cmd {
+  font-family: var(--font-num);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.acct .cmd {
+  padding: 1px 5px;
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+}
+
+.acct-section,
+.you-section {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.acct .card-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.acct .card-buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.acct .card-note b {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.acct .empty .link-button,
+.acct .card-note a,
+.acct .card-means a {
+  color: var(--cta);
+}
+
+/* ---------- /you ---------- */
+.you-id {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+}
+
+.you-id-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.you-name {
+  margin: 0;
+  font-size: var(--fs-24);
+  line-height: 1.15;
+  font-weight: 600;
+}
+
+.you-name .ens {
+  display: block;
+  font-size: var(--fs-24);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.you-name .ens-parent {
+  font-size: var(--fs-15);
+}
+
+.you-record {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.you-link {
+  white-space: nowrap;
+}
+
+.you-buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.you-hero {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+}
+
+.you-say {
+  color: var(--text-2);
+}
+
+.you-say .ens {
+  white-space: normal;
+}
+
+.you-gets {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.you-gets li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.you-gets li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: var(--cta);
+}
+
+.you-leave {
+  padding-top: 4px;
+}
+
+.you-leave .btn {
+  width: 100%;
+}
+
+.you-skel {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+}
+
+.you-skel i {
+  display: block;
+  background: var(--surface-3);
+  border-radius: var(--r-cell);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.you-skel-disc {
+  width: 96px;
+  height: 96px;
+  border-radius: 50% !important;
+}
+
+.you-skel-line {
+  width: 80%;
+  height: 16px;
+}
+
+.you-skel-line.short {
+  width: 50%;
+}
+
+/* ---------- step cards (connect, authorize) ---------- */
+.steps,
+.agent-setup,
+.name-picker,
+.acct-section,
+.you-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.steps,
+.agent-setup {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.step-head {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-n {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid var(--line-2);
+  border-radius: 50%;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.step[data-state='ready'] .step-n {
+  border-color: var(--cta);
+  color: var(--cta);
+  box-shadow: var(--cta-glow);
+}
+
+.step[data-state='done'] .step-n {
+  background: var(--cta);
+  border-color: var(--cta);
+  color: var(--cta-ink);
+}
+
+.step-title {
+  color: var(--text-1);
+}
+
+.step[data-state='waiting'] {
+  background: var(--surface-2);
+}
+
+.step[data-state='waiting'] .step-title {
+  color: var(--text-3);
+}
+
+/* the three-step line across the top */
+.jack {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.jack-port {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jack-line {
+  display: block;
+  height: 2px;
+  background: var(--line-1);
+  transform-origin: left;
+}
+
+.jack-port[data-state='ready'] .jack-line {
+  background: color-mix(in srgb, var(--cta) 45%, var(--line-1));
+}
+
+.jack-port[data-state='done'] .jack-line {
+  background: var(--cta);
+  box-shadow: var(--cta-glow);
+  animation: light-draw 300ms var(--ease) both;
+}
+
+.jack-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.jack-port[data-state='ready'] .jack-name {
+  color: var(--text-1);
+}
+
+.jack-port[data-state='done'] .jack-name {
+  color: var(--cta);
+}
+
+.jack-name .num {
+  margin-right: 4px;
+}
+
+/* signed out on connect */
+.gate {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.gate > span {
+  flex: 1;
+  min-width: 0;
+}
+
+/* copy fields: the command in Azeret Mono, a filled COPY button */
+.acct .copy-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.acct .field-label {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.acct .copy-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.acct .copy-field code {
+  display: block;
+  padding: 10px 12px;
+  font-size: var(--fs-13);
+  line-height: 1.45;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.acct .copy-field .copy-btn {
+  min-height: 0;
+  height: 100%;
+  border-radius: 0;
+  padding: 0 14px;
+  font-size: var(--fs-11);
+  box-shadow: none;
+}
+
+.acct .copy-field[data-state='copied'] .copy-btn {
+  background: var(--win);
+  color: #00261a;
+}
+
+.acct .more {
+  border-top: 1px solid var(--line-1);
+  padding-top: 10px;
+}
+
+.acct .more summary {
+  cursor: pointer;
+  font-size: var(--fs-13);
+  color: var(--cta);
+  list-style: none;
+}
+
+.acct .more summary::-webkit-details-marker {
+  display: none;
+}
+
+.acct .more summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 14px;
+  color: var(--text-3);
+  transition: transform 150ms var(--ease);
+}
+
+.acct .more[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.acct .more-body {
+  display: grid;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.token-alt {
+  display: grid;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-1);
+}
+
+.token {
+  display: grid;
+  gap: 10px;
+}
+
+.a2a {
+  overflow-wrap: anywhere;
+}
+
+/* the agent's name and wallet */
+.agent-name {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.agent-name-text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-name-text .ens {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-19);
+}
+
+.balance {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+}
+
+.balance-who {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.balance b {
+  font-size: var(--fs-24);
+  font-weight: 600;
+}
+
+.fund-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.fund-row .btn {
+  padding: 0 8px;
+}
+
+.tool-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+
+.tool-list li {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line-1);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.tool-list li:first-child {
+  border-top: 0;
+}
+
+.tool-list code {
+  color: var(--cta);
+  font-size: var(--fs-13);
+}
+
+.tool-list:empty {
+  display: none;
+}
+
+/* ---------- name picker and progress ---------- */
+.name-picker {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.name-picker .chips button[aria-checked='true'] {
+  background: var(--surface-3);
+  color: var(--text-1);
+  border-color: var(--cta);
+}
+
+.label-field {
+  display: grid;
+  gap: 6px;
+}
+
+.label-input {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  min-width: 0;
+}
+
+.label-input:focus-within {
+  border-color: var(--cta);
+}
+
+.label-input input {
+  flex: 1 1 40%;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-family: var(--font-name);
+  font-weight: 600;
+  font-size: var(--fs-19);
+}
+
+.label-parent {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-right: 12px;
+  font-family: var(--font-name);
+  font-weight: 600;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name-check {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.name-check[data-state='available'] {
+  color: var(--win);
+}
+
+.name-check[data-state='taken'],
+.name-check[data-state='error'] {
+  color: var(--hostile);
+}
+
+.name-progress {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tx-progress {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tx-progress .tx-phases {
+  display: grid;
+}
+
+.tx-progress-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.tx-progress[data-state='failed'] .tx-progress-words {
+  color: var(--hostile);
+}
+
+.tx-progress[data-state='confirmed'] .tx-progress-words {
+  color: var(--win);
+}
+
+.tx-progress-words a {
+  color: var(--cta);
+  font-size: var(--fs-11);
+}
+
+/* ---------- /signin ---------- */
+.signin {
+  justify-items: stretch;
+}
+
+.forge {
+  display: grid;
+  place-items: center;
+  padding-top: 12px;
+}
+
+.signin-head {
+  text-align: center;
+  justify-items: center;
+}
+
+.signin-head .page-title {
+  font-size: var(--fs-24);
+}
+
+.signin-head .ens {
+  white-space: normal;
+}
+
+.providers {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.providers .provider[data-provider='passkey'] {
+  grid-column: 1 / -1;
+}
+
+.providers .provider {
+  padding: 0 10px;
+}
+
+.pv-icon {
+  font-family: var(--font-text);
+  font-size: var(--fs-15);
+  letter-spacing: 0;
+}
+
+.providers[data-state='busy'] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.test-users ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.test-users a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+}
+
+.test-users a:hover {
+  text-decoration: none;
+  border-color: var(--line-2);
+}
+
+.test-users .ens {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acct .back {
+  justify-self: center;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+/* ---------- /authorize ---------- */
+.consent .card-q {
+  font-size: var(--fs-19);
+}
+
+.consent-warn {
+  padding: 10px 12px;
+  border-radius: var(--r-cell);
+  background: var(--hostile-surface);
+  color: var(--hostile);
+  font-size: var(--fs-13);
+}
+
+.consent-terms {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.consent-terms li {
+  position: relative;
+  padding-left: 16px;
+}
+
+.consent-terms li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.55em;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: var(--line-2);
+}
+
+.consent-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  gap: 12px;
+}
+
+.consent-actions .btn {
+  width: 100%;
+  white-space: normal;
+}
+
+.consent-deny {
+  min-height: 34px;
+  padding: 0 16px;
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* ---------- not found ---------- */
+.notfound .card-body {
+  justify-items: center;
+  text-align: center;
+  padding: 28px 16px;
+}
+
+.notfound .card-buttons {
+  width: 100%;
+}
+
+.notfound .cmd {
+  word-break: break-all;
+}
+
+/* ---------- /design ---------- */
+.ds-block {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ds-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-swatches li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  column-gap: 8px;
+  align-items: center;
+  padding: 8px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+  min-width: 0;
+}
+
+.ds-swatches i {
+  grid-row: 1 / span 2;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r-cell);
+  background: var(--sw);
+  border: 1px solid var(--line-1);
+}
+
+.ds-swatches code {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-hues {
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+}
+
+.ds-type {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 16px;
+  list-style: none;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+}
+
+.ds-type li {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.ds-type-meta {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.ds-q {
+  font-weight: 600;
+}
+
+.ds-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ds-tx {
+  display: grid;
+  gap: 8px;
+}
+
+.ds-discs {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 12px;
+}
+
+.ds-discs figure {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.ds-wire {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 4px 14px;
+  list-style: none;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+}
+
+.ds-wire .wire-line {
+  padding: 10px 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line-1) 60%, transparent);
+}
+
+.ds-wire .wire-line:last-child {
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .you-skel i,
+  .jack-port[data-state='done'] .jack-line {
+    animation: none;
+  }
+}
+
+/* theme.css hides all but the newest Wire line below 1080px; the gallery shows every type */
+.ds-wire .wire-line,
+.ds-wire .wire-line:not(:first-child) {
+  display: flex;
+  height: auto;
+  white-space: normal;
+}

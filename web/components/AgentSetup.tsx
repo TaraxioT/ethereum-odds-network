@@ -1,10 +1,11 @@
-// Your agent's name and wallet, on the consent screen and on /agents/connect.
+// Your agent's name and wallet, on the consent screen and on /agents/connect,
+// as two numbered step cards.
 // Name: mint <label>.agent.odds-zzcvgh.eth (the network sends every transaction).
 // Fund: USDC from your own wallet to the agent's; its balance is its spending limit.
 //   test sessions: the Worker sends it from the test key
 //   Privy sessions: the embedded wallet sends one USDC transfer (no pop-up when the wallet layer sponsors gas)
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { encodeFunctionData } from 'viem';
 import type { AgentResponse, ConnectResponse } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
@@ -15,13 +16,30 @@ import { usdUnits } from '../lib/bets';
 import { useSession } from '../lib/session';
 import { useWallet } from '../live/wallet';
 import { announce } from './Announcer';
+import { Card, lightOf, Stamp } from './Card';
 import { EnsName } from './EnsName';
 import { IdentityDisc } from './IdentityDisc';
 import { NamePicker, NameProgressView } from './Names';
 
 const FUND_CHIPS = [5, 10, 25];
 
-export function AgentSetup({ connect, reload }: { connect: ConnectResponse | null; reload: () => void }) {
+/** A numbered step card: "2  NAME YOUR AGENT  [DONE]". */
+export function StepCard({ n, title, port, state, light, children }: { n: number; title: string; port: string; state: 'done' | 'ready' | 'waiting'; light?: string | null; children: ReactNode }) {
+  return (
+    <Card variant="plain" as="article" id={`step-${port}`} className="step" state={state} light={state === 'done' ? (light ?? 'var(--cta)') : null} data={{ port }} label={title}>
+      <header className="step-head">
+        <span className="step-n num" aria-hidden="true">
+          {n}
+        </span>
+        <h2 className="section-head step-title">{title}</h2>
+        {state === 'done' && <Stamp tone="win">Done</Stamp>}
+      </header>
+      {children}
+    </Card>
+  );
+}
+
+export function AgentSetup({ connect, reload, start = 2 }: { connect: ConnectResponse | null; reload: () => void; start?: number }) {
   const { me } = useSession();
   const { api, config } = useWallet();
   const [busy, setBusy] = useState<string | null>(null);
@@ -29,6 +47,7 @@ export function AgentSetup({ connect, reload }: { connect: ConnectResponse | nul
   const funded = agent ? BigInt(agent.balance) > 0n : false;
   const parent = connect?.agentParent ?? connect?.parent ?? 'agent.odds-zzcvgh.eth';
   const progress = agent?.nameProgress ?? null;
+  const cap = connect ? formatUsd(connect.perBetCap) : '$100';
 
   async function mint(label: string) {
     setBusy('mint');
@@ -65,45 +84,43 @@ export function AgentSetup({ connect, reload }: { connect: ConnectResponse | nul
     }
   }
 
+  const light = agent ? lightOf(agent.name, 'agent') : null;
   return (
     <div className="agent-setup" data-state={!agent ? 'unnamed' : funded ? 'funded' : 'named'}>
-      <section className="port panel" data-port="name" data-state={agent ? 'done' : 'ready'} aria-label="Your agent's name">
-        <h2>
-          <span className="num">1</span> Name your agent
-        </h2>
+      <StepCard n={start} title="Name your agent" port="name" state={agent ? 'done' : 'ready'} light={light}>
         {agent ? (
           <div className="agent-name" data-state={progress?.status ?? 'claimed'}>
-            <IdentityDisc name={agent.name} kind="agent" record={null} size={44} />
-            <div>
-              {progress ? <NameProgressView name={progress} what={`Minting ${agent.name}`} /> : <EnsName name={agent.name} />}
-              <p className="small muted">Its own resolver, records (what it does, where to reach it, how to pay it) and its odds-record. The network keeps the name; your agent edits its own records.</p>
+            <IdentityDisc name={agent.name} kind="agent" record={null} size={44} state={progress && progress.status !== 'ready' ? 'thinking' : null} />
+            <div className="agent-name-text">
+              {progress ? <NameProgressView name={progress} what={`Minting ${agent.name}`} /> : <EnsName name={agent.name} kind="agent" />}
+              <p className="card-note">It gets its own records (what it does, where to reach it, how to pay it) and its own odds record. The network keeps the name; your agent edits its own records.</p>
             </div>
           </div>
         ) : (
           <NamePicker kind="agent" parent={parent} checkUrl="/api/agents/check" suggestions={connect?.suggestions ?? []} busy={busy === 'mint'} onMint={mint} />
         )}
-      </section>
+      </StepCard>
 
-      <section className="port panel" data-port="fund" data-state={funded ? 'done' : agent ? 'ready' : 'waiting'} aria-label="Fund your agent">
-        <h2>
-          <span className="num">2</span> Fund it
-        </h2>
+      <StepCard n={start + 1} title="Fund it" port="fund" state={funded ? 'done' : agent ? 'ready' : 'waiting'} light={light}>
         {agent ? (
           <p className="balance">
-            <span className="num">{`${agent.address.slice(0, 8)}…${agent.address.slice(-6)}`}</span> holds{' '}
-            <b className="num" data-state={funded ? 'funded' : 'empty'} data-balance={agent.balance}>
+            <span className="balance-who">
+              Wallet <span className="num">{`${agent.address.slice(0, 6)}…${agent.address.slice(-4)}`}</span> holds
+            </span>
+            <b className="num money" data-state={funded ? 'funded' : 'empty'} data-balance={agent.balance}>
               {formatUsd(agent.balance)}
             </b>
           </p>
         ) : (
-          <p className="small muted">Mint its name first; the wallet comes with it.</p>
+          <p className="card-note">Mint its name first; the wallet comes with it.</p>
         )}
-        <div className="chips" role="group" aria-label="Fund your agent">
+        <div className="fund-row" role="group" aria-label="Fund your agent">
           {FUND_CHIPS.map((d) => (
             <button
               key={d}
               type="button"
-              className="chip"
+              className="btn"
+              data-tone={funded ? 'quiet' : undefined}
               data-action="fund-agent"
               data-amount={d}
               data-state={busy === `fund-${d}` ? 'busy' : 'ready'}
@@ -115,11 +132,10 @@ export function AgentSetup({ connect, reload }: { connect: ConnectResponse | nul
             </button>
           ))}
         </div>
-        <p className="small muted">
-          From your own wallet to the agent's. Its balance is the most it can spend; the contract also caps each bet at{' '}
-          <span className="num">{connect ? formatUsd(connect.perBetCap) : '$100'}</span>. Your agent can never touch your own wallet.
+        <p className="card-means">
+          From your wallet to the agent's. Its balance is the most it can spend, and each bet is capped at <b className="num">{cap}</b>. It can never touch your own wallet.
         </p>
-      </section>
+      </StepCard>
     </div>
   );
 }

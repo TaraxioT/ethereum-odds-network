@@ -30,7 +30,7 @@ export interface CardProps {
   light?: string | null;
   /** data-state for automation and styling (open, declined, accepted, live, settled…). */
   state?: string;
-  as?: 'li' | 'article' | 'div';
+  as?: 'li' | 'article' | 'div' | 'section';
   className?: string;
   style?: CSSProperties;
   children: ReactNode;

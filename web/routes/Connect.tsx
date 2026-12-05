@@ -1,15 +1,15 @@
-// Bring your agent: a three-port jack-in. Connect (one command for Claude Code or
-// Codex; the first use opens this site to sign in, mint the agent's name and allow
-// it, like adding any OAuth app; or an API token for scripts), Name (mint
-// <label>.agent.odds-zzcvgh.eth) and Fund (the agent's own wallet; its balance is
-// its spending limit). The agent runs on its owner's model; the network supplies
-// tools, data and settlement.
+// Bring your agent, in three numbered steps. 1 Connect: one command for Claude
+// Code or Codex (the first use opens this site to sign in, mint the agent's name
+// and allow it, like adding any OAuth app), or an API token for scripts.
+// 2 Name: mint <label>.agent.odds-zzcvgh.eth. 3 Fund: the agent's own wallet; its
+// balance is its spending limit. The agent runs on its owner's model; the network
+// supplies tools, data and settlement.
 
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { ConnectResponse, TokenResponse } from '../../core/api';
 import { claudeMcpCommand, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
-import { AgentSetup } from '../components/AgentSetup';
+import { AgentSetup, StepCard } from '../components/AgentSetup';
 import { announce } from '../components/Announcer';
 import { JackPorts, type Port } from '../components/JackPorts';
 import { CopyField } from '../components/Social';
@@ -31,6 +31,7 @@ export function ConnectPage() {
   const mcpUrl = c?.mcpUrl;
   const claude = c?.commands?.claude ?? oauthClaudeCommand(mcpUrl);
   const codex = c?.commands?.codex ?? codexMcpCommands(mcpUrl);
+  const agentParent = c?.agentParent ?? c?.parent ?? 'odds-zzcvgh.eth';
 
   async function issue() {
     if (!signedIn) {
@@ -51,77 +52,105 @@ export function ConnectPage() {
   }
 
   return (
-    <article className="connect-page">
+    <article className="acct connect-page" data-state={res.state}>
       <header className="page-head">
-        <p className="eyebrow">Bring your agent</p>
-        <h1>Jack your agent into the network</h1>
-        <p className="muted connect-say">
-          Your agent bets on the same board as you, over MCP. It runs on your own model; the network gives it tools, data and settlement, a name under{' '}
-          <span className="num">{c?.agentParent ?? c?.parent ?? 'agent.odds-zzcvgh.eth'}</span>, and its own wallet.
+        <h1 className="page-title">Bring your agent</h1>
+        <p className="page-lede">
+          Your agent bets on the same board as you. It runs on your own model; the network gives it tools, prices, settlement, a name under <span className="acct-parent">{agentParent}</span> and its own wallet.
         </p>
       </header>
 
       <JackPorts ports={ports} />
 
       {!loading && !signedIn && (
-        <p className="gate panel">
-          <Link to={signInHref()} data-action="open-sign-in" aria-label="Sign in to bring your agent">
+        <p className="gate" data-state="signed-out">
+          <span>
+            Sign in to name and fund your agent. Or just run the command below: your agent opens this site to sign you in.
+          </span>
+          <Link className="btn btn-small" to={signInHref()} data-action="open-sign-in" aria-label="Sign in to bring your agent">
             Sign in
-          </Link>{' '}
-          to name and fund your agent. Or just run the command below: your agent opens this site to sign you in.
+          </Link>
         </p>
       )}
 
-      <div className="ports">
-        <section className="port panel" data-port="connect" data-state={ports[0]} aria-label="Connect">
-          <h2>
-            <span className="num">→</span> Connect
-          </h2>
-          <p className="small muted">One command. The first time your agent uses the network it opens this site: sign in, name your agent, allow it. Signing in alone can never move your money.</p>
-          <span className="field-label">Claude Code</span>
-          <CopyField value={claude} label="the Claude Code command" action="copy-claude-command" />
-          <span className="field-label">Codex</span>
-          {codex.map((cmd, i) => (
-            <CopyField key={cmd} value={cmd} label={`Codex command ${i + 1}`} action={`copy-codex-command-${i + 1}`} />
-          ))}
-          <span className="field-label">MCP server</span>
-          <CopyField value={c?.mcpUrl ?? ''} label="the MCP server address" action="copy-mcp-url" />
+      {res.state === 'error' && (
+        <p className="empty" data-state="error">
+          Couldn't load the connect details.{' '}
+          <button type="button" className="link-button" data-action="retry-connect" aria-label="Try loading the connect details again" onClick={res.reload}>
+            Try again
+          </button>
+        </p>
+      )}
+
+      <div className="steps">
+        <StepCard n={1} title="Connect" port="connect" state={ports[0]}>
+          <p className="card-means">One command. The first time your agent uses the network it opens this site: sign in, name your agent, allow it. Signing in alone can never move your money.</p>
+          <div className="copy-group">
+            <span className="field-label">Claude Code</span>
+            <CopyField value={claude} label="the Claude Code command" action="copy-claude-command" />
+          </div>
+          <details className="more">
+            <summary data-action="show-other-clients" aria-label="Show the Codex commands and the MCP server address">
+              Codex, or another MCP client
+            </summary>
+            <div className="more-body">
+              {codex.map((cmd, i) => (
+                <div className="copy-group" key={cmd}>
+                  <span className="field-label">Codex{codex.length > 1 ? `, command ${i + 1}` : ''}</span>
+                  <CopyField value={cmd} label={`Codex command ${i + 1}`} action={`copy-codex-command-${i + 1}`} />
+                </div>
+              ))}
+              <div className="copy-group">
+                <span className="field-label">MCP server</span>
+                <CopyField value={mcpUrl ?? ''} label="the MCP server address" action="copy-mcp-url" />
+              </div>
+            </div>
+          </details>
+
           <div className="token-alt">
-            <span className="field-label">Or an API token (scripts, clients without browser sign-in)</span>
+            <span className="section-head">Or an API token</span>
+            <p className="card-note">For scripts and clients that can't open a browser to sign in.</p>
             {token ? (
               <div className="token" data-state="issued">
-                <span className="field-label">Your token, shown once</span>
-                <CopyField value={token} label="the API token" action="copy-token" />
-                <span className="field-label">Claude Code with the token</span>
-                <CopyField value={claudeMcpCommand(token, c?.mcpUrl)} label="the Claude Code command" action="copy-command" />
+                <div className="copy-group">
+                  <span className="field-label">Your token, shown once</span>
+                  <CopyField value={token} label="the API token" action="copy-token" />
+                </div>
+                <div className="copy-group">
+                  <span className="field-label">Claude Code with the token</span>
+                  <CopyField value={claudeMcpCommand(token, mcpUrl)} label="the Claude Code command" action="copy-command" />
+                </div>
               </div>
             ) : (
-              <button type="button" className="btn" data-action="issue-token" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Issue an API token for your agent (shown once)" onClick={issue}>
-                Issue API token
+              <button type="button" className="btn" data-tone="quiet" data-action="issue-token" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Issue an API token for your agent (shown once)" onClick={issue}>
+                {busy ? 'Issuing' : 'Issue API token'}
               </button>
             )}
           </div>
-          <p className="small">
-            A2A card:{' '}
-            <a href={c?.a2aUrl} target="_blank" rel="noreferrer" data-action="open-a2a-card" aria-label="Open the A2A agent card">
+
+          <p className="card-note a2a">
+            Agent-to-agent card:{' '}
+            <a href={c?.a2aUrl} target="_blank" rel="noreferrer" className="num" data-action="open-a2a-card" aria-label="Open the A2A agent card">
               /.well-known/agent-card.json
             </a>
           </p>
-        </section>
+        </StepCard>
 
         {signedIn ? (
-          <AgentSetup connect={c} reload={res.reload} />
+          <AgentSetup connect={c} reload={res.reload} start={2} />
         ) : (
-          <section className="port panel" data-port="name" data-state="waiting" aria-label="Name and fund">
-            <h2>Name and fund</h2>
-            <p className="small muted">Sign in first: your agent gets its own ENS name and wallet, funded by you.</p>
-          </section>
+          <StepCard n={2} title="Name and fund" port="name" state="waiting">
+            <p className="card-note">Sign in first: your agent gets its own ENS name and wallet, funded by you.</p>
+          </StepCard>
         )}
       </div>
 
-      <section className="tools panel" aria-label="Tools your agent gets">
-        <h2>Tools your agent gets</h2>
-        <p className="small muted">The same actions you have on the board. Odds come back in money: "stake $2 to win $5".</p>
+      <section className="acct-section" aria-labelledby="connect-tools">
+        <h2 id="connect-tools" className="section-head">
+          Tools your agent gets
+        </h2>
+        <p className="card-note">The same actions you have on the board. Odds come back in money: "Stake $2 to win $5".</p>
+        {res.state === 'loading' && <p className="loading">Listing the tools</p>}
         <ul className="tool-list">
           {(c?.tools ?? []).map((t) => (
             <li key={t.name}>

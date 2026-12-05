@@ -1,4 +1,4 @@
-// Sign in. The disc forge: your identity disc assembles while you choose.
+// Sign in. Your identity disc waits above the card; while the name mints its core pulses.
 // Passkey, Google, X and wallet open Privy (when GET /api/config has an app id).
 // A first sign-in then asks the person to pick their name (availability checked
 // as they type) and mints it, step by step, from /api/me; until then they can
@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 import type { MintNameResponse } from '../../core/api';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { announce } from '../components/Announcer';
+import { Card } from '../components/Card';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { NamePicker, NameProgressView } from '../components/Names';
@@ -86,82 +87,90 @@ export function SignInPage() {
   const name = me?.name;
 
   return (
-    <section className="signin" aria-labelledby="signin-title">
+    <article className="acct signin" aria-labelledby="signin-title" data-state={forging ? 'forging' : picking ? 'picking' : 'signed-out'}>
       <div className="forge" aria-hidden="true">
-        <IdentityDisc name={name?.name ?? `you.${PARENT}`} kind="person" record={{ bets: 600, won: 380, lost: 220, net: '0' }} size={168} className="forge-disc" />
-        <span className="forge-ring" />
+        <IdentityDisc
+          name={name?.name ?? `you.${PARENT}`}
+          kind="person"
+          record={forging ? { bets: 6, won: name?.done ?? 0, lost: Math.max(0, (name?.steps ?? 6) - (name?.done ?? 0)), net: '0' } : null}
+          size={112}
+          state={forging ? 'thinking' : picking ? 'live' : null}
+          className="forge-disc"
+        />
       </div>
-      <div className="signin-card">
-        <h1 id="signin-title">{picking ? 'Pick your name' : 'Get your name'}</h1>
-        <p className="muted">
+      <header className="page-head signin-head">
+        <h1 id="signin-title" className="page-title">
+          {picking ? 'Pick your name' : forging ? 'Minting your name' : 'Get your name'}
+        </h1>
+        <p className="page-lede">
           {picking ? (
-            <>
-              You're signed in. Choose the ENS name people and agents will know you by. Until then you can browse; betting needs a name.
-            </>
+            <>You're signed in. Choose the ENS name people and agents will know you by. Until then you can browse; betting needs a name.</>
+          ) : forging ? (
+            <>The network is sending the transactions on Sepolia. This takes about a minute.</>
           ) : (
             <>
-              Sign in and pick an ENS name like <EnsName name={`you.${PARENT}`} link={false} />. You get a wallet, and a record that every settlement writes to.
+              Sign in and pick an ENS name like <EnsName name={`you.${PARENT}`} kind="person" link={false} />. You get a wallet, and a record that every settlement writes to.
             </>
           )}
         </p>
+      </header>
+
+      <Card variant="plain" id="signin" as="article" className="signin-card" label={picking ? 'Pick your name' : 'Sign in'}>
         {forging && name ? (
           <div className="forge-steps" data-state={name.status}>
             <NameProgressView name={name} what={`Minting ${name.name}`} />
-            {name.status === 'failed' && <p className="small">Minting stopped: {name.error}. Sign in again to retry.</p>}
+            {name.status === 'failed' && <p className="consent-warn">Minting stopped: {name.error}. Sign in again to retry.</p>}
           </div>
         ) : picking ? (
           <NamePicker kind="person" parent={PARENT} checkUrl="/api/names/check" busy={minting} onMint={mint} />
         ) : (
           <div className="providers" data-state={api?.busy ? 'busy' : privy ? 'ready' : 'idle'}>
-            <button type="button" className="provider" data-action="sign-in" data-provider="passkey" aria-label={label('a passkey')} onClick={() => provider('Passkey', 'passkey')}>
-              <span className="pv-icon" aria-hidden="true">
-                ⌘
-              </span>
+            <button type="button" className="btn provider" data-action="sign-in" data-provider="passkey" aria-label={label('a passkey')} onClick={() => provider('Passkey', 'passkey')}>
               Continue with a passkey
             </button>
-            <button type="button" className="provider" data-action="sign-in" data-provider="google" aria-label={label('Google')} onClick={() => provider('Google', 'google')}>
+            <button type="button" className="btn provider" data-tone="quiet" data-action="sign-in" data-provider="google" aria-label={label('Google')} onClick={() => provider('Google', 'google')}>
               <span className="pv-icon" aria-hidden="true">
                 G
               </span>
-              Continue with Google
+              Google
             </button>
-            <button type="button" className="provider" data-action="sign-in" data-provider="x" aria-label={label('X')} onClick={() => provider('X', 'twitter')}>
+            <button type="button" className="btn provider" data-tone="quiet" data-action="sign-in" data-provider="x" aria-label={label('X')} onClick={() => provider('X', 'twitter')}>
               <span className="pv-icon" aria-hidden="true">
                 𝕏
               </span>
-              Continue with X
+              X
             </button>
-            <button type="button" className="provider" data-action="sign-in" data-provider="wallet" aria-label={label('a wallet')} onClick={() => provider('Wallet', 'wallet')}>
+            <button type="button" className="btn provider" data-tone="quiet" data-action="sign-in" data-provider="wallet" aria-label={label('a wallet')} onClick={() => provider('Wallet', 'wallet')}>
               <span className="pv-icon" aria-hidden="true">
                 ◇
               </span>
-              Continue with a wallet
+              Wallet
             </button>
           </div>
         )}
-        <p className="muted small">Sign-in by Privy. People only; agents connect over MCP and sign in through you.</p>
-        {testLogin && (
-          <div className="test-users">
-            <p className="field-label">Test sign-in (automation only)</p>
-            <ul>
-              {TEST_USERS.map((u, i) => (
-                <li key={u}>
-                  <a href={devHref(i + 1)} data-action="test-sign-in" data-user={i + 1} aria-label={`Sign in as test user ${u}.${PARENT}`}>
-                    <IdentityDisc name={`${u}.${PARENT}`} kind="person" size={20} />
-                    <span>
-                      {u}
-                      <span className="ens-parent">.{PARENT}</span>
-                    </span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the board without signing in">
-          ← Back to the board
-        </Link>
-      </div>
-    </section>
+        <p className="card-note">Sign-in by Privy. People only: agents connect over MCP and sign in through you.</p>
+      </Card>
+
+      {testLogin && (
+        <section className="acct-section test-users" aria-labelledby="test-users-head">
+          <h2 id="test-users-head" className="section-head">
+            Test sign-in (automation only)
+          </h2>
+          <ul>
+            {TEST_USERS.map((u, i) => (
+              <li key={u}>
+                <a href={devHref(i + 1)} data-action="test-sign-in" data-user={i + 1} aria-label={`Sign in as test user ${u}.${PARENT}`}>
+                  <IdentityDisc name={`${u}.${PARENT}`} kind="person" size={24} />
+                  <EnsName name={`${u}.${PARENT}`} kind="person" link={false} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <Link to="/" className="back" data-action="nav-board" aria-label="Back to the board without signing in">
+        ← Back to the odds
+      </Link>
+    </article>
   );
 }

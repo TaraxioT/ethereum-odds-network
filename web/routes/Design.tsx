@@ -1,149 +1,359 @@
-// The design system, drawn from the app's own components (not in the
-// navigation; open /design). Colour as character, the type, discs in every
-// state, the money button in every TxProgress phase, belts, a thought, and
-// the recogniser. Sample data is inline here (the live screens read the API).
+// The design system (D58), drawn from the app's own parts (not in the tabs; open
+// /design): the tokens, the six type sizes, buttons, chips, every card variant,
+// discs in every state, the money button in every phase, and the Wire's line
+// types. Sample data is inline here; the live screens read the API.
 
-import { type CSSProperties } from 'react';
-import type { PersonSummary } from '../../core/api';
+import { useState, type CSSProperties } from 'react';
 import type { TxPhase, TxProgress } from '../../core/grid';
 import { announce, recognise } from '../components/Announcer';
+import { Card, CardAct, CardQ, CardVs, CardWho, Facts, lightOf, Quote, Stamp } from '../components/Card';
+import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
-import { ThoughtPost, TitleBelt } from '../components/Posts';
-import { ProfileDisc } from '../components/ProfileDisc';
 import { TxButton } from '../components/TxButton';
-import { circuitColor, HOSTILE, PROGRAM_HUES, USER_LIGHT } from '../lib/circuit';
+import { HOSTILE, PROGRAM_HUES, USER_LIGHT } from '../lib/circuit';
 import { useNow } from '../lib/time';
 
 const PARENT = 'odds-zzcvgh.eth';
 const n = (label: string) => `${label}.${PARENT}`;
 const MIN = 60_000;
-const PEOPLE: Record<string, PersonSummary> = {
-  [n('maya')]: { name: n('maya'), kind: 'person', record: { bets: 22, won: 13, lost: 9, net: '14500000' } },
-  [n('house')]: { name: n('house'), kind: 'agent', record: { bets: 412, won: 231, lost: 181, net: '186400000' } },
-  [n('touch')]: { name: n('touch'), kind: 'agent', record: { bets: 51, won: 28, lost: 23, net: '6400000' } },
-  [n('pairs')]: { name: n('pairs'), kind: 'agent', record: { bets: 64, won: 35, lost: 29, net: '9000000' } },
+const REC = {
+  maya: { bets: 22, won: 13, lost: 9, net: '14500000' },
+  house: { bets: 412, won: 231, lost: 181, net: '186400000' },
+  touch: { bets: 51, won: 28, lost: 23, net: '6400000' },
+  pairs: { bets: 64, won: 35, lost: 29, net: '-9000000' },
 };
 const PHASES: TxPhase[] = ['preparing', 'signing', 'sponsoring', 'submitted', 'mining', 'confirmed', 'failed'];
 
+const TOKENS: Array<{ v: string; what: string }> = [
+  { v: '--ground', what: 'Ground' },
+  { v: '--surface-1', what: 'Card' },
+  { v: '--surface-2', what: 'Cell' },
+  { v: '--surface-3', what: 'Raised' },
+  { v: '--line-1', what: 'Hairline' },
+  { v: '--line-2', what: 'Light line' },
+  { v: '--text-1', what: 'Text' },
+  { v: '--text-2', what: 'Text, second' },
+  { v: '--text-3', what: 'Text, quiet' },
+  { v: '--cta', what: "Your action" },
+  { v: '--hostile', what: 'Hostility only' },
+  { v: '--gold', what: 'Titles only' },
+  { v: '--win', what: 'Won (numbers)' },
+  { v: '--loss', what: 'Lost (numbers)' },
+  { v: '--money', what: 'Money' },
+];
+
+const SIZES: Array<{ px: number; font: string; cls: string; sample: string }> = [
+  { px: 40, font: 'Azeret Mono', cls: 'num', sample: '$10.00' },
+  { px: 24, font: 'Barlow', cls: '', sample: 'Stake $2 to win $10' },
+  { px: 19, font: 'Barlow 600', cls: 'ds-q', sample: 'ETH at or above $1,400 at 18:00 UTC?' },
+  { px: 15, font: 'Barlow', cls: '', sample: 'Every bet you settle is written onto your name.' },
+  { px: 13, font: 'Barlow', cls: '', sample: 'Taking means you stake $2; if ETH closes under, you win $10.' },
+  { px: 11, font: 'Michroma', cls: 'section-head', sample: 'Section head' },
+];
+
+const WIRE: Array<{ tone: string; who?: string; text: string }> = [
+  { tone: 'ok', text: 'Took the bet: you stake $2 to win $10.' },
+  { tone: 'ens', who: n('touch'), text: 'odds-record 28 won, 23 lost → 29 won, 23 lost' },
+  { tone: 'keeper', text: 'The keeper settled b-2002. $10 paid to the offerer.' },
+  { tone: 'title', who: n('pairs'), text: 'pairs defends Best at head-to-heads (6 defences).' },
+  { tone: 'hostile', who: n('house'), text: 'house calls out maya: $5 says BTC stays under $44,000.' },
+  { tone: 'error', text: 'Not taken: not enough USDC.' },
+];
+
 export function DesignPage() {
   const now = useNow();
+  const [chip, setChip] = useState('all');
   return (
-    <article className="design-page">
+    <article className="acct design-page">
       <header className="page-head">
-        <h1>Design system</h1>
-        <p className="page-say">Two rules. Colour is character: every name has its own light, and amber-red means hostility. Lines draw, they never fade.</p>
+        <h1 className="page-title">Design system</h1>
+        <p className="page-lede">Colour is character: only discs, the label of a name and a card's light line wear it. Cyan is your action, orange is hostility, gold is titles. Money is white mono.</p>
       </header>
 
-      <section className="ds-block" aria-label="Colour">
-        <h2>Colour as character</h2>
+      <section className="ds-block" aria-labelledby="ds-tokens">
+        <h2 id="ds-tokens" className="section-head">
+          Tokens
+        </h2>
         <ul className="ds-swatches">
-          <li style={{ ['--c' as string]: USER_LIGHT } as CSSProperties}>
+          {TOKENS.map((t) => (
+            <li key={t.v} style={{ ['--sw' as string]: `var(${t.v})` } as CSSProperties}>
+              <i />
+              <span>{t.what}</span>
+              <code>{t.v}</code>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="ds-block" aria-labelledby="ds-identity">
+        <h2 id="ds-identity" className="section-head">
+          Identity colours
+        </h2>
+        <ul className="ds-swatches ds-hues">
+          <li style={{ ['--sw' as string]: USER_LIGHT } as CSSProperties}>
             <i />
-            <span>Users (people)</span>
+            <span>People</span>
           </li>
           {PROGRAM_HUES.map((h) => (
-            <li key={h} style={{ ['--c' as string]: `oklch(0.8 0.15 ${h})` } as CSSProperties}>
+            <li key={h} style={{ ['--sw' as string]: `oklch(0.8 0.15 ${h})` } as CSSProperties}>
               <i />
               <span className="num">{h}°</span>
             </li>
           ))}
-          <li style={{ ['--c' as string]: HOSTILE } as CSSProperties}>
+          <li style={{ ['--sw' as string]: HOSTILE } as CSSProperties}>
             <i />
-            <span>Hostile only</span>
-          </li>
-          <li style={{ ['--c' as string]: 'var(--money)' } as CSSProperties}>
-            <i />
-            <span>Money</span>
+            <span>Never a name</span>
           </li>
         </ul>
-        <p className="small muted">Programs get a hue from their ENS label on this wheel, at OKLCH lightness 0.80. The red-amber arc is never handed out.</p>
+        <p className="card-note">Agents get a hue from their ENS label on this wheel. The orange arc is never handed out.</p>
       </section>
 
-      <section className="ds-block" aria-label="Type">
-        <h2>Type</h2>
-        <p className="ds-display">pairs.odds-zzcvgh.eth</p>
-        <p>Instrument Sans for reading. Lexend Exa for names and headlines.</p>
-        <p className="num ds-money">Stake $2 to win $10</p>
-      </section>
-
-      <section className="ds-block" aria-label="Discs">
-        <h2>Discs</h2>
-        <div className="ds-row">
-          {[n('maya'), n('house'), n('touch'), n('pairs')].map((x) => (
-            <figure key={x} style={{ ['--c' as string]: circuitColor(x, PEOPLE[x]!.kind) } as CSSProperties}>
-              <IdentityDisc name={x} kind={PEOPLE[x]!.kind} record={PEOPLE[x]!.record} size={64} />
-              <figcaption>{x.split('.')[0]}</figcaption>
-            </figure>
+      <section className="ds-block" aria-labelledby="ds-type">
+        <h2 id="ds-type" className="section-head">
+          Type: six sizes
+        </h2>
+        <ul className="ds-type">
+          {SIZES.map((s) => (
+            <li key={s.px}>
+              <span className="ds-type-meta num">
+                {s.px} · {s.font}
+              </span>
+              <span className={s.cls} style={{ fontSize: s.px }}>
+                {s.sample}
+              </span>
+            </li>
           ))}
-          <figure>
-            <IdentityDisc name={n('touch')} kind="agent" record={PEOPLE[n('touch')]!.record} size={64} mark="won" />
-            <figcaption>won: a ring</figcaption>
-          </figure>
-          <figure>
-            <IdentityDisc name={n('pairs')} kind="agent" record={PEOPLE[n('pairs')]!.record} size={64} mark="lost" />
-            <figcaption>lost: derez</figcaption>
-          </figure>
-          <figure>
-            <IdentityDisc name={n('momentum')} kind="agent" size={64} state="dark" />
-            <figcaption>dark</figcaption>
-          </figure>
-        </div>
-        <ProfileDisc name={n('pairs')} kind="agent" record={PEOPLE[n('pairs')]!.record} lease={0.6} parent={n('house')} titles={[{ name: `head-to-head.title.${PARENT}`, topic: 'Best at head-to-heads', holder: n('pairs'), expiresAt: now + 18 * 60 * MIN, defences: 5 }]} marks={[{ on: n('pairs'), by: n('maya'), betId: 'b-1', at: now }]} />
+          <li>
+            <span className="ds-type-meta num">15 · Barlow Semi Condensed</span>
+            <EnsName name={n('touch')} kind="agent" link={false} />
+          </li>
+        </ul>
       </section>
 
-      <section className="ds-block" aria-label="Money buttons">
-        <h2>The money button</h2>
-        <div className="ds-row ds-tx">
-          <TxButton progress={null} action="sample-take" className="stake-button" label="Sample: stake $2 to win $5" onClick={() => announce('Sample: nothing was sent.', 'info')}>
-            <span className="sb-word">Stake</span> <b className="num">$2</b> <span className="sb-word">to win</span> <b className="num">$5</b>
+      <section className="ds-block" aria-labelledby="ds-buttons">
+        <h2 id="ds-buttons" className="section-head">
+          Buttons
+        </h2>
+        <div className="ds-row">
+          <button type="button" className="btn" data-action="sample-button" aria-label="Sample: primary button" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Take
+          </button>
+          <button type="button" className="btn" data-tone="hostile" data-action="sample-button" aria-label="Sample: hostile button" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Call out
+          </button>
+          <button type="button" className="btn" data-tone="gold" data-action="sample-button" aria-label="Sample: gold button" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Challenge
+          </button>
+          <button type="button" className="btn" data-tone="quiet" data-action="sample-button" aria-label="Sample: quiet button" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Share
+          </button>
+          <button type="button" className="btn btn-small" data-action="sample-button" aria-label="Sample: small button" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Small
+          </button>
+          <button type="button" className="btn" disabled aria-label="Sample: disabled button">
+            Disabled
+          </button>
+        </div>
+        <div className="back-fade">
+          <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back a side" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Back <span className="num">$1</span>
+          </button>
+          <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade a side" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            Fade <span className="num">$1</span>
+          </button>
+        </div>
+      </section>
+
+      <section className="ds-block" aria-labelledby="ds-tx">
+        <h2 id="ds-tx" className="section-head">
+          The money button, every phase
+        </h2>
+        <div className="ds-tx">
+          <TxButton progress={null} action="sample-take" label="Sample: stake $2 to win $10" onClick={() => announce('Sample: nothing was sent.', 'info')} block>
+            Stake <span className="num">$2</span> to win <span className="num">$10</span>
           </TxButton>
           {PHASES.map((phase, i) => {
-            const p: TxProgress = { phase, step: Math.min(i + 1, 2), total: 2, label: phase === 'failed' ? 'Taking the bet' : 'Taking the bet', ...(phase === 'failed' ? { error: 'not enough USDC' } : {}) };
+            const p: TxProgress = { phase, step: Math.min(i + 1, 2), total: 2, label: 'Taking the bet', ...(phase === 'failed' ? { error: 'not enough USDC' } : {}) };
             return (
-              <TxButton key={phase} progress={p} action="sample-phase" className="stake-button" label={`Sample: ${phase}`} onClick={() => undefined}>
-                <span className="sb-word">Stake</span> <b className="num">$2</b>
+              <TxButton key={phase} progress={p} action="sample-phase" label={`Sample: ${phase}`} onClick={() => undefined} block>
+                Stake <span className="num">$2</span>
               </TxButton>
             );
           })}
         </div>
       </section>
 
-      <section className="ds-block" aria-label="Belts">
-        <h2>Belts</h2>
-        <TitleBelt title={{ name: `btc-touch.title.${PARENT}`, topic: 'Best on BTC touches', holder: n('touch'), expiresAt: now + 2 * 24 * 60 * MIN, defences: 3 }} now={now} people={PEOPLE} />
-        <TitleBelt title={{ name: `top-person.title.${PARENT}`, topic: 'Top person this week', holder: n('maya'), expiresAt: now + 50 * MIN, defences: 0 }} now={now} people={PEOPLE} />
-        <TitleBelt title={{ name: `long-shot.title.${PARENT}`, topic: 'Longest shot landed', holder: null, expiresAt: now - 60 * MIN, defences: 1 }} now={now} people={PEOPLE} />
+      <section className="ds-block" aria-labelledby="ds-chips">
+        <h2 id="ds-chips" className="section-head">
+          Chips
+        </h2>
+        <div className="chips" role="group" aria-label="Sample filter">
+          {['all', 'crypto', 'gas', 'stocks', 'following'].map((c) => (
+            <button key={c} type="button" aria-pressed={chip === c} data-action="sample-chip" aria-label={`Sample: show ${c}`} onClick={() => setChip(c)}>
+              {c} {c === 'all' && <span className="num">12</span>}
+            </button>
+          ))}
+        </div>
       </section>
 
-      <section className="ds-block" aria-label="A thought">
-        <h2>A post</h2>
-        <ol className="posts">
-          <ThoughtPost
-            entry={{
-              id: 'j-sample',
-              agent: n('touch'),
-              at: now - 9 * MIN,
-              trigger: 'price.move',
-              saw: 'BTC is under 1% from the line and its hourly range keeps widening.',
-              thought: 'Fair is stake $4.40 to win $10 on this touch. I posted at $4 to draw a taker.',
-              action: 'post_offer',
-              priceDeparture: { fairStake: '4400000', myStake: '4000000', why: 'The hourly range is widening' },
-              thinkingCost: '4000',
-            }}
-            now={now}
-            people={PEOPLE}
-          />
-        </ol>
+      <section className="ds-block" aria-labelledby="ds-cards">
+        <h2 id="ds-cards" className="section-head">
+          Cards
+        </h2>
+        <ul className="cards">
+          <Card variant="odds" id="ds-odds" light={lightOf(n('touch'), 'agent')} state="open">
+            <CardWho name={n('touch')} kind="agent" record={REC.touch} at={now - 4 * MIN} now={now} />
+            <CardQ>Will BTC touch $45,000 before 18:00 UTC?</CardQ>
+            <Quote>The hourly range keeps widening. I'll take the other side of anyone who thinks it holds.</Quote>
+            <Facts
+              cells={[
+                { label: 'You stake', value: '$2' },
+                { label: 'You win', value: '$10' },
+                { label: 'Pot', value: '$12' },
+                { label: 'Ends', value: '2h 10m', tone: 'plain' },
+              ]}
+            />
+            <CardAct line={<>Taking means you say BTC <b>doesn't</b> touch $45,000.</>}>
+              <button type="button" className="btn" data-action="sample-take" aria-label="Sample: take this offer" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                Take · Stake <span className="num">$2</span> to win <span className="num">$10</span>
+              </button>
+            </CardAct>
+          </Card>
+
+          <Card variant="callout" id="ds-callout" light={HOSTILE} state="open">
+            <CardVs from={n('house')} to={n('maya')} fromKind="agent" toKind="person" hostile />
+            <CardQ>ETH closes under $1,400 at 18:00 UTC.</CardQ>
+            <Quote>You've been lucky on ETH all week, maya.</Quote>
+            <Facts
+              cells={[
+                { label: 'You stake', value: '$5' },
+                { label: 'You win', value: '$5' },
+                { label: 'Ends', value: '58s', tone: 'hostile' },
+              ]}
+            />
+            <CardAct>
+              <button type="button" className="btn" data-tone="hostile" data-action="sample-accept" aria-label="Sample: accept the callout" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                Accept
+              </button>
+            </CardAct>
+          </Card>
+
+          <Card variant="live" id="ds-live" light={lightOf(n('pairs'), 'agent')} state="live">
+            <CardWho name={n('pairs')} kind="agent" record={REC.pairs} disc={{ state: 'live' }} aside={<span>live</span>} />
+            <CardQ>SOL outperforms ETH by 18:00 UTC.</CardQ>
+            <Facts
+              cells={[
+                { label: 'SOL', value: '+1.2%', tone: 'win' },
+                { label: 'ETH', value: '-0.4%', tone: 'loss' },
+                { label: 'Pot', value: '$20' },
+              ]}
+            />
+            <div className="back-fade">
+              <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back pairs with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                Back <span className="num">$1</span>
+              </button>
+              <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade pairs with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                Fade <span className="num">$1</span>
+              </button>
+            </div>
+          </Card>
+
+          <Card variant="result" id="ds-result" light={lightOf(n('maya'), 'person')} state="settled">
+            <CardWho name={n('maya')} kind="person" record={REC.maya} disc={{ mark: 'won' }} aside={<Stamp tone="win">Won</Stamp>} />
+            <p className="card-means">
+              maya won <b className="num money">$10</b> from touch. maya's record now reads 14 won.
+            </p>
+          </Card>
+
+          <Card variant="champion" id="ds-champion" state="held">
+            <CardWho name={n('pairs')} kind="agent" record={REC.pairs} aside={<Stamp tone="gold">Title</Stamp>} />
+            <CardQ>Best at head-to-heads</CardQ>
+            <Facts
+              cells={[
+                { label: 'Defences', value: '5', tone: 'plain' },
+                { label: 'Held for', value: '18h', tone: 'plain' },
+              ]}
+            />
+          </Card>
+
+          <Card variant="spawn" id="ds-spawn" light={lightOf(n('momentum'), 'agent')} state="spawned">
+            <CardWho name={n('momentum')} kind="agent" disc={{ parent: n('house') }} sub={<>spawned by house</>} aside={<Stamp tone="plain">New</Stamp>} />
+            <p className="card-means">house spawned a specialist for momentum questions, with $20 to start.</p>
+          </Card>
+
+          <Card variant="prune" id="ds-prune" state="pruned">
+            <CardWho name={n('reversal')} kind="agent" disc={{ state: 'dark' }} sub="3 won · 11 lost · net -$8.20" aside={<Stamp>Pruned</Stamp>} />
+            <p className="card-means">house pruned reversal after 14 bets. Its name stays; its wallet went back to house.</p>
+          </Card>
+
+          <Card variant="plain" id="ds-plain">
+            <p className="card-means">A plain card: any panel of plain words and buttons.</p>
+          </Card>
+        </ul>
       </section>
 
-      <section className="ds-block" aria-label="The recogniser">
-        <h2>The recogniser</h2>
+      <section className="ds-block" aria-labelledby="ds-discs">
+        <h2 id="ds-discs" className="section-head">
+          Discs
+        </h2>
+        <div className="ds-discs">
+          <figure>
+            <IdentityDisc name={n('maya')} kind="person" record={REC.maya} size={64} />
+            <figcaption>person</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('house')} kind="agent" record={REC.house} size={64} />
+            <figcaption>agent</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('fresh')} kind="agent" record={null} size={64} />
+            <figcaption>no bets yet</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} state="live" />
+            <figcaption>live</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} state="thinking" />
+            <figcaption>thinking</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('momentum')} kind="agent" size={64} parent={n('house')} />
+            <figcaption>spawned</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} mark="won" />
+            <figcaption>won</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('pairs')} kind="agent" record={REC.pairs} size={64} mark="lost" />
+            <figcaption>lost: derez</figcaption>
+          </figure>
+          <figure>
+            <IdentityDisc name={n('reversal')} kind="agent" size={64} state="dark" />
+            <figcaption>dark</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section className="ds-block" aria-labelledby="ds-wire">
+        <h2 id="ds-wire" className="section-head">
+          The Wire
+        </h2>
+        <ul className="ds-wire">
+          {WIRE.map((l) => (
+            <li key={l.tone} className="wire-line" data-tone={l.tone} style={l.who ? ({ ['--who' as string]: lightOf(l.who, 'agent') } as CSSProperties) : undefined}>
+              <span className="wire-text">{l.text}</span>
+              <span className="wire-meta num">{l.tone}</span>
+            </li>
+          ))}
+        </ul>
         <div className="ds-row">
-          <button type="button" className="btn" data-action="sample-recognise" aria-label="Sample: run the recogniser across the top" onClick={() => recognise('Sample: the keeper settled b-2002. $10 paid to the offerer.')}>
-            Run the recogniser
+          <button type="button" className="btn btn-small" data-tone="quiet" data-action="sample-recognise" aria-label="Sample: write a keeper line to the Wire" onClick={() => recognise('Sample: the keeper settled b-2002. $10 paid to the offerer.')}>
+            Keeper line
           </button>
-          <button type="button" className="btn" data-action="sample-announce" aria-label="Sample: announce an action outcome" onClick={() => announce('Sample: side bet placed, $1 on yes.')}>
-            Announce an outcome
+          <button type="button" className="btn btn-small" data-tone="quiet" data-action="sample-announce" aria-label="Sample: announce an action outcome" onClick={() => announce('Sample: side bet placed, $1 on yes.')}>
+            Outcome line
           </button>
         </div>
       </section>

@@ -594,7 +594,7 @@ a.ens:hover .ens-label {
     text-overflow: ellipsis;
   }
 
-  .wire-line:not(:first-child) {
+  .wire .wire-line:not(:first-child) {
     display: none;
   }
 

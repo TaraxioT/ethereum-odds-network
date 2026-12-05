@@ -10,7 +10,7 @@ import { EnsName } from './EnsName';
 
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
-/** One progress line: "Step 2 of 6: Registering the name", with the latest tx. */
+/** One progress line: "Minting maya.odds-zzcvgh.eth, step 2 of 6: Registering the name", with the latest tx. */
 export function TxProgressLine({ progress, what }: { progress: TxProgress; what: string }) {
   const words =
     progress.phase === 'confirmed'
@@ -19,17 +19,23 @@ export function TxProgressLine({ progress, what }: { progress: TxProgress; what:
         ? `${what} stopped at step ${progress.step} of ${progress.total}: ${progress.error ?? progress.label}`
         : `${what}, step ${progress.step} of ${progress.total}: ${progress.label}`;
   return (
-    <p className="tx-progress small" data-state={progress.phase} data-step={progress.step} data-total={progress.total} role="status" aria-live="polite">
-      <span className="tx-bar" aria-hidden="true">
-        <i style={{ width: `${Math.round((Math.min(progress.step, progress.total) / progress.total) * 100)}%` }} />
-      </span>
-      <span>{words}</span>
-      {progress.txHash && (
-        <a className="num" href={`${EXPLORER}${progress.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open the latest transaction for ${what} on Etherscan`}>
-          {progress.txHash.slice(0, 10)}…
-        </a>
-      )}
-    </p>
+    <div className="tx-progress" data-state={progress.phase} data-step={progress.step} data-total={progress.total} role="status" aria-live="polite">
+      <ol className="tx-phases" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${progress.total}, 1fr)` }}>
+        {Array.from({ length: progress.total }, (_, i) => {
+          const n = i + 1;
+          const s = progress.phase === 'confirmed' || n < progress.step ? 'done' : n === progress.step ? (progress.phase === 'failed' ? 'failed' : 'active') : 'waiting';
+          return <li key={n} data-state={s} />;
+        })}
+      </ol>
+      <p className="tx-progress-words">
+        <span>{words}</span>
+        {progress.txHash && (
+          <a className="num" href={`${EXPLORER}${progress.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open the latest transaction for ${what} on Etherscan`}>
+            tx {progress.txHash.slice(2, 8)}
+          </a>
+        )}
+      </p>
+    </div>
   );
 }
 
@@ -72,8 +78,10 @@ export function NamePicker({
   const [label, setLabel] = useState('');
   const pick = label || suggestions[0] || '';
   const [check, setCheck] = useState<NameCheckResponse | null>(null);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    setFailed(false);
     if (!pick) {
       setCheck(null);
       return;
@@ -82,7 +90,9 @@ export function NamePicker({
     const t = setTimeout(() => {
       getJson<NameCheckResponse>(`${checkUrl}?label=${encodeURIComponent(pick)}`, ctl.signal)
         .then(setCheck)
-        .catch(() => undefined);
+        .catch(() => {
+          if (!ctl.signal.aborted) setFailed(true);
+        });
     }, 250);
     return () => {
       clearTimeout(t);
@@ -91,7 +101,7 @@ export function NamePicker({
   }, [pick, checkUrl]);
 
   const current = check?.label === pick ? check : null;
-  const state = !pick ? 'empty' : !current ? 'checking' : current.available ? 'available' : 'taken';
+  const state = !pick ? 'empty' : failed ? 'error' : !current ? 'checking' : current.available ? 'available' : 'taken';
   const whose = kind === 'agent' ? 'your agent' : 'you';
 
   return (
@@ -118,28 +128,28 @@ export function NamePicker({
             autoCapitalize="off"
             autoComplete="off"
           />
-          <span className="num muted">.{parent}</span>
+          <span className="label-parent">.{parent}</span>
         </span>
       </label>
-      <p className="small name-check" data-state={state} aria-live="polite">
+      <p className="name-check" data-state={state} aria-live="polite">
         {state === 'empty' && 'Letters, digits and hyphens.'}
-        {state === 'checking' && 'Checking…'}
+        {state === 'checking' && 'Checking it is free'}
+        {state === 'error' && "Couldn't check that name. Type again to retry."}
         {state === 'available' && `${current!.name} is free.`}
         {state === 'taken' && (current!.reason ?? `${current!.name} is taken.`)}
       </p>
       <button
         type="button"
         className="btn"
-        data-tone="yes"
         data-action={`mint-${kind}-name`}
         data-state={busy ? 'busy' : state}
         disabled={busy || state !== 'available'}
         aria-label={pick ? `Mint ${pick}.${parent} for ${whose}` : `Mint a name for ${whose}`}
         onClick={() => onMint(pick)}
       >
-        {busy ? 'Minting…' : `Mint ${pick ? `${pick}.${parent}` : 'a name'}`}
+        {busy ? 'Minting' : pick ? `Mint ${pick}` : 'Mint a name'}
       </button>
-      <p className="small muted">The network sends the transactions on Sepolia: no wallet pop-ups, nothing to pay.</p>
+      <p className="card-note">The network sends the transactions on Sepolia: no wallet pop-ups, nothing to pay.</p>
     </div>
   );
 }

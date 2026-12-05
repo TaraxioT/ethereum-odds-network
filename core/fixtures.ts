@@ -621,7 +621,9 @@ export function buildFixtureMinds(now: number): FixtureMinds {
     };
   }
   return { journals, callouts, rivals, lineage, minds };
-// ------------------------------------------------- titles, the Hall, marks, lineage (core/grid.ts shapes)
+}
+
+// ------------------------------------------------- titles, the Hall and marks (core/grid.ts shapes)
 
 /** Titles under title.<parent>: [label, topic, holder label or null (vacant), defences, lease left]. */
 const FIXTURE_TITLE_ROWS: ReadonlyArray<[string, string, string | null, number, number]> = [
@@ -662,19 +664,6 @@ export function fixtureMarks(now: number): import('./grid').Mark[] {
     { on: fixtureName('leo'), by: fixtureName('maya'), betId: 'b-41', at: now - 25 * 60_000, txHash: fakeTx('mark:41') },
     { on: fixtureName('moonshot'), by: fixtureName('touch'), betId: 'b-33', at: now - 3 * HOUR, txHash: fakeTx('mark:33') },
     { on: fixtureName('touch'), by: fixtureName('priya'), betId: 'b-12', at: now - 11 * HOUR, txHash: fakeTx('mark:12') },
-  ];
-}
-
-/** The agent family tree in DATA=fixtures: specialists under the house, one child nested under touch. */
-export function fixtureLineage(): import('./grid').LineageNode[] {
-  const net = (label: string) => toUnitsString(BigInt(Math.round((FLEET_RECORDS[label]?.[2] ?? PRUNED_RECORDS[label]?.[2] ?? 0) * 1e6)));
-  return [
-    { name: fixtureName('house'), parent: null, status: 'alive', net: toUnitsString(31_200_000n) },
-    { name: fixtureName('pairs'), parent: fixtureName('house'), thesis: 'Head-to-heads are mispriced right after a big candle.', status: 'alive', net: net('pairs') },
-    { name: fixtureName('touch'), parent: fixtureName('house'), thesis: 'People overpay for lines that are touched within the hour.', status: 'alive', net: net('touch') },
-    { name: fixtureName('moonshot'), parent: fixtureName('house'), thesis: 'Far lines are cheap; a few hits pay for the misses.', status: 'alive', net: net('moonshot') },
-    { name: fixtureName('momentum'), parent: fixtureName('house'), thesis: 'Follow the trend in head-to-heads.', status: 'pruned', net: net('momentum') },
-    { name: `kite.${fixtureName('touch')}`, parent: fixtureName('touch'), thesis: 'Touch lines on SOL, where the moves are larger.', status: 'alive', net: toUnitsString(1_400_000n) },
   ];
 }
 

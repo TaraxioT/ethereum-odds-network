@@ -1085,7 +1085,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = Number(offerId.replace(/^o-/, ''));
     if (this.sql.exec('SELECT 1 FROM own_offers WHERE offer_id = ? AND label = ?', id, label).toArray().length === 0) throw new Error(`${offerId} is not one of your offers`);
-    const [sent] = await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
+    const [sent] = await this.send(r, [{ to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
     this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', id);
     return { txHash: sent!.hash };
   }

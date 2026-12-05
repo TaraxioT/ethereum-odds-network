@@ -1,15 +1,14 @@
-// Read routes for titles, the Hall, marks and lineage (core/grid.ts shapes).
-// DATA=fixtures: deterministic samples from core/fixtures.ts. DATA=live: titles and lineage are read from
+// Read routes for titles, the Hall and marks (core/grid.ts shapes). Lineage is served by worker/mind/routes.ts.
+// DATA=fixtures: deterministic samples from core/fixtures.ts. DATA=live: titles are read from
 // ENS through the Universal Resolver (plus the Titles contract for leases); the Hall and marks come from the
 // indexed chain logs (ChampionCrowned, MarkWritten).
 
-import type { ChampionsResponse, LineageResponse, MarksResponse, TitlesResponse } from '../core/api';
-import { fixtureChampions, fixtureLineage, fixtureMarks, fixtureTitles } from '../core/fixtures';
+import type { ChampionsResponse, MarksResponse, TitlesResponse } from '../core/api';
+import { fixtureChampions, fixtureMarks, fixtureTitles } from '../core/fixtures';
 import { run } from './api';
 import { ensureSeeded } from './book';
 import { LIVE_LOG_NAME, type LiveResult } from './durable/event-log';
 import { error, json } from './http';
-import { readLineage } from './names/lineage';
 import { readTitles } from './names/titles';
 
 const live = (env: Env) => env.DATA === 'live';
@@ -36,14 +35,4 @@ export async function getMarks(env: Env, url: URL): Promise<Response> {
     const marks = fixtureMarks(await ensureSeeded(env));
     return json({ marks: name ? marks.filter((m) => m.on === name) : marks } satisfies MarksResponse);
   });
-}
-
-/** GET /api/lineage */
-export async function getLineage(env: Env): Promise<Response> {
-  if (live(env)) {
-    const r = await log(env).liveAgentNames();
-    if (!r.ok) return reply(r);
-    return json({ nodes: await readLineage(env, r.value) } satisfies LineageResponse);
-  }
-  return run(env, async () => json({ nodes: fixtureLineage() } satisfies LineageResponse));
 }

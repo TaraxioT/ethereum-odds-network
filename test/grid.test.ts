@@ -1,4 +1,4 @@
-// Titles, the Hall, marks and lineage: book routing, decoding the new contract events, the indexer's
+// Titles, the Hall and marks: book routing, decoding the new contract events, the indexer's
 // events and tables, and the fixture routes.
 
 import { env, exports } from 'cloudflare:workers';
@@ -6,7 +6,7 @@ import { runInDurableObject } from 'cloudflare:test';
 import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
-import type { ChampionsResponse, LineageResponse, MarksResponse, TitlesResponse } from '../core/api';
+import type { ChampionsResponse, MarksResponse, TitlesResponse } from '../core/api';
 import { bookFor, dnsEncode, SEPOLIA, sourceKind } from '../core/chain';
 import type { EventLog } from '../worker/durable/event-log';
 import type { ChainReader } from '../worker/live/chain';
@@ -93,7 +93,7 @@ describe('fixture routes', () => {
     return (await res.json()) as T;
   };
 
-  it('serves titles, the Hall, marks and lineage in the core/grid.ts shapes', { timeout: 20_000 }, async () => {
+  it('serves titles, the Hall and marks in the core/grid.ts shapes', { timeout: 20_000 }, async () => {
     const t = await get<TitlesResponse>('/api/titles');
     expect(t.titles.length).toBe(5);
     expect(t.titles.find((x) => x.holder === null)?.name).toBe('btc-close.title.odds-zzcvgh.eth');
@@ -101,7 +101,5 @@ describe('fixture routes', () => {
     expect(c.champions[0]!.name).toMatch(/\.hall\.odds-zzcvgh\.eth$/);
     const m = await get<MarksResponse>('/api/marks?name=leo.odds-zzcvgh.eth');
     expect(m.marks.every((x) => x.on === 'leo.odds-zzcvgh.eth')).toBe(true);
-    const l = await get<LineageResponse>('/api/lineage');
-    expect(l.nodes.find((n) => n.name === 'kite.touch.odds-zzcvgh.eth')?.parent).toBe('touch.odds-zzcvgh.eth');
   });
 });

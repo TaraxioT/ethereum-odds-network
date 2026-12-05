@@ -24,7 +24,7 @@ export const HEDERA = {
   topic: d.decisionTopic ?? '',
   /**
    * The account the server writes the owner's answers from (approve, say no, stop, restart), so the
-   * owner's own key never goes on the server (plan 07, D59). Its messages count as the owner's. The
+   * owner's own key never goes on the server (plan 07, D58). Its messages count as the owner's. The
    * topic's submit key can't be changed (it has no admin key), so each of these messages is paid by
    * the desk and also signed with the quoter's key, which is one of the keys allowed to write.
    */

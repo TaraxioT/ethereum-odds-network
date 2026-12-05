@@ -15,7 +15,6 @@ import { PriceTrail } from '../components/PriceTrail';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
 import { swapWords } from '../live/pay';
-import { autoPay } from '../components/MoneyActions';
 import { TxButton, useTxProgress } from '../components/TxButton';
 import { usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
@@ -134,7 +133,6 @@ export function ComposePage() {
   const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
   const tx = useTxProgress();
   const live = me?.data === 'live';
-  const pay = autoPay(me, BigInt(usdUnits(you)));
 
   useEffect(() => {
     if (board.state === 'ready') syncClock(board.value.now);
@@ -199,14 +197,15 @@ export function ComposePage() {
       deadline,
       expiresAt: expiry,
       ...(challenge ? { challengeTo: challenge } : {}),
-      ...(live && pay === 'eth' ? { pay } : {}),
     };
     try {
-      const r = await actions.post<{ offer: Offer; swap?: TakeResponse['swap'] }>('/api/offers', req, undefined, tx.report, 'Posting the offer');
+      const r = await actions.post<{ offer: Offer; swap?: TakeResponse['swap'] }>('/api/offers', req, tx.onProgress, 'Post the offer');
       announce(`${swapWords(r.swap)}Offer posted: ${question}. You stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}; the winner gets ${formatUsd(pot)}.${challenge ? ` Challenge sent to ${challenge}.` : ''}`);
       navigate(`/offer/${r.offer.id}`);
     } catch (err) {
-      announce(`Not posted: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, 'Post the offer');
+      announce(`Not posted: ${why}`, 'error');
     }
   }
 

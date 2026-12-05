@@ -1,9 +1,10 @@
 // The money buttons that live inside posts: take an open offer inline, and the
-// Back / Fade reactions (one-tap side bets). Each shows its TxProgress on the
-// button; payment mechanics stay hidden (the stake button is all you see).
+// Back / Fade reactions (one-tap side bets). Each shows the wallet layer's real
+// TxProgress on the button (D50); how a stake is paid is decided by the Worker
+// from the person's ENS name (D52), so the stake button is all you see.
 
 import { useNavigate } from 'react-router';
-import type { MeResponse, TakeResponse } from '../../core/api';
+import type { TakeResponse } from '../../core/api';
 import { formatUsd } from '../../core/money';
 import { shortName } from '../../core/describe';
 import type { Bet, Offer } from '../../core/types';
@@ -14,13 +15,6 @@ import { useActions } from '../live/actions';
 import { swapWords } from '../live/pay';
 import { announce } from './Announcer';
 import { TxButton, useTxProgress } from './TxButton';
-
-/** How a stake is paid, chosen for the person: USDC, or ETH swapped through Uniswap when their USDC is short (live only). */
-export function autoPay(me: MeResponse | null, stake: bigint): 'usdc' | 'eth' {
-  const usdc = me?.balances?.usdc;
-  if (me?.data !== 'live' || usdc === undefined) return 'usdc';
-  return BigInt(usdc) < stake ? 'eth' : 'usdc';
-}
 
 /** "Stake $2 to win $5": takes the whole open amount of an offer, right here. */
 export function TakeInline({ offer, question, tone, onDone }: { offer: Offer; question: string; tone?: 'hostile'; onDone?: (betId: string) => void }) {
@@ -39,12 +33,14 @@ export function TakeInline({ offer, question, tone, onDone }: { offer: Offer; qu
       return;
     }
     try {
-      const r = await post<TakeResponse>(`/api/offers/${offer.id}/take`, { amount: amount.toString(), pay: autoPay(me, q.stake) }, undefined, tx.report, 'Taking the bet');
+      const r = await post<TakeResponse>(`/api/offers/${offer.id}/take`, { amount: amount.toString() }, tx.onProgress, 'Take the bet');
       announce(`${swapWords(r.swap)}You took ${offer.offerer.ensName}'s offer: stake ${formatUsd(q.stake)} to win ${formatUsd(q.win)}. Bet ${r.bet.id} is live.`);
       if (onDone) onDone(r.bet.id);
       else navigate(`/bet/${r.bet.id}`);
     } catch (err) {
-      announce(`Not taken: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, 'Take the bet');
+      announce(`Not taken: ${why}`, 'error');
     }
   }
 
@@ -73,11 +69,13 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
     }
     const tx = which === 'yes' ? back : fade;
     try {
-      await post(`/api/bets/${bet.id}/side`, { side: which, amount: usdUnits(dollars) }, undefined, tx.report, which === 'yes' ? 'Backing' : 'Fading');
+      await post(`/api/bets/${bet.id}/side`, { side: which, amount: usdUnits(dollars) }, tx.onProgress, which === 'yes' ? 'Back' : 'Fade');
       announce(`Side bet placed: $${dollars} on ${which} in ${bet.id}, ${which === 'yes' ? `backing ${offerer}` : `fading ${offerer}, with ${taker}`}.`);
       onDone?.();
     } catch (err) {
-      announce(`Side bet not placed: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, which === 'yes' ? 'Back' : 'Fade');
+      announce(`Side bet not placed: ${why}`, 'error');
     }
   }
 

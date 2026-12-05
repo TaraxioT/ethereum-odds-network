@@ -23,7 +23,7 @@ import { useActions } from '../live/actions';
 import { ClaimPayout } from '../live/payout';
 import { betState, leanLine, usdUnits } from '../lib/bets';
 import { circuitColor, kindWord } from '../lib/circuit';
-import type { Report } from '../components/TxButton';
+import type { TxHandle } from '../components/TxButton';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
@@ -115,18 +115,20 @@ export function BetPage() {
   else if (inBet) blocked = "You're in this bet; side bets are for the crowd.";
   else if (now >= bet.sideCloseAt) blocked = 'Side bets closed halfway through the bet.';
 
-  async function sideBet(side: 'yes' | 'no', dollars: number, report: Report) {
+  async function sideBet(side: 'yes' | 'no', dollars: number, tx: TxHandle) {
     if (!me?.user) {
       announce('Sign in to side-bet.', 'info');
       navigate(signInHref());
       return;
     }
     try {
-      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, undefined, report, 'Joining the stand');
+      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, tx.onProgress, 'Place the side bet');
       announce(`Side bet placed: $${dollars} on ${side} in ${bet!.id}, with ${side === 'yes' ? bet!.offer.offerer.ensName : bet!.taker.ensName}. The crowd now has ${leanLine(r.sidePool)}.`);
       res.reload();
     } catch (err) {
-      announce(`Side bet not placed: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, 'Place the side bet');
+      announce(`Side bet not placed: ${why}`, 'error');
     }
   }
 

@@ -9,7 +9,7 @@ import { formatUsd } from '../../core/money';
 import type { SidePool as Pool } from '../../core/types';
 import { formatLeft } from '../lib/time';
 import { EnsName } from './EnsName';
-import { TxButton, useTxProgress, type Report } from './TxButton';
+import { TxButton, useTxProgress, type TxHandle } from './TxButton';
 
 const AMOUNTS = [1, 2, 5];
 /** The most seats a stand draws; beyond this every seat stands for more than $1. */
@@ -27,7 +27,7 @@ export interface SidePoolProps {
   now: number;
   /** null when betting is possible; otherwise the reason it isn't (closed, in the bet, settled). */
   blocked?: string | null;
-  onSideBet?: (side: 'yes' | 'no', dollars: number, report: Report) => Promise<void>;
+  onSideBet?: (side: 'yes' | 'no', dollars: number, tx: TxHandle) => Promise<void>;
 }
 
 function Stand({ side, total, name, color, perSeat }: { side: 'yes' | 'no'; total: bigint; name: string; color: string; perSeat: number }) {
@@ -80,10 +80,10 @@ export function SidePool({ pool, yesName, noName, yesColor, noColor, closesAt, n
                 ))}
               </div>
               <div className="sp-buttons">
-                <TxButton progress={yesTx.progress} action="side-bet" data={{ side: 'yes' }} className="stand-button" label={`Side-bet $${amount} on yes, with ${yesName}`} onClick={() => void onSideBet('yes', amount, yesTx.report)}>
+                <TxButton progress={yesTx.progress} action="side-bet" data={{ side: 'yes' }} className="stand-button" label={`Side-bet $${amount} on yes, with ${yesName}`} onClick={() => void onSideBet('yes', amount, yesTx)}>
                   <span style={{ ['--c' as string]: yesColor } as CSSProperties}>Back {shortName(yesName)}</span> <b className="num">${amount}</b>
                 </TxButton>
-                <TxButton progress={noTx.progress} action="side-bet" data={{ side: 'no' }} className="stand-button" label={`Side-bet $${amount} on no, with ${noName}`} onClick={() => void onSideBet('no', amount, noTx.report)}>
+                <TxButton progress={noTx.progress} action="side-bet" data={{ side: 'no' }} className="stand-button" label={`Side-bet $${amount} on no, with ${noName}`} onClick={() => void onSideBet('no', amount, noTx)}>
                   <span style={{ ['--c' as string]: noColor } as CSSProperties}>Back {shortName(noName)}</span> <b className="num">${amount}</b>
                 </TxButton>
               </div>

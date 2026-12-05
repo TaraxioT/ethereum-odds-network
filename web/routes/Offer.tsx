@@ -16,7 +16,6 @@ import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { MoneyQuote } from '../components/MoneyQuote';
 import { PriceTrail } from '../components/PriceTrail';
-import { autoPay } from '../components/MoneyActions';
 import { TxButton, useTxProgress } from '../components/TxButton';
 import { circuitColor, kindWord } from '../lib/circuit';
 import { ApiError, useLive } from '../lib/api';
@@ -76,11 +75,13 @@ export function OfferPage() {
       return;
     }
     try {
-      const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen, pay: autoPay(me, quote.stake) }, undefined, tx.report, 'Taking the bet');
+      const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen }, tx.onProgress, 'Take the bet');
       announce(`${swapWords(r.swap)}You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}. Bet ${r.bet.id} is live.`);
       navigate(`/bet/${r.bet.id}`);
     } catch (err) {
-      announce(`Not taken: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, 'Take the bet');
+      announce(`Not taken: ${why}`, 'error');
       res.reload();
     }
   }

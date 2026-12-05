@@ -659,13 +659,10 @@ b.money {
 }
 
 .tx-live {
-  position: absolute;
-  inset: 0 10px;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  overflow: hidden;
   font-size: 12.5px;
   white-space: nowrap;
 }
@@ -694,7 +691,7 @@ b.money {
 .tx-button[data-state='mining'] .tx-idle,
 .tx-button[data-state='confirmed'] .tx-idle,
 .tx-button[data-state='failed'] .tx-idle {
-  visibility: hidden;
+  display: none;
 }
 
 .tx-button[data-state='failed'] {
@@ -716,6 +713,31 @@ b.money {
 .tx-button[data-state='confirmed'] .tx-line,
 .tx-button[data-state='mining'] .tx-line {
   box-shadow: 0 0 8px var(--c);
+}
+
+/* the button, then (when there is one) the failure reason or the transaction link */
+.tx-wrap {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tx-why {
+  font-size: 12.5px;
+  color: var(--hostile);
+  overflow-wrap: anywhere;
+}
+
+.tx-wrap .tx-link {
+  font-size: 11.5px;
+  color: var(--text-2);
+}
+
+.tx-button[data-state='confirmed'] .tx-phase {
+  color: var(--money);
 }
 
 .stake-button[data-size='lg'] {

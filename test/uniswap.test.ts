@@ -277,7 +277,7 @@ describe('GET /api/uniswap/quote', () => {
   const BASE = 'http://example.com/api/uniswap/quote';
 
   it('validates its query', async () => {
-    for (const q of ['usdc=0&swapper=' + SWAPPER, 'usdc=1.5&swapper=' + SWAPPER, 'usdc=100000001&swapper=' + SWAPPER, 'usdc=1000000&swapper=nope', `usdc=1000000&swapper=${SWAPPER}&tokenIn=DOGE`]) {
+    for (const q of ['usdc=0&swapper=' + SWAPPER, 'usdc=1.5&swapper=' + SWAPPER, 'usdc=100000001&swapper=' + SWAPPER, 'usdc=1000000&swapper=nope', `usdc=1000000&swapper=${SWAPPER}&tokenIn=DOGE`, `usdc=1000000&swapper=${SWAPPER}&tokenIn=${SEPOLIA_USDC}`]) {
       const res = await exports.default.fetch(`${BASE}?${q}`);
       expect(res.status, q).toBe(400);
     }

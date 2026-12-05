@@ -27,10 +27,12 @@ export async function getUniswapQuote(
   const usdc = BigInt(usdcParam);
   if (usdc > MAX_USDC_UNITS) return error(400, `usdc must be at most ${MAX_USDC_UNITS} (the $100 pot cap)`);
   if (!isAddress(swapper)) return error(400, 'swapper must be a 0x address');
-  let tokenIn: Address;
-  if (tokenParam.toUpperCase() === 'ETH') tokenIn = NATIVE;
-  else if (isAddress(tokenParam)) tokenIn = tokenParam;
-  else return error(400, 'tokenIn must be ETH or a token address');
+  // Only ETH for now: /swap_5792 ignores x-permit2-disabled, and its ERC-20 batch
+  // (approve Permit2, then the router) is unproven without a Permit2 signature.
+  if (tokenParam.toUpperCase() !== 'ETH' && tokenParam.toLowerCase() !== NATIVE) {
+    return error(400, 'tokenIn must be ETH (other tokens are not supported yet)');
+  }
+  const tokenIn: Address = NATIVE;
   if (!env.UNISWAP_API_KEY) return error(503, 'Uniswap is not configured');
 
   const api = makeApi(env);

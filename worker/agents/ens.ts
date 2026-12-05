@@ -108,6 +108,8 @@ export interface ProvisionState {
   agentId: string | null;
   /** True for agents spawned at run time (funded by the house, short lease). */
   spawned: boolean;
+  /** A child an agent spawned: the thesis its parent wrote, stored as the `thesis` text record. */
+  thesis?: string;
 }
 
 export interface ProvisionResult {
@@ -125,6 +127,7 @@ export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresA
     context: agentContext({ label: s.label, settings: s.settings, topic: s.topic, parent: s.parent }),
     settings: s.settings,
     parent: s.parent ? fullName(s.parent) : null,
+    ...(s.thesis ? { thesis: s.thesis } : {}),
     ...(s.agentId ? { registration: { chainId: CHAIN_ID, registry: IDENTITY_REGISTRY, agentId: BigInt(s.agentId) } } : {}),
     ...(consent ? { consent } : {}),
     usdc: { chainId: CHAIN_ID, token: SEPOLIA.usdc },

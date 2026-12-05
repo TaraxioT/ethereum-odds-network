@@ -3,7 +3,7 @@
 
 import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
-import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title, TxProgress } from './grid';
+import type { Callout, Champion, JournalEntry, LineageNode, Mark, NameState, Title, TxProgress } from './grid';
 import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
@@ -238,6 +238,10 @@ export interface FleetAgent {
   prunedAt?: number;
   /** Why it was spawned or pruned. */
   reason?: string;
+  /** Where its ENS name stands: a pruned agent whose name still resolves is "left to expire". */
+  nameState?: NameState;
+  /** When its ENS lease ends, if known. */
+  leaseEndsAt?: number;
 }
 
 /** GET /api/fleet */

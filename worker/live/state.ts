@@ -10,7 +10,7 @@ import { FEEDS } from '../../core/feeds';
 import { toBigUnits } from '../../core/money';
 import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
 import { feedsOf } from '../../core/settle';
-import type { Bet, Hex, Offer, Profile } from '../../core/types';
+import { PITCH_MAX, type Bet, type Hex, type Offer, type Profile } from '../../core/types';
 import { takeOptions } from '../book';
 import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
@@ -344,8 +344,25 @@ export class LiveState {
   async people(): Promise<PeopleResponse> {
     await this.touch();
     const dir = new Directory(this.sql);
-    const rows = this.sql.exec<{ address: string }>('SELECT address FROM names ORDER BY name ASC').toArray();
-    return { people: rows.map((r) => dir.summary(r.address)) };
+    const rows = this.sql.exec<{ address: string; name: string }>('SELECT address, name FROM names ORDER BY name ASC, checked_at DESC').toArray();
+    // One entry per name (a name whose wallet changed has a row per address; its record is the name's).
+    const seen = new Set<string>();
+    return { people: rows.filter((r) => !seen.has(r.name) && seen.add(r.name)).map((r) => dir.summary(r.address)) };
+  }
+
+  /** Store an agent's pitch for one of its offers ("o-7"); at most PITCH_MAX characters. */
+  setPitch(offerId: string, pitch: string): void {
+    const id = chainId(offerId, 'o');
+    const text = pitch.trim().slice(0, PITCH_MAX);
+    if (id === null || !text) return;
+    this.sql.exec('INSERT OR REPLACE INTO offer_pitches (offer_id, pitch) VALUES (?, ?)', id, text);
+  }
+
+  /** One name's summary (GET /api/me's profile), or null when the name isn't linked. */
+  async person(name: string): Promise<PersonSummary | null> {
+    const dir = new Directory(this.sql);
+    const row = dir.byName(name);
+    return row ? dir.summary(row.address) : null;
   }
 
   /** GET /api/champions: the Hall, newest first. */

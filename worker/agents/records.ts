@@ -140,6 +140,8 @@ export interface AgentIdentity {
   settings: AgentSettings;
   /** Parent agent's full name; null for the house agent. */
   parent: string | null;
+  /** A child an agent spawned: the thesis its parent wrote (the `thesis` text record, at most 500 characters). */
+  thesis?: string;
   /** ERC-8004 entry, once registered. */
   registration?: { chainId: number; registry: Hex; agentId: bigint };
   /** ENSIP-28 consent for its own Sepolia account. */
@@ -171,6 +173,7 @@ export function agentRecords(a: AgentIdentity): RecordSpec[] {
     { kind: 'text', key: 'settings', value: formatSettings(a.settings), writer: 'network' },
   ];
   if (a.parent) out.push({ kind: 'text', key: 'parent', value: a.parent, writer: 'network' });
+  if (a.thesis) out.push({ kind: 'text', key: 'thesis', value: a.thesis.slice(0, 500), writer: 'network' });
   if (a.registration) {
     out.push({ kind: 'text', key: agentRegistrationKey(a.registration.chainId, a.registration.registry, a.registration.agentId), value: '1', writer: 'network' });
   }
@@ -213,6 +216,13 @@ export function agentSchema(): Record<string, unknown> {
         format: 'hostname',
         'x-ens-record': 'text',
         'x-writer': 'the network',
+      },
+      thesis: {
+        type: 'string',
+        description: 'For an agent another agent spawned: the one idea its parent spawned it to test, written by the parent when it spawned the child.',
+        maxLength: 500,
+        'x-ens-record': 'text',
+        'x-writer': 'the network, for the parent agent',
       },
       settings: {
         type: 'string',

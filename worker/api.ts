@@ -4,6 +4,7 @@
 // DATA=live reads come from the chain read model in worker/live (writes: 501 until built).
 
 import type {
+  Balances,
   BetResponse,
   BoardResponse,
   FeedInfo,
@@ -217,15 +218,42 @@ export function getPrices(env: Env, url: URL): Promise<Response> {
   });
 }
 
+/** What every fixtures person starts with, in dollars (their USDC before the sample history). */
+export const FIXTURE_START_USDC = 200;
+
+/**
+ * A fixtures person's balances: USDC is FIXTURE_START_USDC plus their record's net, less what is
+ * escrowed right now (the untaken part of their open offers, their stakes in live bets and live side
+ * bets), never below zero. ETH is a fixed 0.05 for gas-free display.
+ */
+export function fixtureBalances(state: BookState, name: string): Balances {
+  let usdc = usd(FIXTURE_START_USDC) + toBigUnits(state.people[name]?.record.net ?? '0');
+  for (const o of state.book.offers.values()) {
+    if (o.offerer.ensName !== name || !openNow(o, state.now)) continue;
+    const T = toBigUnits(o.takerStake);
+    const left = T - toBigUnits(o.takenStake ?? '0');
+    if (T > 0n && left > 0n) usdc -= (toBigUnits(o.offererStake) * left) / T;
+  }
+  for (const b of state.book.bets.values()) {
+    if (b.status !== 'live') continue;
+    if (b.offer.offerer.ensName === name) usdc -= toBigUnits(b.offer.offererStake);
+    if (b.taker.ensName === name) usdc -= toBigUnits(b.offer.takerStake);
+    for (const e of state.book.sidePools.get(b.id)?.entries ?? []) if (e.party.ensName === name) usdc -= toBigUnits(e.amount);
+  }
+  return { eth: '50000000000000000', usdc: toUnitsString(usdc > 0n ? usdc : 0n) };
+}
+
 /** GET /api/me */
 export async function getMe(request: Request, env: Env): Promise<Response> {
   const user = sessionUser(request, env);
   let profile = null;
+  let balances: Balances | undefined;
   if (user && env.DATA === 'fixtures') {
     const state = await loadBook(env);
     profile = state.people[user.ensName] ?? null;
+    balances = fixtureBalances(state, user.ensName);
   }
-  const body: MeResponse = { user, profile, testLogin: testLoginEnabled(env), data: env.DATA };
+  const body: MeResponse = { user, profile, testLogin: testLoginEnabled(env), data: env.DATA, ...(balances ? { balances } : {}) };
   return json(body);
 }
 

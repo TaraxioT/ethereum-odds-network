@@ -5,6 +5,7 @@ import { getAddress, type Hex } from 'viem';
 import type { PersonSummary } from '../../core/api';
 import { toBigUnits, toUnitsString } from '../../core/money';
 import type { Bet, Offer, OfferParams, Party, ProfileRecord, SidePool } from '../../core/types';
+import { EMPTY_RECORD } from '../../core/odds-record';
 import { parseOddsRecord, shortAddress } from './decode';
 import type { BetRow, NameRow, OfferRow, SideRow } from './schema';
 
@@ -20,7 +21,7 @@ export function chainId(id: string, prefix: 'o' | 'b'): number | null {
   return m ? Number(m[1]) : null;
 }
 
-export const EMPTY_RECORD: ProfileRecord = { bets: 0, won: 0, lost: 0, net: '0' };
+export { EMPTY_RECORD };
 
 /** Looks up names and records; the indexer and the read API share one per call. */
 export class Directory {
@@ -38,9 +39,17 @@ export class Directory {
     return this.sql.exec<NameRow>('SELECT * FROM names WHERE name = ? ORDER BY checked_at DESC LIMIT 1', name).toArray()[0] ?? null;
   }
 
+  /**
+   * The odds-record text for an account: its name's ENS odds-record (`name_records`, the same value the
+   * Records tab reads), else the last text the record hook wrote for this address.
+   */
   recordText(address: string): string | null {
     const a = address.toLowerCase();
-    if (!this.recs.has(a)) this.recs.set(a, this.sql.exec<{ text: string }>('SELECT text FROM records WHERE address = ?', a).toArray()[0]?.text ?? null);
+    if (!this.recs.has(a)) {
+      const name = this.nameRow(a)?.name;
+      const byName = name ? this.sql.exec<{ text: string | null }>('SELECT text FROM name_records WHERE name = ?', name).toArray()[0] : undefined;
+      this.recs.set(a, byName ? byName.text : (this.sql.exec<{ text: string }>('SELECT text FROM records WHERE address = ?', a).toArray()[0]?.text ?? null));
+    }
     return this.recs.get(a) ?? null;
   }
 
@@ -48,6 +57,11 @@ export class Directory {
     const checksum = getAddress(address) as Hex;
     const row = this.nameRow(address);
     return { ensName: row?.name ?? shortAddress(checksum), address: checksum, kind: row?.kind ?? 'person' };
+  }
+
+  /** The offerer's pitch for chain offer `id`, if it wrote one. */
+  pitch(id: number): string | null {
+    return this.sql.exec<{ pitch: string }>('SELECT pitch FROM offer_pitches WHERE offer_id = ?', id).toArray()[0]?.pitch ?? null;
   }
 
   displayName(address: string): string {
@@ -95,7 +109,13 @@ export function toOffer(row: OfferRow, dir: Directory, now: number): Offer | nul
     createdAt: row.created_at,
     ...(row.challenge_to ? { challengeTo: dir.displayName(row.challenge_to) } : {}),
     ...(taken > 0n ? { takenStake: toUnitsString(taken) } : {}),
+    ...pitchOf(dir, row.id),
   };
+}
+
+function pitchOf(dir: Directory, id: number): { pitch?: string } {
+  const p = dir.pitch(id);
+  return p ? { pitch: p } : {};
 }
 
 export function toBet(row: BetRow, offer: OfferRow, dir: Directory, startPrices?: Record<string, number>): Bet | null {

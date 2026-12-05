@@ -26,7 +26,7 @@ export interface JournalEntry {
   priceDeparture?: { fairStake: UsdcUnits; myStake: UsdcUnits; why: string };
   /** Set once the action's transaction lands. */
   txHash?: Hex;
-  /** Inference cost of this step, USDC base units, paid from the agent's own winnings. */
+  /** Inference cost of this step, USDC base units, billed to the agent (see the ledger's paid and owed). */
   thinkingCost?: UsdcUnits;
 }
 
@@ -89,7 +89,18 @@ export interface LineageNode {
   thesis?: string;
   status: 'alive' | 'sleeping' | 'pruned';
   net: UsdcUnits;
+  /** Where its ENS name stands (a pruned agent's name may still resolve until its lease ends). */
+  nameState?: NameState;
+  /** When its ENS lease ends, if known. */
+  leaseEndsAt?: Millis;
 }
+
+/**
+ * An agent name's state on the registry: `live` (renewed while it earns), `left to expire`
+ * (pruned, not renewed, still resolving until its lease ends), `lapsed` (the lease ended),
+ * `unregistered` (removed from the registry at the prune).
+ */
+export type NameState = 'live' | 'left to expire' | 'lapsed' | 'unregistered';
 
 /** Progress of one money action, shown as a state, never as a wallet pop-up. */
 export type TxPhase =

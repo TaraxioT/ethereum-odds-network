@@ -31,7 +31,8 @@ export interface EventPayloads {
   'sidebet.placed': { betId: string; party: Party; side: 'yes' | 'no'; amount: UsdcUnits } & ChainRef;
   'bet.settled': { betId: string; outcome: Outcome; payout: UsdcUnits; txHash?: Hex } & ChainRef;
   'bet.refunded': { betId: string; reason: string; txHash?: Hex } & ChainRef;
-  'record.written': { name: string; key: string; value: string; txHash?: Hex } & ChainRef;
+  /** `previous` is the record's value just before this write (absent when unknown or unset). */
+  'record.written': { name: string; key: string; value: string; previous?: string; txHash?: Hex } & ChainRef;
   'payout.claimable': { betId: string; to: string; amount: UsdcUnits } & ChainRef;
   follow: { from: string; to: string };
   unfollow: { from: string; to: string };
@@ -54,7 +55,7 @@ export interface EventPayloads {
   'agent.thought': JournalEntry;
   /** The transaction a journal entry led to landed (or failed). */
   'agent.landed': { agent: string; entryId: string; ok: boolean; txHash?: Hex; error?: string };
-  /** An agent paid for its own thinking from its winnings (USDC sent to the network). */
+  /** An agent paid (part of) its thinking bill: USDC sent from its own wallet to the network. `owedAfter` is what it still owes. */
   'agent.paid': { agent: string; amount: UsdcUnits; txHash?: Hex; owedAfter: UsdcUnits };
   /** A directed offer with a public line: only `to` may take it until `exclusiveUntil`. */
   'callout.sent': Callout;

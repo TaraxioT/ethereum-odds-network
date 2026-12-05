@@ -139,6 +139,25 @@ export class EventLog extends DurableObject<Env> {
     return stored;
   }
 
+  // ---- last-good snapshots of slow reads (worker/snapshot.ts) -----------------
+
+  private snapshotsReady = false;
+  private snapshotTable(): void {
+    if (this.snapshotsReady) return;
+    this.ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS snapshots (key TEXT PRIMARY KEY, at INTEGER NOT NULL, data TEXT NOT NULL)');
+    this.snapshotsReady = true;
+  }
+
+  snapshotGet(key: string): { at: number; data: string } | null {
+    this.snapshotTable();
+    return this.ctx.storage.sql.exec<{ at: number; data: string }>('SELECT at, data FROM snapshots WHERE key = ?', key).toArray()[0] ?? null;
+  }
+
+  snapshotPut(key: string, at: number, data: string): void {
+    this.snapshotTable();
+    this.ctx.storage.sql.exec('INSERT OR REPLACE INTO snapshots (key, at, data) VALUES (?, ?, ?)', key, at, data);
+  }
+
   // ---- DATA=live: the chain read model (worker/live) ------------------------
 
   /** The live read model, created on first use (tests pass a fake chain and fetch). */
@@ -183,6 +202,14 @@ export class EventLog extends DurableObject<Env> {
   }
   livePeople() {
     return this.liveRead((l) => l.people());
+  }
+  /** An agent's one-line pitch for its offer (stored off chain, returned with the offer). */
+  setOfferPitch(offerId: string, pitch: string): void {
+    if (this.env.DATA !== 'live') return;
+    this.liveState().setPitch(offerId, pitch);
+  }
+  livePerson(name: string) {
+    return this.liveRead((l) => l.person(name));
   }
   liveChampions() {
     return this.liveRead((l) => l.champions());

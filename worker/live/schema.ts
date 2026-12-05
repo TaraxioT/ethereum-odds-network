@@ -65,6 +65,18 @@ export const LIVE_SCHEMA = [
     updated_at INTEGER NOT NULL,
     tx TEXT
   )`,
+  // Each name's ENS odds-record as the Universal Resolver serves it (what the Records tab shows):
+  // the one source of a name's record. Written on every RecordUpdated and re-read in the background.
+  // An agent's one-line pitch for its offer (off chain; core/types.ts Offer.pitch).
+  `CREATE TABLE IF NOT EXISTS offer_pitches (
+    offer_id INTEGER PRIMARY KEY,
+    pitch TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS name_records (
+    name TEXT PRIMARY KEY,
+    text TEXT,
+    read_at INTEGER NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS prices (
     symbol TEXT NOT NULL,
     t INTEGER NOT NULL,

@@ -8,6 +8,7 @@ import { SEPOLIA } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { getMe } from '../api';
 import { NAMES_NAME } from '../durable/names';
+import { LIVE_LOG_NAME } from '../durable/event-log';
 import { bearerMatches, error, json } from '../http';
 import { ensureWallet, testUserLabel } from '../wallets';
 import { balancesOf } from '../live/pay';
@@ -138,8 +139,15 @@ export async function getMeWithName(request: Request, env: Env): Promise<Respons
     body.nameReady = true;
   }
   if (env.DATA === 'live') {
-    const balances = await balancesOf(env, base.user.address);
+    // The signed-in name's record: the same ENS odds-record every other surface reads.
+    const [balances, person] = await Promise.all([
+      balancesOf(env, base.user.address),
+      env.EVENT_LOG.getByName(LIVE_LOG_NAME)
+        .livePerson(base.user.ensName)
+        .catch(() => null),
+    ]);
     if (balances) body.balances = balances;
+    if (person?.ok && person.value) body.profile = person.value;
   }
   return json(body);
 }

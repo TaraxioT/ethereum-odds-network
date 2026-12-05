@@ -39,6 +39,8 @@ export interface IndexResult {
 const CURSOR = 'cursor';
 /** How often a name's `class` record is re-read (it rarely changes). */
 const NAME_TTL = 6 * 60 * 60_000;
+/** How often a name's `odds-record` is re-read in the background (writes are indexed as they happen). */
+export const RECORD_TTL = 5 * 60_000;
 
 export function cursorOf(sql: SqlStorage, deployBlock: bigint): bigint {
   const v = getMeta(sql, CURSOR);
@@ -50,6 +52,8 @@ interface Prepared {
   ts: number;
   name?: { name: string; kind: 'agent' | 'person' | null; description: string | null };
   record?: string | null;
+  /** The odds-record just before this write (read at the block before), when it could be read. */
+  previous?: string | null;
 }
 
 export class Indexer {
@@ -155,14 +159,13 @@ export class Indexer {
       // Read the record back from ENS (what everyone else sees); the hook's text is the fallback.
       const row = new Directory(this.sql).nameRow(d.args.account);
       let back: string | null = null;
+      let previous: string | null | undefined;
       if (row) {
-        try {
-          back = await this.chain.text(row.name, 'odds-record');
-        } catch {
-          back = null;
-        }
+        const [now, before] = await Promise.allSettled([this.chain.text(row.name, 'odds-record'), this.chain.text(row.name, 'odds-record', d.block - 1n)]);
+        back = now.status === 'fulfilled' ? now.value : null;
+        if (before.status === 'fulfilled') previous = before.value;
       }
-      return { ts, record: back };
+      return { ts, record: back, ...(previous !== undefined ? { previous } : {}) };
     }
     return { ts };
   }
@@ -286,11 +289,16 @@ export class Indexer {
         if (!d.args.written) return [];
         const account = d.args.account.toLowerCase();
         const value = d.args.text;
+        // The value before this write: read at the block before, else the last one we stored for the name.
+        const name = dir.nameRow(account)?.name ?? null;
+        const stored = name ? sql.exec<{ text: string | null }>('SELECT text FROM name_records WHERE name = ?', name).toArray()[0]?.text : undefined;
+        const previous = prep.previous !== undefined ? prep.previous : (stored ?? dir.recordText(account));
         sql.exec('INSERT OR REPLACE INTO records (address, text, updated_at, tx) VALUES (?, ?, ?, ?)', account, prep.record ?? value, ts, tx);
+        if (name) sql.exec('INSERT OR REPLACE INTO name_records (name, text, read_at) VALUES (?, ?, ?)', name, prep.record ?? value, ts);
         // The settlement this write belongs to (RecordWritten follows in the same transaction).
         const written = sameTx.find((x) => x.name === 'RecordWritten' && x.args.account.toLowerCase() === account) as Extract<DecodedLog, { name: 'RecordWritten' }> | undefined;
         if (written) sql.exec('UPDATE bets SET record_after = ? WHERE id = ?', value, Number(written.args.betId));
-        return [{ ts, type: 'record.written', data: { name: dir.displayName(account), key: 'odds-record', value, txHash: tx } }];
+        return [{ ts, type: 'record.written', data: { name: dir.displayName(account), key: 'odds-record', value, ...(previous && previous !== value ? { previous } : {}), txHash: tx } }];
       }
       case 'RecordWritten':
       case 'RecordWriteFailed':
@@ -379,6 +387,27 @@ export class Indexer {
     for (const r of stale) {
       const [cls, description] = await Promise.all([this.chain.text(r.name, 'class'), this.chain.text(r.name, 'description')]);
       this.sql.exec('UPDATE names SET kind = ?, description = ?, checked_at = ? WHERE address = ?', kindOf(cls), description, now, r.address);
+    }
+    await this.refreshRecords(now, max);
+  }
+
+  /**
+   * Re-read names' ENS odds-record (never read first, then the oldest). Writes are indexed as they
+   * happen; this catches what the hook's logs can't show (a record written for a wallet the name
+   * no longer uses, a name linked before the indexer saw it).
+   */
+  async refreshRecords(now: number, max = 3): Promise<void> {
+    const due = this.sql
+      .exec<{ name: string }>(
+        `SELECT n.name AS name FROM (SELECT DISTINCT name FROM names) n LEFT JOIN name_records r ON r.name = n.name
+         WHERE r.read_at IS NULL OR r.read_at < ? ORDER BY COALESCE(r.read_at, 0) LIMIT ?`,
+        now - RECORD_TTL,
+        max,
+      )
+      .toArray();
+    for (const r of due) {
+      const text = await this.chain.text(r.name, 'odds-record');
+      this.sql.exec('INSERT OR REPLACE INTO name_records (name, text, read_at) VALUES (?, ?, ?)', r.name, text, now);
     }
   }
 

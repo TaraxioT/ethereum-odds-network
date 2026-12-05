@@ -5,6 +5,7 @@ import { AGENTS_NAME } from '../durable/agents';
 import { bearerMatches, error, json } from '../http';
 import { testLoginEnabled } from '../session';
 import { agentSchema } from './records';
+import { liveSnapshot, snapshot } from '../snapshot';
 
 const agents = (env: Env) => env.AGENTS.getByName(AGENTS_NAME);
 
@@ -21,9 +22,13 @@ export async function registrationDoc(env: Env, label: string): Promise<Response
   return json(doc, { headers: { 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } });
 }
 
-/** GET /api/fleet in DATA=live. */
-export async function liveFleet(env: Env): Promise<Response> {
-  return json(await agents(env).fleet());
+/**
+ * GET /api/fleet in DATA=live, from a last-good snapshot (worker/snapshot.ts): fresh for 8 s, the
+ * Agents object waited on for at most 1.5 s, otherwise refreshed in the background.
+ */
+export async function liveFleet(env: Env, ctx?: ExecutionContext): Promise<Response> {
+  const fleet = await snapshot(liveSnapshot(env, ctx, 'fleet', 8_000), () => agents(env).fleet());
+  return json({ ...fleet, now: Date.now() });
 }
 
 /** POST /dev/fleet/tick in DATA=live: one forced review step (spawn, prune or copy) on the next tick. */

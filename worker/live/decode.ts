@@ -175,25 +175,8 @@ export function decodeParams(source: Hex, params: Hex): OfferParams | null {
   return null;
 }
 
-/** Parse an `odds-record` text ("v1 bets=3 won=2 lost=1 net=+0.98") into a ProfileRecord. */
-export function parseOddsRecord(text: string | null | undefined): { bets: number; won: number; lost: number; net: string } | null {
-  if (!text) return null;
-  const fields = Object.fromEntries(
-    text
-      .trim()
-      .split(/\s+/)
-      .map((kv) => kv.split('=') as [string, string | undefined])
-      .filter(([, v]) => v !== undefined),
-  ) as Record<string, string>;
-  const int = (k: string) => (/^\d+$/.test(fields[k] ?? '') ? Number(fields[k]) : null);
-  const bets = int('bets');
-  const won = int('won');
-  const lost = int('lost');
-  const net = /^([+-]?)(\d+)(?:\.(\d{1,6}))?$/.exec(fields.net ?? '');
-  if (bets === null || won === null || lost === null || !net) return null;
-  const units = BigInt(net[2]!) * 1_000_000n + BigInt((net[3] ?? '').padEnd(6, '0') || '0');
-  return { bets, won, lost, net: (net[1] === '-' && units !== 0n ? -units : units).toString() };
-}
+/** Parse an `odds-record` text (one parser for the Worker and the web app: core/odds-record.ts). */
+export { parseOddsRecord } from '../../core/odds-record';
 
 /** "0xB2b6…C30E": how an account without a name is shown. */
 export function shortAddress(address: string): string {

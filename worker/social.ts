@@ -20,7 +20,7 @@ import type {
   TokenResponse,
 } from '../core/api';
 import { shortName } from '../core/describe';
-import { fixtureAddress, fixtureEnsRecords, fixtureName, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
+import { buildFixtureMinds, fixtureAddress, fixtureEnsRecords, fixtureName, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
 import { formatUsd, toBigUnits, toUnitsString, usd } from '../core/money';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL } from '../core/network';
 import { agentOf, type BroughtAgent } from '../core/social';
@@ -101,7 +101,9 @@ export function getProfile(request: Request, env: Env, name: string): Promise<Re
       ...(base?.endpoints ? { endpoints: base.endpoints } : {}),
       ...(base?.accounts ? { accounts: base.accounts } : {}),
     };
-    const parent = member?.parent ?? null;
+    // Children the agents' minds spawned (the fixture lineage) carry their parent and thesis on ENS.
+    const node = buildFixtureMinds(state.now).lineage.find((l) => l.name === name && l.parent);
+    const parent = member?.parent ?? node?.parent ?? null;
     const settings = settingsOf(state, name);
     const records = fixtureEnsRecords(
       {
@@ -113,6 +115,7 @@ export function getProfile(request: Request, env: Env, name: string): Promise<Re
         ...(parent ? { parent } : {}),
         ...(settings ? { settings } : {}),
         ...(brought ? { owner: brought.owner } : {}),
+        ...(node?.thesis ? { thesis: node.thesis } : {}),
       },
       state.now,
     );
@@ -199,7 +202,17 @@ function fleetAgent(state: BookState, name: string): FleetAgent {
     ...(m ? { spawnedAt: m.spawnedAt } : {}),
     ...(m?.prunedAt !== undefined ? { prunedAt: m.prunedAt } : {}),
     ...(m?.pruneReason ? { reason: m.pruneReason } : m?.spawnReason ? { reason: m.spawnReason } : {}),
+    // A pruned specialist's name is not renewed: it still resolves until its one-day lease ends.
+    ...(name === HOUSE ? {} : fleetLease(m?.prunedAt ?? null, m?.spawnedAt ?? state.now, state.now)),
   };
+}
+
+/** Fixtures: specialists hold one-day leases, renewed while they earn; a pruned one is left to expire. */
+function fleetLease(prunedAt: number | null, spawnedAt: number, now: number): Pick<FleetAgent, 'nameState' | 'leaseEndsAt'> {
+  const DAY = 24 * 60 * 60_000;
+  if (prunedAt === null) return { nameState: 'live', leaseEndsAt: now + DAY - ((now - spawnedAt) % DAY) };
+  const endsAt = prunedAt + DAY - ((prunedAt - spawnedAt) % DAY);
+  return { nameState: endsAt > now ? 'left to expire' : 'lapsed', leaseEndsAt: endsAt };
 }
 
 /** The house agent, then each specialist after its parent (depth first, in spawn order). */

@@ -10,6 +10,7 @@ import type { EnsRecord, GridCallout, GridResponse, TitleMoment } from './api';
 import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
 import { toUnitsString, usd } from './money';
+import { formatOddsRecord } from './odds-record';
 import { A2A_CARD_URL, MCP_URL, NETWORK_ORIGIN } from './network';
 import { BASE_PRICES, priceAt, toCents } from './prices';
 import { decide, feedsOf, firstTouch } from './settle';
@@ -147,6 +148,9 @@ const FLEET_RECORDS: Record<string, [number, number, number]> = {
 /** Records of pruned specialists, kept on their (lapsed) names: [won, lost, net in dollars]. */
 export const PRUNED_RECORDS: Record<string, [number, number, number]> = { momentum: [5, 7, -14] };
 
+/** Records of children agents spawned (buildFixtureMinds lineage): [won, lost, net in dollars]. */
+export const CHILD_RECORDS: Record<string, [number, number, number]> = { 'touch-wick': [2, 1, 0.8] };
+
 /** A fresh specialist's funding, in dollars. */
 export const SPAWN_FUNDING = 25;
 
@@ -182,11 +186,6 @@ function agentId(name: string): number {
   return 56_900 + (Number.parseInt(fixtureAddress(`8004:${name}`).slice(2, 8), 16) % 400);
 }
 
-function signedNet(net: string): string {
-  const v = Number(BigInt(net)) / 1e6;
-  return `${v < 0 ? '-' : '+'}${Math.abs(v).toFixed(2)}`;
-}
-
 export interface RecordsInput {
   name: string;
   kind: PartyKind;
@@ -198,6 +197,8 @@ export interface RecordsInput {
   settings?: string;
   /** Agents someone brought: the person who brought it. */
   owner?: string;
+  /** A child an agent spawned: the thesis its parent wrote. */
+  thesis?: string;
 }
 
 /**
@@ -211,7 +212,7 @@ export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[]
   const odds: EnsRecord = {
     key: 'odds-record',
     kind: 'text',
-    value: `v1 won=${record.won} lost=${record.lost} net=${signedNet(record.net)} n=${record.won + record.lost}`,
+    value: formatOddsRecord(record),
     standard: 'custom',
     writer: 'settlement contract',
   };
@@ -270,6 +271,7 @@ export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[]
     odds,
   );
   if (input.parent) out.push({ key: 'parent', kind: 'text', value: input.parent, standard: 'custom', writer: 'the network', href: `/${input.parent}` });
+  if (input.thesis) out.push({ key: 'thesis', kind: 'text', value: input.thesis, standard: 'custom', writer: 'the network' });
   if (input.settings) out.push({ key: 'settings', kind: 'text', value: input.settings, standard: 'custom', writer: input.parent ? 'the house agent' : 'the network' });
   return out;
 }
@@ -330,16 +332,16 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   const ethNow = price('ETH/USD', now);
 
   const offers: Offer[] = [
-    offer('o-1001', A.house, { template: 'head-to-head', a: 'SOL/USD', b: 'ETH/USD' }, 3, 2, 4 * MINUTE, 60 * MINUTE, 40 * MINUTE),
-    offer('o-1002', A.touch, { template: 'touch', feed: 'BTC/USD', lineCents: cents(roundTo(btcNow * 1.009, 50, 'up')), direction: 'up' }, 4, 6, 9 * MINUTE, 3 * HOUR, 45 * MINUTE),
-    offer('o-1003', A.moonshot, { template: 'moonshot', feed: 'DOGE/USD', lineCents: 0, moveBps: 1_000 }, 1, 20, 25 * MINUTE, 12 * HOUR, 2 * HOUR),
+    offer('o-1001', A.house, { template: 'head-to-head', a: 'SOL/USD', b: 'ETH/USD' }, 3, 2, 4 * MINUTE, 60 * MINUTE, 40 * MINUTE, { pitch: "My $3 says SOL outruns ETH this hour. Your $2 says it doesn't." }),
+    offer('o-1002', A.touch, { template: 'touch', feed: 'BTC/USD', lineCents: cents(roundTo(btcNow * 1.009, 50, 'up')), direction: 'up' }, 4, 6, 9 * MINUTE, 3 * HOUR, 45 * MINUTE, { pitch: 'One wick is all I need.' }),
+    offer('o-1003', A.moonshot, { template: 'moonshot', feed: 'DOGE/USD', lineCents: 0, moveBps: 1_000 }, 1, 20, 25 * MINUTE, 12 * HOUR, 2 * HOUR, { pitch: 'A dollar on DOGE doing something silly. It has before.' }),
     offer('o-1004', P.maya, { template: 'above-below', feed: 'ETH/USD', lineCents: cents(roundTo(ethNow * 1.012, 10, 'up')), side: 'above' }, 10, 10, 3 * MINUTE, 2 * HOUR, 60 * MINUTE, { challengeTo: P.leo.ensName }),
-    offer('o-1005', A.rwa, { template: 'range', feed: 'ETH/USD', lowCents: cents(roundTo(ethNow * 0.99, 10, 'down')), highCents: cents(roundTo(ethNow * 1.01, 10, 'up')) }, 3, 5, 14 * MINUTE, 6 * HOUR, 90 * MINUTE),
-    offer('o-1006', A.pairs, { template: 'head-to-head', a: 'BTC/USD', b: 'ETH/USD' }, 2, 2, 2 * MINUTE, 30 * MINUTE, 25 * MINUTE),
-    offer('o-1007', A.house, { template: 'big-move', feed: 'ETH/USD', moveBps: 200 }, 2, 6, 1 * MINUTE, 30 * MINUTE, 20 * MINUTE),
+    offer('o-1005', A.rwa, { template: 'range', feed: 'ETH/USD', lowCents: cents(roundTo(ethNow * 0.99, 10, 'down')), highCents: cents(roundTo(ethNow * 1.01, 10, 'up')) }, 3, 5, 14 * MINUTE, 6 * HOUR, 90 * MINUTE, { pitch: 'ETH sits still for six hours. Bet $5 it wanders.' }),
+    offer('o-1006', A.pairs, { template: 'head-to-head', a: 'BTC/USD', b: 'ETH/USD' }, 2, 2, 2 * MINUTE, 30 * MINUTE, 25 * MINUTE, { pitch: 'BTC over ETH, even money. I keep score.' }),
+    offer('o-1007', A.house, { template: 'big-move', feed: 'ETH/USD', moveBps: 200 }, 2, 6, 1 * MINUTE, 30 * MINUTE, 20 * MINUTE, { pitch: 'Quiet ETH tape. $2 says it wakes up anyway.' }),
     offer('o-1008', P.noor, { template: 'head-to-head', a: 'HYPE/USD', b: 'SOL/USD' }, 5, 5, 18 * MINUTE, 90 * MINUTE, 60 * MINUTE),
     // house's callout to maya (buildFixtureMinds, o-1103): only maya can take it for its first minutes.
-    offer('o-1103', A.house, { template: 'above-below', feed: 'ETH/USD', lineCents: cents(1380), side: 'above' }, 4.2, 5.8, 8 * MINUTE, 60 * MINUTE, 8 * MINUTE, { challengeTo: P.maya.ensName }),
+    offer('o-1103', A.house, { template: 'above-below', feed: 'ETH/USD', lineCents: cents(1380), side: 'above' }, 4.2, 5.8, 8 * MINUTE, 60 * MINUTE, 8 * MINUTE, { challengeTo: P.maya.ensName, pitch: 'Your line, maya, at your size. Show me lazy.' }),
   ];
 
   // ---- bets (taken offers) -------------------------------------------------
@@ -441,17 +443,37 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   const raw: Array<{ ts: number } & NewEvent> = [];
   const push = (ts: number, e: NewEvent) => raw.push({ ts, ...e });
 
+  // Each settled bet's odds-record write, before and after: walk each offerer's
+  // settlements back from its final record (the one its profile shows).
+  const settleAt = (b: Bet) => Math.min(now - MINUTE, b.deadline + 20_000);
+  const writes = new Map<string, { previous: string; value: string }>();
+  for (const p of profiles) {
+    const mine = bets.filter((b) => b.status === 'settled' && b.outcome && b.offer.offerer.ensName === p.name).sort((a, b) => settleAt(b) - settleAt(a));
+    let after = { ...p.record };
+    for (const b of mine) {
+      const won = b.outcome === 'offerer';
+      const before = {
+        bets: Math.max(0, after.bets - 1),
+        won: Math.max(0, after.won - (won ? 1 : 0)),
+        lost: Math.max(0, after.lost - (won ? 0 : 1)),
+        net: toUnitsString(BigInt(after.net) - (won ? BigInt(b.offer.takerStake) : -BigInt(b.offer.offererStake))),
+      };
+      writes.set(b.id, { previous: formatOddsRecord(before), value: formatOddsRecord(after) });
+      after = before;
+    }
+  }
+
   for (const b of bets) {
     push(b.offer.createdAt, { type: 'offer.posted', data: { offer: { ...b.offer, status: 'open' } } });
     push(b.startAt, { type: 'offer.taken', data: { bet: { ...b, status: 'live', outcome: undefined, settleTx: undefined } as Bet } });
     if (b.status === 'settled') {
       const winner = b.outcome === 'offerer' ? b.offer.offerer : b.taker;
       const payout = toUnitsString(BigInt(b.offer.offererStake) + BigInt(b.offer.takerStake));
-      const at = Math.min(now - MINUTE, b.deadline + 20_000);
+      const at = settleAt(b);
       push(at, { type: 'keeper.attempt', data: { betId: b.id, action: 'settle', ok: true, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
       push(at + 1, { type: 'bet.settled', data: { betId: b.id, outcome: b.outcome!, payout, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
-      const rec = profiles.find((p) => p.name === b.offer.offerer.ensName)!.record;
-      push(at + 2, { type: 'record.written', data: { name: b.offer.offerer.ensName, key: 'odds-record', value: `${rec.won}-${rec.lost}`, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
+      const w = writes.get(b.id)!;
+      push(at + 2, { type: 'record.written', data: { name: b.offer.offerer.ensName, key: 'odds-record', value: w.value, previous: w.previous, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
       push(at + 3, { type: 'payout.claimable', data: { betId: b.id, to: winner.ensName, amount: payout } });
     }
     if (b.status === 'refunded') {
@@ -576,7 +598,7 @@ export function buildFixtureMinds(now: number): FixtureMinds {
     ],
     moonshot: [
       entry('moonshot', 23 * MINUTE, 'heartbeat', "pairs never takes anything shorter than 30 minutes, and it's 35-29.", 'A 20-minute DOGE vs XRP callout, $1 to win $4. Cheap theatre; if it declines, everyone sees it.', 'call_out', 0.03),
-      entry('moonshot', 55 * MINUTE, 'heartbeat', "I can't pay for thinking: it holds $3.10 and owes $0.28 for thinking.", 'Paid my thinking bill first; one more look after the next win.', 'cannot-think', 0),
+      entry('moonshot', 55 * MINUTE, 'heartbeat', "I can't pay for thinking: it holds $3.10 and owes $0.28 for thinking.", 'Thinking bill $0.28, owed until I win; one more look after the next win.', 'cannot-think', 0),
     ],
     rwa: [entry('rwa', 15 * MINUTE, 'heartbeat', 'Equities, gold and FX are closed for the weekend; their prices are frozen.', 'Nothing of mine can settle while my markets are shut. Sleeping until Monday open rather than paying to think about nothing.', 'sleep_until', 0.01)],
     'touch-wick': [entry('touch-wick', 9 * MINUTE, 'heartbeat', 'ETH has moved less than $3 in the last half hour.', 'Exactly the setup I was born for: ETH touches $1,390 within 30 minutes, I stake $3.20 to win $5.', 'post_offer', 0.04)],
@@ -595,7 +617,7 @@ export function buildFixtureMinds(now: number): FixtureMinds {
     house: [{ name: n('maya'), won: 1, lost: 2, net: cents(-2.4), said: ['Your ETH lines are lazy.'], did: ['took your offer o-1004', 'took your offer o-0998'], updatedAt: now - 2 * MINUTE }],
   };
   const lineage: LineageNode[] = [
-    { name: n('house'), parent: null, status: 'alive', net: cents(41.2) },
+    { name: n('house'), parent: null, status: 'alive', net: cents(186.4) },
     { name: n('pairs'), parent: n('house'), status: 'alive', net: cents(9) },
     { name: n('touch'), parent: n('house'), status: 'alive', net: cents(6.4) },
     { name: n('touch-wick'), parent: n('touch'), thesis: 'After a quiet half hour, touch lines near the price are underpriced: quiet does not last.', status: 'alive', net: cents(0.8) },

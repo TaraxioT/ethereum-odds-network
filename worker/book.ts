@@ -5,15 +5,17 @@
 // Writes are compare-and-append on the log, retried on a conflict.
 
 import type { PersonSummary } from '../core/api';
+import type { LineageNode } from '../core/grid';
 import { foldBook, type Book } from '../core/book';
 import { describeQuestion, shortName } from '../core/describe';
 import type { EventEnvelope, NewEvent } from '../core/events';
 import { foldSocial, type Social } from '../core/social';
-import { buildFixtures, fakeTx, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
+import { buildFixtures, CHILD_RECORDS, fakeTx, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
 import { toBigUnits, toUnitsString, usd } from '../core/money';
 import { marketOpenAt, priceAt, toCents } from '../core/prices';
 import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
-import type { Bet, Offer, OfferParams, Party, UsdcUnits } from '../core/types';
+import { EMPTY_RECORD, formatOddsRecord } from '../core/odds-record';
+import { pitchFrom, type Bet, type Offer, type OfferParams, type Party, type ProfileRecord, type UsdcUnits } from '../core/types';
 import { EVENT_LOG_NAME } from './durable/event-log';
 
 const MINUTE = 60_000;
@@ -72,6 +74,11 @@ function peopleOf(fx: Fixtures, book: Book, social: Social): Record<string, Pers
     return { name, kind: 'agent', record: { bets: won + lost, won, lost, net: toUnitsString(usd(net)) } };
   };
   for (const m of social.fleet.values()) out[m.name] ??= blank(m.name);
+  // Children the agents spawned (the lineage in buildFixtureMinds) carry their own records.
+  for (const [label, [won, lost, net]] of Object.entries(CHILD_RECORDS)) {
+    const name = fixtureParty(label, 'agent').ensName;
+    out[name] ??= { name, kind: 'agent', record: { bets: won + lost, won, lost, net: toUnitsString(usd(net)) } };
+  }
   for (const a of social.brought.values()) out[a.name] ??= blank(a.name);
   const seeded = new Set(fx.bets.map((b) => b.id));
   for (const b of book.bets.values()) {
@@ -98,18 +105,39 @@ function stateFrom(events: EventEnvelope[], anchor: number, now: number, book: B
   return { events, anchor, now, book, fixtures, people: peopleOf(fixtures, book, social), social, price };
 }
 
+/** Lineage nets from the same records every other surface shows (fixtures: the book's people). */
+export function lineageWithRecords(nodes: LineageNode[], people: Record<string, PersonSummary>): LineageNode[] {
+  return nodes.map((n) => {
+    const rec = people[n.name]?.record;
+    return rec ? { ...n, net: rec.net } : n;
+  });
+}
+
+/** Records already written in this tick, per state (so two settlements of one offerer chain). */
+const pendingRecords = new WeakMap<BookState, Map<string, ProfileRecord>>();
+
 /** Events that settle one bet: keeper attempt, result, ENS record, claimable payout. */
 export function settlementEvents(state: BookState, bet: Bet, outcome: 'offerer' | 'taker', ts: number): Timed[] {
   const tx = fakeTx(`${bet.id}:settle`);
   const payout = toUnitsString(toBigUnits(bet.offer.offererStake) + toBigUnits(bet.offer.takerStake));
   const winner = outcome === 'offerer' ? bet.offer.offerer : bet.taker;
-  const rec = state.people[bet.offer.offerer.ensName]?.record;
-  const won = (rec?.won ?? 0) + (outcome === 'offerer' ? 1 : 0);
-  const lost = (rec?.lost ?? 0) + (outcome === 'offerer' ? 0 : 1);
+  // The offerer's odds-record before and after (several settlements in one tick chain on each other).
+  const name = bet.offer.offerer.ensName;
+  let running = pendingRecords.get(state);
+  if (!running) pendingRecords.set(state, (running = new Map()));
+  const before = running.get(name) ?? state.people[name]?.record ?? { ...EMPTY_RECORD };
+  const won = outcome === 'offerer';
+  const after = {
+    bets: before.bets + 1,
+    won: before.won + (won ? 1 : 0),
+    lost: before.lost + (won ? 0 : 1),
+    net: toUnitsString(toBigUnits(before.net) + (won ? toBigUnits(bet.offer.takerStake) : -toBigUnits(bet.offer.offererStake))),
+  };
+  running.set(name, after);
   return [
     { ts, type: 'keeper.attempt', data: { betId: bet.id, action: 'settle', ok: true, txHash: tx } },
     { ts, type: 'bet.settled', data: { betId: bet.id, outcome, payout, txHash: tx } },
-    { ts, type: 'record.written', data: { name: bet.offer.offerer.ensName, key: 'odds-record', value: `${won}-${lost}`, txHash: tx } },
+    { ts, type: 'record.written', data: { name, key: 'odds-record', value: formatOddsRecord(after), previous: formatOddsRecord(before), txHash: tx } },
     { ts, type: 'payout.claimable', data: { betId: bet.id, to: winner.ensName, amount: payout } },
   ];
 }
@@ -234,6 +262,9 @@ function ambient(state: BookState): Timed[] {
     expiresAt: now + pick([3, 5, 8], 14) * MINUTE,
     status: 'open',
   };
+  // The agent's pitch: the first sentence of its own reason (what a mind's journal fallback does live).
+  const pitch = pitchFrom(reason);
+  if (pitch) offer.pitch = pitch;
   return [
     { type: 'offer.posted', data: { offer } },
     { type: 'agent.action', data: { agent: by.ensName, action: `posted ${id}`, reason: `${describeQuestion(params, offer.deadline, now)}. ${reason}` } },

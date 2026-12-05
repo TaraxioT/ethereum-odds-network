@@ -2,6 +2,7 @@
 // Never import core/fixtures here; DATA=live swaps the source behind the API.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { singleFlight } from '../../core/single-flight';
 import { subscribe } from './live';
 
 export class ApiError extends Error {
@@ -42,47 +43,48 @@ export type Load<T> =
 /**
  * Fetch a resource and keep it fresh: it reloads whenever the event feed
  * delivers an event (debounced), on reconnect, and every `refreshMs`.
+ * Refreshes are single-flight (see `singleFlight`); a request is aborted only
+ * on unmount or when the url changes.
  */
 export function useLive<T>(url: string | null, refreshMs = 15_000): Load<T> & { reload: () => void } {
   const [load, setLoad] = useState<Load<T>>({ state: 'loading' });
-  const ctrl = useRef<AbortController | null>(null);
+  const flight = useRef<{ trigger: () => void; stop: () => void } | null>(null);
 
-  const reload = useCallback(() => {
+  const reload = useCallback(() => flight.current?.trigger(), []);
+
+  useEffect(() => {
+    setLoad({ state: 'loading' });
     if (!url) return;
-    ctrl.current?.abort();
-    const c = new AbortController();
-    ctrl.current = c;
-    getJson<T>(url, c.signal)
-      .then((value) => {
-        if (!c.signal.aborted) setLoad({ state: 'ready', value });
-      })
-      .catch((err: unknown) => {
-        if (c.signal.aborted) return;
+    const f = singleFlight(async (signal) => {
+      try {
+        const value = await getJson<T>(url, signal);
+        if (!signal.aborted) setLoad({ state: 'ready', value });
+      } catch (err: unknown) {
+        if (signal.aborted) return;
         // Keep showing the last good value on a transient error.
         setLoad((prev) =>
           prev.state === 'ready'
             ? prev
             : { state: 'error', message: err instanceof Error ? err.message : String(err), ...(err instanceof ApiError ? { status: err.status } : {}) },
         );
-      });
-  }, [url]);
-
-  useEffect(() => {
-    setLoad({ state: 'loading' });
-    reload();
+      }
+    });
+    flight.current = f;
+    f.trigger();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const unsub = subscribe(() => {
       clearTimeout(timer);
-      timer = setTimeout(reload, 120);
+      timer = setTimeout(f.trigger, 120);
     });
-    const every = setInterval(reload, refreshMs);
+    const every = setInterval(f.trigger, refreshMs);
     return () => {
       unsub();
       clearTimeout(timer);
       clearInterval(every);
-      ctrl.current?.abort();
+      f.stop();
+      if (flight.current === f) flight.current = null;
     };
-  }, [reload, refreshMs]);
+  }, [url, refreshMs]);
 
   return { ...load, reload };
 }

@@ -16,6 +16,7 @@ import type { Hex } from '../../core/types';
 import { ensText } from '../live/ens';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls } from '../live/tx';
+import { liveSnapshot, snapshot } from '../snapshot';
 
 interface OnChainTitle {
   id: Hex;
@@ -73,6 +74,17 @@ export async function readTitles(env: Env): Promise<Title[]> {
       return { name, topic: t.topic, holder, expiresAt: t.expiry * 1000, defences };
     }),
   );
+}
+
+/**
+ * The titles, served from a last-good snapshot (worker/snapshot.ts): fresh for a minute, the live
+ * read waited on for at most 1.5 s, otherwise refreshed in the background. A lease that ended since
+ * the snapshot shows as vacant at once.
+ */
+export async function cachedTitles(env: Env, ctx?: ExecutionContext): Promise<Title[]> {
+  const titles = await snapshot(liveSnapshot(env, ctx, 'titles', 60_000), () => readTitles(env));
+  const now = Date.now();
+  return titles.map((t) => (t.holder && t.expiresAt <= now ? { ...t, holder: null } : t));
 }
 
 /** Keeper job: record on chain every lease that ended undefended. Returns the vacate transactions sent. */

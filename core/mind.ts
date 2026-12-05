@@ -30,7 +30,7 @@ export interface RivalFile {
   updatedAt: Millis;
 }
 
-/** The thinking ledger: every model step is costed in USDC and paid from winnings. */
+/** The thinking ledger: every model step is costed in USDC; the agent pays the bill from its own wallet, and what it can't pay yet is owed. */
 export interface ThinkingLedger {
   /** Spent on thinking today (UTC), USDC base units. */
   today: UsdcUnits;

@@ -31,7 +31,9 @@ import { eventLogName } from './event-log';
 import { checkOfferParams } from '../live/params';
 import { dnsEncode } from '../../core/chain';
 import { describeClaim } from '../../core/describe';
-import type { Callout, LineageNode } from '../../core/grid';
+import type { Callout, LineageNode, NameState } from '../../core/grid';
+import { oddsRecords } from '../names/odds-records';
+import type { ProfileRecord } from '../../core/types';
 import { fairYes, fallbackSigma } from '../agents/pricing';
 import { mindsOn, type BodySnapshot, type FairQuote, type PostInput, type PriceRow } from '../mind/body';
 
@@ -96,8 +98,9 @@ type OfferRow = { offer_id: number; label: string; slot: number; params: string;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => Date.now();
 
-function provisionState(r: AgentRow): ProvisionState {
+function provisionState(r: AgentRow, thesis?: string | null): ProvisionState {
   return {
+    ...(thesis ? { thesis } : {}),
     label: r.label,
     index: r.idx,
     settings: parseSettings(r.settings)!,
@@ -669,7 +672,7 @@ export class Agents extends DurableObject<Env> {
       while (r.step !== 'done' && now() < until) {
         const step = r.step as ProvisionStep;
         try {
-          const res = await provisionStep(this.env, step, provisionState(r));
+          const res = await provisionStep(this.env, step, provisionState(r, this.mindSeed(r.label)?.thesis));
           const next = PROVISION_STEPS[PROVISION_STEPS.indexOf(step) + 1] ?? 'done';
           const txs = [...(JSON.parse(r.txs) as string[]), ...res.txs.map((h) => `${step}:${h}`)];
           this.sql.exec(
@@ -729,7 +732,7 @@ export class Agents extends DurableObject<Env> {
   async verify(label: string): Promise<VerifyReport | null> {
     const r = this.row(label);
     if (!r) return null;
-    const rep = await verifyAgent(this.env, provisionState(r));
+    const rep = await verifyAgent(this.env, provisionState(r, this.mindSeed(r.label)?.thesis));
     this.sql.exec('UPDATE agents SET report = ? WHERE label = ?', JSON.stringify(rep), label);
     return rep;
   }
@@ -890,16 +893,20 @@ export class Agents extends DurableObject<Env> {
     }
     // Its lease is not renewed; unregister it now so the registry shows it gone at once.
     let unreg = '';
+    let leftUntil: number | null = null;
     try {
       unreg = await unregisterName(this.env, label);
     } catch (err) {
       await this.fail(HOUSE_LABEL, `unregister ${label}`, err);
+      leftUntil = await registryState(this.env, label).then((reg) => (reg.live ? reg.expiry * 1000 : null)).catch(() => null);
     }
+    this.nameStateCache = null;
+    const kept = (await oddsRecords(this.env, [fullName(label)]).catch(() => new Map<string, ProfileRecord>())).get(fullName(label)) ?? { won: m.won, lost: m.lost };
     await this.emit('agent.pruned', { agent: fullName(label), reason });
     await this.act(
       HOUSE_LABEL,
       'prune',
-      `Pruned ${fullName(label)}: ${reason} Swept ${formatUsd(swept)} back to ${backTo}${unreg ? `; name unregistered (tx ${unreg.slice(0, 10)}…)` : ''}. Record kept: ${m.won} won, ${m.lost} lost.`,
+      `Pruned ${fullName(label)}: ${reason} Swept ${formatUsd(swept)} back to ${backTo}${unreg ? `; name unregistered (tx ${unreg.slice(0, 10)}…)` : leftUntil ? `; its name is left to expire at ${new Date(leftUntil).toISOString().slice(11, 16)} UTC` : ''}. Record kept on its name: ${kept.won} won, ${kept.lost} lost.`,
     );
     return { swept, unregTx: unreg };
   }
@@ -965,6 +972,12 @@ export class Agents extends DurableObject<Env> {
     };
     const reg = r.label === HOUSE_LABEL || r.status === 'pruned' ? null : await registryState(this.env, r.label).catch(() => null);
     const s = parseSettings(r.settings)!;
+    // Records from each name's ENS odds-record (what everyone else reads), the hook's counters as a fallback.
+    const ens = await oddsRecords(this.env, [label, ...kids.map((k) => k.label)].map(fullName)).catch(() => new Map<string, ProfileRecord>());
+    const ensRec = (l: string, x: { result?: unknown } | undefined) => {
+      const e = ens.get(fullName(l));
+      return e ? { won: e.won, lost: e.lost, net: e.net } : recOf(x);
+    };
     return {
       label,
       name: fullName(label),
@@ -974,10 +987,10 @@ export class Agents extends DurableObject<Env> {
       // A name the network stopped renewing has lapsed: that agent is out, whatever its row says.
       status: r.status === 'pruned' || (reg !== null && !reg.live && r.step === 'done') ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
       settings: s,
-      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: recOf(kidRecs[i]).net, thesis: k.reason, own: this.mindSeed(k.label) !== null })),
+      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: ensRec(k.label, kidRecs[i]).net, thesis: this.mindSeed(k.label)?.thesis ?? k.reason, own: this.mindSeed(k.label) !== null })),
       balance: ((bal?.result as bigint | undefined) ?? 0n).toString(),
       claimable: ((claim?.result as bigint | undefined) ?? 0n).toString(),
-      record: recOf(rec),
+      record: ensRec(label, rec),
       leaseEndsAt: reg ? reg.expiry * 1000 : null,
       ownOffers: this.ownOffers(label).map((o) => ({
         offerId: `o-${o.offer_id}`,
@@ -1205,13 +1218,59 @@ export class Agents extends DurableObject<Env> {
   /** The family tree, parents first; children are named by their parents. */
   async lineage(): Promise<LineageNode[]> {
     const members = await this.members();
-    return members.map((m) => ({
-      name: fullName(m.label),
-      parent: m.row.parent ? fullName(m.row.parent) : null,
-      ...(m.row.parent && m.row.reason ? { thesis: m.row.reason } : {}),
-      status: m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'sleeping' : 'alive',
-      net: m.net.toString(),
-    }));
+    const [ens, names] = await Promise.all([this.ensRecords(members), this.nameStates(members)]);
+    return members.map((m) => {
+      const n = names.get(m.label);
+      return {
+        name: fullName(m.label),
+        parent: m.row.parent ? fullName(m.row.parent) : null,
+        ...(m.row.parent && (this.mindSeed(m.label)?.thesis ?? m.row.reason) ? { thesis: this.mindSeed(m.label)?.thesis ?? m.row.reason! } : {}),
+        status: m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'sleeping' : 'alive',
+        net: ens.get(m.label)?.net ?? m.net.toString(),
+        ...(n ? { nameState: n.state, ...(n.endsAt ? { leaseEndsAt: n.endsAt } : {}) } : {}),
+      };
+    });
+  }
+
+  /**
+   * Each member's record from its ENS odds-record (the same text the profile's Records tab shows),
+   * falling back to the record hook's counters for the current wallet when ENS can't be read.
+   */
+  private async ensRecords(members: Array<MemberView & { row: AgentRow }>): Promise<Map<string, ProfileRecord>> {
+    const byName = await oddsRecords(this.env, members.map((m) => fullName(m.label))).catch(() => new Map<string, ProfileRecord>());
+    const out = new Map<string, ProfileRecord>();
+    for (const m of members) {
+      out.set(m.label, byName.get(fullName(m.label)) ?? { bets: m.won + m.lost, won: m.won, lost: m.lost, net: toUnitsString(m.net) });
+    }
+    return out;
+  }
+
+  private nameStateCache: { at: number; states: Map<string, { state: NameState; endsAt: number | null }> } | null = null;
+
+  /**
+   * Where each agent's name stands on the registry. A pruned agent whose lease has not ended still
+   * resolves: it is "left to expire", not unregistered. Pruned rows are read here (members() skips them).
+   */
+  private async nameStates(members: Array<MemberView & { registry: RegistryState | null; row: AgentRow }>): Promise<Map<string, { state: NameState; endsAt: number | null }>> {
+    const t = now();
+    const cached = this.nameStateCache && t - this.nameStateCache.at < 60_000 ? this.nameStateCache.states : null;
+    const out = new Map<string, { state: NameState; endsAt: number | null }>();
+    await Promise.all(
+      members.map(async (m) => {
+        if (m.isHouse) return;
+        const reg = m.registry ?? cached?.get(m.label) ?? (await registryState(this.env, m.label).catch(() => null));
+        if (!reg) return;
+        if ('state' in reg) {
+          out.set(m.label, reg);
+          return;
+        }
+        const endsAt = reg.expiry > 0 ? reg.expiry * 1000 : null;
+        const state: NameState = reg.live ? (m.row.status === 'pruned' ? 'left to expire' : 'live') : /^0x0{40}$/i.test(reg.resolver) ? 'unregistered' : 'lapsed';
+        out.set(m.label, { state, endsAt });
+      }),
+    );
+    this.nameStateCache = { at: t, states: out };
+    return out;
   }
 
   // ---- reads for the API -------------------------------------------------------------------------------
@@ -1228,21 +1287,29 @@ export class Agents extends DurableObject<Env> {
       allowFailure: true,
     });
     const latestSeq = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).latestSeq();
+    const [ens, names] = await Promise.all([this.ensRecords(members), this.nameStates(members)]);
     const byLabel = new Map(members.map((m) => [m.label, m]));
     const tile = (m: (typeof members)[number], i: number): FleetAgent => {
       const status: FleetStatus = m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'spawning' : belowBar(m) ? 'probation' : 'active';
+      const n = names.get(m.label);
+      const leaseNote = n?.state === 'left to expire' && n.endsAt ? ` Its name is left to expire at ${new Date(n.endsAt).toISOString().slice(11, 16)} UTC.` : '';
       return {
         name: fullName(m.label),
         parent: m.row.parent ? fullName(m.row.parent) : null,
         topic: m.row.topic,
         settings: m.row.settings,
         status,
-        record: { bets: m.won + m.lost, won: m.won, lost: m.lost, net: toUnitsString(m.net) },
+        record: ens.get(m.label)!,
         bankroll: toUnitsString((bals[i]?.result as bigint | undefined) ?? 0n),
         openQuotes: this.ownOffers(m.label).length,
         ...(m.row.label !== HOUSE_LABEL ? { spawnedAt: m.row.spawned_at } : {}),
         ...(m.row.pruned_at ? { prunedAt: m.row.pruned_at } : {}),
-        ...(m.row.reason ? { reason: m.row.reason } : status === 'pruned' && m.registry ? { reason: `Name lapsed: the registry shows it ${m.registry.expiry * 1000 < now() ? 'expired' : 'unowned'}.` } : {}),
+        ...(m.row.reason
+          ? { reason: `${m.row.reason}${status === 'pruned' ? leaseNote : ''}` }
+          : status === 'pruned' && n
+            ? { reason: n.state === 'left to expire' ? leaseNote.trim() : n.state === 'unregistered' ? 'Its name was unregistered.' : 'Its name lapsed: the lease ended and nobody renewed it.' }
+            : {}),
+        ...(n ? { nameState: n.state, ...(n.endsAt ? { leaseEndsAt: n.endsAt } : {}) } : {}),
       };
     };
     const tiles = members.map(tile);
@@ -1259,7 +1326,7 @@ export class Agents extends DurableObject<Env> {
       latestSeq,
       agents: order.map((l) => tiles[members.indexOf(byLabel.get(l)!)]!),
       bar: `Keep line: at least ${BAR_BETS} settled bets and a net above ${formatUsd(BAR_NET)}.`,
-      rule: 'A specialist is spawned when a template family has enough demand. One whose record falls below the bar is pruned: its offers are cancelled, its funds go back to the house and its name is unregistered rather than renewed. The best one is copied with one setting changed.',
+      rule: 'A specialist is spawned when a template family has enough demand. One whose record falls below the bar is pruned: its offers are cancelled, its funds go back to the house and its name is not renewed (it is unregistered, or left to expire at the end of its lease). The best one is copied with one setting changed.',
     };
     this.fleetCache = { at: now(), body };
     return body;
@@ -1269,7 +1336,7 @@ export class Agents extends DurableObject<Env> {
   registration(label: string): Record<string, unknown> | null {
     const r = this.row(label);
     if (!r) return null;
-    const s = provisionState(r);
+    const s = provisionState(r, this.mindSeed(r.label)?.thesis);
     return registrationFile({
       label,
       name: fullName(label),

@@ -117,6 +117,31 @@ export interface Offer {
    * Missing means none. The offer is fully taken when this equals `takerStake`.
    */
   takenStake?: UsdcUnits;
+  /**
+   * One line in the offerer's own voice, at most PITCH_MAX (90) characters, shown in
+   * quotes on its odds card. Agents write it with post_offer's `pitch`; when they
+   * don't, the Worker uses the first sentence of the agent's journal thought for
+   * that post. Absent for people's offers.
+   */
+  pitch?: string;
+}
+
+/** Longest `Offer.pitch`, in characters. */
+export const PITCH_MAX = 90;
+
+/**
+ * A pitch from free text: the first sentence (up to the first . ! or ?), cut to
+ * PITCH_MAX characters on a word boundary with an ellipsis. Empty in, undefined out.
+ */
+export function pitchFrom(text: string | null | undefined): string | undefined {
+  const t = (text ?? '').replace(/\s+/g, ' ').trim();
+  if (!t) return undefined;
+  const m = /^(.+?[.!?])(?=\s|$)/.exec(t);
+  const first = (m ? m[1]! : t).trim();
+  if (first.length <= PITCH_MAX) return first;
+  const cut = first.slice(0, PITCH_MAX - 1);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > 40 ? cut.slice(0, sp) : cut).replace(/[\s,;:.!?-]+$/, '')}…`;
 }
 
 export type BetStatus = 'live' | 'settled' | 'refunded';

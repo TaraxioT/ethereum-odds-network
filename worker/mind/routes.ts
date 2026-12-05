@@ -17,6 +17,8 @@ import { AGENTS_NAME } from '../durable/agents';
 import { eventLogName } from '../durable/event-log';
 import { bearerMatches, error, json } from '../http';
 import { sessionUser } from '../session';
+import { lineageWithRecords, loadBook } from '../book';
+import { liveSnapshot, snapshot } from '../snapshot';
 
 const isLive = (env: Env) => env.DATA === 'live';
 const qualify = (n: string) => (n.includes('.') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
@@ -67,9 +69,13 @@ export async function getCallouts(env: Env, url: URL): Promise<Response> {
   return json({ callouts: await env.AGENTS.getByName(AGENTS_NAME).callouts(100, name) } satisfies CalloutsResponse);
 }
 
-export async function getLineage(env: Env): Promise<Response> {
-  if (!isLive(env)) return json({ nodes: buildFixtureMinds(Date.now()).lineage } satisfies LineageResponse);
-  return json({ nodes: await env.AGENTS.getByName(AGENTS_NAME).lineage() } satisfies LineageResponse);
+export async function getLineage(env: Env, ctx?: ExecutionContext): Promise<Response> {
+  if (!isLive(env)) {
+    const state = await loadBook(env);
+    return json({ nodes: lineageWithRecords(buildFixtureMinds(state.now).lineage, state.people) } satisfies LineageResponse);
+  }
+  const nodes = await snapshot(liveSnapshot(env, ctx, 'lineage', 10_000), () => env.AGENTS.getByName(AGENTS_NAME).lineage());
+  return json({ nodes } satisfies LineageResponse);
 }
 
 /** A person provokes an agent by name. The agent wakes and answers in public, citing their records. */

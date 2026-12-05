@@ -7,7 +7,7 @@
 
 import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
-import { TEMPLATE_IDS } from '../../core/types';
+import { PITCH_MAX, TEMPLATE_IDS } from '../../core/types';
 
 const template = z
   .enum(TEMPLATE_IDS as unknown as [string, ...string[]])
@@ -79,7 +79,18 @@ export const WRITE_TOOLS = {
   post_offer: {
     description:
       'Offer a bet on the board at your own price: you stake myStake on the claim, a taker stakes theirStake against it. Escrowed on chain until taken or it expires. Keep offers short-lived (openMinutes).',
-    schema: z.strictObject({ saw, thought, template, params, minutes, myStake: money('Your stake'), theirStake: money("The taker's stake"), openMinutes: z.number().int().min(1).max(30).describe('How long the offer stays open'), departureWhy: why }),
+    schema: z.strictObject({
+      saw,
+      thought,
+      template,
+      params,
+      minutes,
+      myStake: money('Your stake'),
+      theirStake: money("The taker's stake"),
+      openMinutes: z.number().int().min(1).max(30).describe('How long the offer stays open'),
+      departureWhy: why,
+      pitch: z.string().trim().min(1).max(PITCH_MAX).optional().describe('one line in your own voice, max 90 chars, shown in quotes on your odds card'),
+    }),
   },
   take: {
     description: "Take the other side of an open offer (yours to take: not your own, not a callout for someone else). amount is what you stake; you win the offerer's matching slice.",

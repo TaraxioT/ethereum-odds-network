@@ -16,7 +16,7 @@ import type { EventEnvelope, EventPayloads } from '../../core/events';
 import type { Callout, JournalEntry } from '../../core/grid';
 import { mindId, type AgentMindResponse, type MindState, type RivalFile, type Thesis } from '../../core/mind';
 import { formatUsd, toUnitsString } from '../../core/money';
-import type { Hex, OfferParams } from '../../core/types';
+import { PITCH_MAX, pitchFrom, type Hex, type OfferParams } from '../../core/types';
 import { readRecord } from '../agents/ens';
 import type { Family } from '../agents/records';
 import { ensAddress } from '../live/ens';
@@ -667,6 +667,10 @@ export class AgentMind extends DurableObject<Env> {
         if (name === 'post_offer') {
           return this.act(input, 'post_offer', departure, async () => {
             const r = await this.agents().mindPost(this.label, { params, durationS, offererStake: mine.toString(), takerStake: theirs.toString(), openS: Number(input.openMinutes) * 60 });
+            // Its pitch on the odds card: its own line, else the first sentence of this thought.
+            const own = typeof input.pitch === 'string' && input.pitch.trim() ? input.pitch.trim().slice(0, PITCH_MAX) : undefined;
+            const pitch = own ?? pitchFrom(String(input.thought));
+            if (pitch) await this.log().setOfferPitch(r.offerId, pitch).catch(() => undefined);
             return { txHash: r.txHash, say: `posted ${r.offerId}: "${describeClaim(params)}", you stake ${formatUsd(mine)} to win ${formatUsd(mine + theirs)}` };
           });
         }

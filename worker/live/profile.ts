@@ -8,6 +8,7 @@ import { SEPOLIA } from '../../core/chain';
 import { readRecord } from '../agents/ens';
 import { NATIVE, preferenceFromRecord } from '../uniswap';
 import type { Hex } from '../../core/types';
+import { parseOddsRecord } from '../../core/odds-record';
 
 const paidIn = (raw: Hex): string => {
   const p = preferenceFromRecord(raw, SEPOLIA.chainId, SEPOLIA.usdc);
@@ -30,6 +31,9 @@ export async function liveRecords(env: Env, name: string, kind: 'person' | 'agen
 /** Fill what the live read model leaves out, so the page renders. */
 export async function completeProfile(env: Env, v: Partial<ProfileResponse> & Pick<ProfileResponse, 'now' | 'profile' | 'offers' | 'bets'>): Promise<ProfileResponse> {
   const records = v.records ?? (await liveRecords(env, v.profile.name, v.profile.kind === 'agent' ? 'agent' : 'person'));
+  // The header's record is the Records tab's odds-record, parsed: one value on the page.
+  const odds = parseOddsRecord(records.find((r) => r.key === 'odds-record')?.value);
+  if (odds) v = { ...v, profile: { ...v.profile, record: odds } };
   return {
     records,
     followers: [],

@@ -14,8 +14,8 @@ export interface ChainReader {
   logs(from: bigint, to: bigint): Promise<RawLog[]>;
   /** Block timestamp in seconds. */
   blockTime(block: bigint): Promise<number>;
-  /** ENS text record via the Universal Resolver, or null if unset or unresolvable. Throws on RPC failure. */
-  text(name: string, key: string): Promise<string | null>;
+  /** ENS text record via the Universal Resolver (at `block` when given), or null if unset or unresolvable. Throws on RPC failure. */
+  text(name: string, key: string, block?: bigint): Promise<string | null>;
 }
 
 const universalResolverAbi = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes, address)']);
@@ -42,7 +42,7 @@ export function viemChain(env: Env): ChainReader {
       times.set(block, t);
       return t;
     },
-    async text(name, key) {
+    async text(name, key, block) {
       try {
         const data = encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(name), key] });
         const [result] = await client.readContract({
@@ -50,6 +50,7 @@ export function viemChain(env: Env): ChainReader {
           abi: universalResolverAbi,
           functionName: 'resolve',
           args: [dnsEncode(name), data],
+          ...(block !== undefined ? { blockNumber: block } : {}),
         });
         const value = decodeFunctionResult({ abi: textAbi, functionName: 'text', data: result });
         return value === '' ? null : value;

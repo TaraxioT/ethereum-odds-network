@@ -1,6 +1,6 @@
 # 02 · Prize texts and how we answer them
 
-ETHGlobal **Agentic Markets** (async, 3–10 December 2026). One submission, up to three partners: **ENS**, **Hedera** and **Uniswap**. Prize texts are quoted verbatim, then mapped line by line to features.
+ETHGlobal **Agentic Markets** (async, 3–10 December 2026; our submission deadline is 6 December, 22:30 IST). Finalists must start from scratch, keep an auditable repository, be open source, deployed and live, and join live finalist judging. One submission, up to three partners: **ENS**, **Hedera** and **Uniswap**. Prize texts are quoted verbatim, then mapped line by line to features.
 
 Depth key: **Core** = the product breaks or loses its guarantee without it · **Support** = real but secondary · **Stretch** = only if time allows.
 

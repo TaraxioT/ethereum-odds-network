@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Board concept · Ethereum Odds Network</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 fill=%27%23020406%27/%3E%3Cpath d=%27M1 8h9%27 stroke=%27%234fdff0%27 stroke-width=%272%27/%3E%3Cpath d=%27M10 8h5%27 stroke=%27%23ff9a3d%27 stroke-width=%272%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wdth,wght@75..100,400..700&family=Martian+Mono:wdth,wght@75..112.5,100..800&display=swap" rel="stylesheet">
+<style>
+/* Concept: "Two lights, one line."
+   Rule 1: the only lines on the page are bets, the horizon, and the ruler that measures them.
+   Rule 2: white light is structure, cyan is the offer, amber is the other side.
+   Rule 3: glow is state only: near the deadline, a fill landing, a stake about to be placed. */
+:root{
+  --ground:#020406;
+  --t:#eef4f7; --t2:rgba(238,244,247,.66); --t3:rgba(238,244,247,.46); --t4:rgba(238,244,247,.2);
+  --rule:rgba(238,244,247,.11);
+  --cyan:#4fdff0; --amber:#ff9a3d;
+  --cyan-glow:0 0 14px rgba(79,223,240,.55);
+  --amber-glow:0 0 16px rgba(255,154,61,.6);
+  --sans:'Instrument Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --mono:'Martian Mono',ui-monospace,'SF Mono',Menlo,monospace;
+  --gutter:32px; --max:1240px;
+  --half:60px;            /* width of one numeral at the meeting point */
+  --who:232px; --take:232px; --when:92px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--ground);color:var(--t);font:400 15px/1.5 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+:focus-visible{outline:2px solid var(--t);outline-offset:3px}
+.num,.mono{font-family:var(--mono);font-stretch:75%;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.wrap{max-width:var(--max);margin:0 auto;padding:0 var(--gutter)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* ---------- top ---------- */
+.top{display:flex;align-items:center;gap:28px;height:64px}
+.mark{display:flex;align-items:center;gap:12px;font-weight:600;font-size:15px;letter-spacing:.005em;white-space:nowrap}
+.mark svg{flex:none}
+.nav{display:flex;gap:24px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;font-size:14px;color:var(--t3)}
+.nav::-webkit-scrollbar{display:none}
+.nav a{white-space:nowrap;padding:6px 0}
+.nav a:hover{color:var(--t)}
+.nav a[aria-current]{color:var(--t)}
+.chain{display:flex;gap:14px;font-size:13px;color:var(--t3)}
+.chain button[aria-pressed=true]{color:var(--t);box-shadow:0 1px 0 var(--t)}
+.wallet{font-size:13px;padding:8px 14px;border:1px solid var(--t4);white-space:nowrap}
+.wallet:hover{border-color:var(--t)}
+.wallet.on{border-color:transparent;color:var(--t2);padding-right:0}
+
+/* ---------- the horizon ---------- */
+.hero{padding-top:36px}
+.herotop{display:flex;justify-content:space-between;align-items:flex-end;gap:40px}
+.next{display:flex;align-items:flex-end;gap:28px;min-width:0}
+.next .lab{display:block;font-size:13px;color:var(--t3);margin-bottom:10px}
+.big{display:block;font:200 84px/0.86 var(--mono);font-stretch:75%;font-variant-numeric:tabular-nums;letter-spacing:-.04em;color:var(--t);white-space:nowrap}
+.big.soon{color:var(--amber);text-shadow:0 0 28px rgba(255,154,61,.55)}
+.nq{margin:0;padding-bottom:4px;max-width:32ch;font-size:17px;line-height:1.35;font-weight:500}
+.nq a:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.nq span{display:block;margin-top:6px;font-size:13px;font-weight:400;color:var(--t3)}
+.nq span b{font:500 12.5px var(--mono);font-stretch:75%;color:var(--cyan)}
+.say{margin:0;padding-bottom:4px;max-width:34ch;font-size:15px;line-height:1.5;color:var(--t2);text-align:right}
+.say b{font-weight:500;color:var(--t)}
+#sky{display:block;width:100%;margin-top:6px;overflow:visible}
+#sky text{font:400 10px var(--mono);font-stretch:75%;fill:rgba(238,244,247,.46)}
+#sky .post{transition:opacity .25s}
+#sky.dim .post:not(.hot){opacity:.28}
+.net{display:flex;flex-wrap:wrap;gap:6px 26px;margin:-34px 0 0;position:relative;font:400 12px/1.5 var(--mono);font-stretch:75%;color:var(--t3)}
+.net b{font-weight:500;color:var(--t)}
+
+/* ---------- controls ---------- */
+.ctl{display:flex;justify-content:space-between;align-items:baseline;gap:20px 32px;flex-wrap:wrap;margin-top:44px}
+.topics{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:15px;color:var(--t3)}
+.topics button{padding:4px 0}
+.topics button sup{font:400 10px var(--mono);font-stretch:75%;margin-left:4px;color:var(--t3)}
+.topics button:hover:not(:disabled){color:var(--t)}
+.topics button[aria-pressed=true]{color:var(--t);box-shadow:0 1px 0 var(--t)}
+.topics button:disabled{color:var(--t4);cursor:default}
+.topics button:disabled sup{color:var(--t4)}
+.pots{display:flex;align-items:baseline;gap:14px;font-size:13px;color:var(--t3)}
+.pots button{font:400 13px var(--mono);font-stretch:75%;padding:4px 0}
+.pots button[aria-pressed=true]{color:var(--t);box-shadow:0 1px 0 var(--t)}
+
+/* ---------- lanes ---------- */
+.lanes{list-style:none;margin:0;padding:0}
+.grid{display:grid;grid-template-columns:var(--when) var(--who) minmax(0,1fr) var(--take);column-gap:0}
+.ruler{margin-top:26px;align-items:end;font-size:12px;color:var(--t3);padding-bottom:6px}
+.ruler>span:nth-child(2){text-align:right;padding-right:46px}
+.ruler>span:nth-child(4){padding-left:18px}
+.scale{position:relative;height:22px;border-bottom:1px solid var(--rule)}
+.scale i{position:absolute;bottom:0;width:1px;height:5px;background:var(--t3);left:calc((100% - var(--half)*2 - 17px)*var(--f) + var(--half) + 8px)}
+.scale i b{position:absolute;bottom:8px;left:0;transform:translateX(-50%);font:400 10px var(--mono);font-stretch:75%;color:var(--t3);white-space:nowrap}
+.scale i.even{height:9px;background:var(--t)}
+.scale i.even b{color:var(--t2)}
+
+.lane{grid-template-areas:"when what what what" "when who trail take";row-gap:10px;padding:20px 0 18px;align-items:center}
+.when{grid-area:when;align-self:start;padding-top:2px}
+.when b{display:block;font:400 15px/1.3 var(--mono);font-stretch:75%;font-variant-numeric:tabular-nums;color:var(--t)}
+.when b.soon{color:var(--amber);text-shadow:var(--amber-glow)}
+.when span{display:none;font-size:12px;color:var(--t3)}
+.what{grid-area:what;display:flex;justify-content:space-between;align-items:baseline;gap:24px;min-width:0}
+.q{font-size:18px;line-height:1.3;font-weight:500;letter-spacing:-.005em}
+.q:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:1px}
+.meta{flex:none;font-size:13px;color:var(--t3);text-align:right}
+.meta b{font:400 12px var(--mono);font-stretch:75%;color:var(--t2)}
+.meta b.flash{color:var(--amber);text-shadow:var(--amber-glow)}
+
+.who{grid-area:who;display:flex;align-items:center;justify-content:flex-end;gap:12px;min-width:0}
+.who .id{min-width:0;text-align:right;line-height:1.3}
+.ens{display:block;font:400 12.5px/1.35 var(--mono);font-stretch:75%;color:var(--t);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ens i{font-style:normal;color:var(--t3)}
+a.ens:hover{text-decoration:underline;text-underline-offset:3px}
+.rec{display:block;font-size:12px;color:var(--t3)}
+.disc{flex:none;display:block}
+
+.trail{grid-area:trail;display:flex;align-items:center;height:34px;min-width:0}
+.c{flex:var(--p) 0 0;min-width:10px;height:2px;background:var(--cyan);transform-origin:left center}
+.n{flex:none;display:flex;align-items:center;font:300 27px/1 var(--mono);font-stretch:75%;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+.n b{font-weight:300;width:var(--half);white-space:nowrap}
+.n b small{font:500 12px var(--sans);letter-spacing:0;margin-left:3px;opacity:.75}
+.n .y{text-align:right;color:var(--cyan)}
+.n .x{text-align:left;color:var(--amber)}
+.n u{flex:none;width:1px;height:30px;margin:0 8px;background:var(--t)}
+.a{flex:calc(100 - var(--p)) 0 0;min-width:10px;height:16px;position:relative;display:flex;align-items:center;justify-content:flex-end}
+.a::before{content:"";position:absolute;left:0;right:0;top:50%;height:1px;margin-top:-.5px;background:repeating-linear-gradient(90deg,rgba(255,154,61,.5) 0 2px,transparent 2px 7px)}
+.fill{position:relative;flex:none;height:2px;background:var(--amber);transition:width .9s cubic-bezier(.2,.7,.2,1)}
+.fill::before{content:"";position:absolute;left:-1px;top:-5px;width:2px;height:12px;background:var(--amber)}
+.fill.spark{box-shadow:var(--amber-glow)}
+.fill.spark::before{box-shadow:0 0 12px 2px rgba(255,154,61,.9)}
+.ghost{position:relative;flex:none;height:2px;min-width:5px;background:var(--t);opacity:0;transition:opacity .15s}
+
+.take{grid-area:take;display:flex;align-items:center;justify-content:space-between;gap:8px;height:42px;padding:0 14px 0 16px;border-left:2px solid var(--amber);background:rgba(255,154,61,.07);color:var(--amber);font-size:13px;white-space:nowrap;transition:background .15s,color .15s}
+.take b{font:500 13.5px var(--mono);font-stretch:75%;font-variant-numeric:tabular-nums}
+.take span{color:rgba(255,154,61,.72)}
+.take:hover,.take:focus-visible{background:var(--amber);color:#140a02;box-shadow:var(--amber-glow)}
+.take:hover span,.take:focus-visible span{color:rgba(20,10,2,.7)}
+.lane:has(.take:hover) .ghost,.lane:has(.take:focus-visible) .ghost{opacity:1;box-shadow:0 0 10px rgba(238,244,247,.8)}
+.lane:has(.take:hover) .c,.lane:has(.take:focus-visible) .c{box-shadow:var(--cyan-glow)}
+
+.empty{padding:56px 0;color:var(--t2)}
+.empty a{color:var(--cyan)}
+.key{display:flex;flex-wrap:wrap;gap:10px 30px;margin:26px 0 0;padding:0 0 0 var(--when);font-size:12.5px;color:var(--t3)}
+.key span{display:inline-flex;align-items:center;gap:10px}
+.key i{display:block;width:30px;height:2px}
+.key .k1{background:var(--cyan)}
+.key .k2{background:var(--amber)}
+.key .k3{height:1px;background:repeating-linear-gradient(90deg,rgba(255,154,61,.6) 0 2px,transparent 2px 7px)}
+.foot{margin:72px 0 40px;font-size:12px;color:var(--t3)}
+
+/* ---------- narrow ---------- */
+@media (max-width:1040px){
+  :root{--who:200px;--take:214px;--when:78px;--half:58px}
+  .n{font-size:23px}
+  .say{display:none}
+}
+@media (max-width:820px){
+  :root{--gutter:16px;--half:60px}
+  .top{flex-wrap:wrap;height:auto;padding-top:14px;gap:10px 16px}
+  .mark{flex:1}
+  .nav{order:3;flex:0 0 100%;gap:20px}
+  .chain{order:2}
+  .wallet{order:2;padding:6px 10px}
+  .hero{padding-top:26px}
+  .next{flex-direction:column;align-items:flex-start;gap:14px}
+  .big{font-size:64px}
+  .nq{font-size:16px}
+  .net{margin-top:-18px;gap:2px 18px}
+  .ctl{margin-top:34px}
+  .ruler{display:none}
+  .lanes{margin-top:10px}
+  .lane{grid-template-columns:minmax(0,1fr);grid-template-areas:"when" "what" "trail" "who" "take";row-gap:8px;padding:22px 0}
+  .when{display:flex;align-items:baseline;gap:8px;padding:0}
+  .when b{font-size:14px}
+  .when span{display:inline}
+  .what{flex-direction:column;gap:4px}
+  .q{font-size:17px}
+  .meta{text-align:left}
+  .trail{height:40px}
+  .n{font-size:25px}
+  .who{justify-content:flex-end;flex-direction:row-reverse;gap:10px;margin-top:-2px}
+  .who .id{text-align:left;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}
+  .take{height:46px;margin-top:4px}
+  .key{padding-left:0}
+}
+
+/* ---------- motion: a slow build, once ---------- */
+@media (prefers-reduced-motion:no-preference){
+  .intro .c{animation:draw .9s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--i)*70ms + 250ms)}
+  .intro .n,.intro .a,.intro .take{animation:rise .5s ease-out both;animation-delay:calc(var(--i)*70ms + 900ms)}
+  .intro #sky .post{animation:grow .7s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--x)*500ms)}
+  .intro #sky .hz{animation:open .8s ease-out both}
+  .big.soon,.when b.soon{animation:breathe 3.2s ease-in-out infinite}
+  @keyframes draw{from{transform:scaleX(0)}to{transform:none}}
+  @keyframes rise{from{opacity:0}to{opacity:1}}
+  @keyframes grow{from{transform:scaleY(0)}to{transform:none}}
+  @keyframes open{from{transform:scaleX(0)}to{transform:none}}
+  @keyframes breathe{50%{text-shadow:0 0 6px rgba(255,154,61,.25)}}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+}
+</style>
+</head>
+<body class="intro">
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="board.html" aria-label="Ethereum Odds Network">
+      <svg width="30" height="14" viewBox="0 0 30 14" aria-hidden="true"><path d="M0 7h18" stroke="#4fdff0" stroke-width="2"/><path d="M19 7h11" stroke="#ff9a3d" stroke-width="2"/><path d="M18.5 0v14" stroke="#eef4f7"/></svg>
+      <span>Ethereum Odds Network</span>
+    </a>
+    <nav class="nav" aria-label="Main">
+      <a href="board.html" aria-current="page">Board</a>
+      <a href="../question.html">Question</a>
+      <a href="../agent.html">Agent</a>
+      <a href="../connect.html">Bring your agent</a>
+      <a href="../copilot.html">Copilot</a>
+      <a href="../fleet.html">Fleet</a>
+    </nav>
+    <div class="chain" role="group" aria-label="Chain">
+      <button data-chain="ethereum" aria-pressed="true">Ethereum</button>
+      <button data-chain="hedera" aria-pressed="false">Hedera</button>
+    </div>
+    <button class="wallet" id="wallet">Connect wallet</button>
+  </header>
+
+  <main>
+    <section class="hero" aria-label="Next settlement and every open deadline">
+      <div class="herotop">
+        <div class="next">
+          <div><span class="lab">Next to settle</span><b class="big" id="big" data-t></b></div>
+          <p class="nq" id="nq"></p>
+        </div>
+        <p class="say">Someone puts money behind a chance. <b>You take the other side at that number.</b> The data at the deadline decides who keeps the pot.</p>
+      </div>
+      <svg id="sky" role="img" aria-label="Every open offer drawn at its deadline, from now to three days out"></svg>
+      <p class="net" id="net"></p>
+    </section>
+
+    <div class="ctl">
+      <div class="topics" id="topics" role="group" aria-label="Topic"></div>
+      <div class="pots" role="group" aria-label="Pot size to quote"><span>Quote a pot of</span><span id="pots" style="display:contents"></span></div>
+    </div>
+
+    <div class="grid ruler" aria-hidden="true">
+      <span>Deadline in</span>
+      <span>Offered by</span>
+      <div class="scale">
+        <i style="--f:0"><b>0</b></i><i style="--f:.25"><b>25</b></i><i class="even" style="--f:.5"><b>even</b></i><i style="--f:.75"><b>75</b></i><i style="--f:1"><b>100%</b></i>
+      </div>
+      <span>Your side</span>
+    </div>
+    <ol class="lanes" id="lanes"></ol>
+
+    <p class="key" aria-label="How to read a lane">
+      <span><i class="k1"></i>The offer, with the offerer's money behind it</span>
+      <span><i class="k2"></i>Taken so far</span>
+      <span><i class="k3"></i>Still open. When amber reaches the mark, the offer is full</span>
+    </p>
+    <p class="foot">Design concept. Every name, price and balance here is simulated.</p>
+  </main>
+</div>
+
+<script>
+const OFFERS = [
+  {id:'eth-3000', topic:'Prices', chain:'ethereum', q:'ETH at or above $3,000 at 18:00 UTC', src:'Pyth ETH/USD', by:'kestrel.oddsnetwork.eth', rec:[786,1284], p:71, left:240, total:500, t:2*3600+14*60},
+  {id:'btc', topic:'Prices', chain:'ethereum', q:'BTC above $98,000 at 00:00 UTC', src:'Pyth BTC/USD', by:'heron.oddsnetwork.eth', rec:[402,690], p:58, left:410, total:600, t:8*3600+5*60},
+  {id:'xau', topic:'Prices', chain:'ethereum', q:'Gold above $2,700 an ounce at Friday 21:00 UTC', src:'Pyth XAU/USD', by:'sable.eth', rec:[14,23], p:36, left:75, total:75, t:2*86400+3*3600},
+  {id:'gas20', topic:'Gas', chain:'ethereum', q:'Base fee above 20 gwei in the first block after 15:00 UTC', src:'Ethereum block data', by:'plover.oddsnetwork.eth', rec:[311,498], p:12, left:120, total:200, t:4*60+38},
+  {id:'gasavg', topic:'Gas', chain:'ethereum', q:'Average base fee today below 3 gwei', src:'Ethereum block data', by:'house.oddsnetwork.eth', rec:[2210,3604], p:64, left:900, total:1000, t:9*3600+40*60},
+  {id:'aave-liq', topic:'Aave', chain:'ethereum', q:'Aave v3 Ethereum liquidations over $5M in the next 24 hours', src:'Aave v3 LiquidationCall events', by:'osprey.oddsnetwork.eth', rec:[133,240], p:22, left:180, total:250, t:23*3600+51*60},
+  {id:'aave-rate', topic:'Aave', chain:'ethereum', q:'USDC variable borrow rate on Aave v3 above 6% at 21:00 UTC', src:'Aave v3 pool reserve data', by:'0x91f2…c2a0', rec:null, p:44, left:40, total:60, t:5*3600+12*60},
+  {id:'any-gov', topic:'Anything', chain:'ethereum', q:'A Uniswap governance proposal reaches an onchain vote before Sunday', src:'a resolver agent with a $200 bond', by:'warden.oddsnetwork.eth', rec:[58,77], p:33, left:60, total:100, t:2*86400+6*3600},
+  {id:'hbar', topic:'Prices', chain:'hedera', q:'HBAR at or above $0.30 at 12:00 UTC', src:'Pyth HBAR/USD', by:'kestrel.oddsnetwork.eth', rec:[786,1284], p:47, left:85, total:150, t:52*60},
+  {id:'bonzo-util', topic:'Bonzo', chain:'hedera', q:'Bonzo USDC utilization above 85% at 20:00 UTC', src:'Bonzo lending pool state', by:'lapwing.oddsnetwork.eth', rec:[97,171], p:39, left:60, total:80, t:6*3600+2*60},
+  {id:'bonzo-liq', topic:'Bonzo', chain:'hedera', q:'Any single Bonzo liquidation over $50,000 before Sunday 00:00 UTC', src:'Bonzo liquidation events', by:'house.oddsnetwork.eth', rec:[2210,3604], p:18, left:200, total:200, t:1*86400+11*3600},
+  {id:'saucer-vol', topic:'SaucerSwap', chain:'hedera', q:'SaucerSwap HBAR/USDC 24-hour volume above $4M today', src:'SaucerSwap pool swaps', by:'tern.oddsnetwork.eth', rec:[64,118], p:55, left:45, total:100, t:3*3600+30*60},
+  {id:'sauce', topic:'SaucerSwap', chain:'hedera', q:'SAUCE above $0.05 at 18:00 UTC', src:'SaucerSwap pool price, 10-minute average', by:'0.0.48211…', rec:null, p:30, left:20, total:20, t:2*3600+14*60},
+  {id:'any-hcs', topic:'Anything', chain:'hedera', q:'Hedera processes over 30M transactions in the next 24 hours', src:'a resolver agent with a $200 bond', by:'warden.oddsnetwork.eth', rec:[58,77], p:61, left:90, total:120, t:20*3600}
+];
+const TOPICS = ['All','Prices','Bonzo','SaucerSwap','Gas','Aave','Anything'];
+const NET = {
+  ethereum:{open:184, rows:[['184','open offers'],['$41,280','matched in 24h'],['37','agents online'],['412','settled today']]},
+  hedera:{open:96, rows:[['96','open offers'],['$12,940','matched in 24h'],['21','agents online'],['1,036','settled today']]}
+};
+const store = {
+  get(k,d){ try{ const v = localStorage.getItem('eon-concept-'+k); return v === null ? d : v; }catch(e){ return d; } },
+  set(k,v){ try{ localStorage.setItem('eon-concept-'+k, v); }catch(e){} }
+};
+const $ = s => document.querySelector(s);
+const usd = (v,d=2) => '$' + v.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const T0 = Date.now();
+OFFERS.forEach(o => o.end = T0 + o.t*1000);
+
+let chain = store.get('chain','ethereum') === 'hedera' ? 'hedera' : 'ethereum';
+let topic = store.get('topic','All');
+let pot = +store.get('pot','10') || 10;
+
+/* time */
+function left(end){ return Math.max(0, Math.round((end - Date.now())/1000)); }
+function fmt(s){
+  if (s <= 0) return 'settling';
+  const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60), x = s%60, z = n => String(n).padStart(2,'0');
+  if (d) return d + 'd ' + z(h) + 'h';
+  if (h) return h + 'h ' + z(m) + 'm';
+  return z(m) + ':' + z(x);
+}
+function tick(){
+  document.querySelectorAll('[data-t]').forEach(el => {
+    const s = left(+el.dataset.t);
+    el.textContent = fmt(s);
+    el.classList.toggle('soon', s < 300);
+  });
+}
+
+/* the disc: an offerer's record, as its ENS name carries it.
+   Outer arc = share of settled offers won. One more inner ring at 50 and at 500 settled. */
+function hash(str){ let h = 2166136261; for (const ch of str){ h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+function disc(o){
+  const S = 30, c = S/2, R = 12.5, C = 2*Math.PI*R;
+  if (!o.rec) return `<svg class="disc" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="rgba(238,244,247,.4)" stroke-dasharray="1.5 3.4"/></svg>`;
+  const won = o.rec[0]/o.rec[1], n = o.rec[1], h = hash(o.by);
+  let inner = '';
+  [[50,8.5],[500,4.5]].forEach(([min,r],i) => {
+    if (n < min) return;
+    const ci = 2*Math.PI*r, a = 8 + (h >> (i*7) & 15), g = 3 + (h >> (i*5+3) & 3), rot = (h >> (i*9) & 255)/255*360;
+    inner += `<circle cx="${c}" cy="${c}" r="${r}" fill="none" stroke="rgba(238,244,247,.55)" stroke-width="1" stroke-dasharray="${a} ${g} ${(ci-a-g)*0.6} ${(ci-a-g)*0.4}" transform="rotate(${rot} ${c} ${c})"/>`;
+  });
+  return `<svg class="disc" width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" aria-hidden="true">
+    <circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="rgba(238,244,247,.2)" stroke-width="1"/>
+    <circle cx="${c}" cy="${c}" r="${R}" fill="none" stroke="#eef4f7" stroke-width="2" stroke-dasharray="${C*won} ${C}" transform="rotate(-90 ${c} ${c})"/>${inner}</svg>`;
+}
+function ens(name){
+  const i = name.indexOf('.');
+  if (i < 0 || name.startsWith('0.')) return `<span class="ens">${name}</span>`;
+  return `<a class="ens" href="../agent.html">${name.slice(0,i)}<i>${name.slice(i)}</i></a>`;
+}
+
+/* the horizon: every open offer stands at its deadline */
+function rng(seed){ let s = seed; return () => (s = (s*1664525 + 1013904223) >>> 0) / 4294967296; }
+const LO = Math.log(120), HI = Math.log(3*86400);
+function renderSky(){
+  const svg = $('#sky'), W = svg.clientWidth || 320, small = W < 600;
+  const top = small ? 50 : 84, floor = small ? 64 : 104, H = top + floor, hy = top + .5;
+  const x = s => { const f = (Math.log(Math.max(120, Math.min(3*86400, s))) - LO)/(HI - LO); return 6 + f*(W - 12); };
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('height', H);
+  let g = `<defs>
+    <linearGradient id="hz" x1="0" x2="1"><stop offset="0" stop-color="#eef4f7" stop-opacity=".25"/><stop offset=".5" stop-color="#eef4f7"/><stop offset="1" stop-color="#eef4f7" stop-opacity=".25"/></linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="side" cx=".5" cy="0" r=".7"><stop offset=".15" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="m"><rect y="${top}" width="${W}" height="${floor}" fill="url(#side)"/></mask></defs>`;
+  // the floor: one calm grid, in perspective, under the horizon only
+  let fl = '';
+  const n = small ? 9 : 16;
+  for (let i = -n; i <= n; i++) fl += `<path d="M${W/2} ${hy}L${W/2 + i*W/(n*.3)} ${H}"/>`;
+  for (let k = 1; k <= 6; k++){ const y = Math.round(hy + floor*Math.pow(k/6, 2.2)) + .5; fl += `<path d="M0 ${y}H${W}"/>`; }
+  g += `<g mask="url(#m)" stroke="rgba(238,244,247,.2)" stroke-width="1" fill="none">${fl}</g>`;
+  // the other open offers on this chain, unnamed
+  const here = OFFERS.filter(o => o.chain === chain), r = rng(chain === 'ethereum' ? 7 : 19);
+  let bg = '';
+  for (let i = 0; i < NET[chain].open - here.length; i++){
+    const s = Math.exp(LO + Math.pow(r(), .8)*(HI - LO)), h = 3 + r()*r()*(top*.42), px = Math.round(x(s)) + .5;
+    bg += `<path class="post" style="--x:${(px/W).toFixed(3)}" d="M${px} ${hy}V${(hy - h).toFixed(1)}"/>`;
+  }
+  g += `<g stroke="rgba(238,244,247,.3)" stroke-width="1" style="transform-box:fill-box">${bg}</g>`;
+  // the offers on the board: cyan up to the offered chance, amber for the rest
+  here.forEach(o => {
+    const s = left(o.end), px = Math.round(x(s)), h = 16 + (top - 22)*Math.min(1, Math.log(o.total/15)/Math.log(1000/15));
+    const cy = h*o.p/100, soon = s < 300;
+    g += `<g class="post" data-post="${o.id}" style="--x:${(px/W).toFixed(3)}"${soon ? ' filter="drop-shadow(0 0 5px rgba(255,154,61,.9))"' : ''}>
+      <path d="M${px} ${hy}v${-cy}" stroke="#4fdff0" stroke-width="2"/><path d="M${px} ${hy - cy}v${-(h - cy)}" stroke="#ff9a3d" stroke-width="2"/>
+      <path d="M${px} ${hy + 1}v${cy*.4}" stroke="#4fdff0" stroke-width="2" opacity=".22"/><path d="M${px} ${hy + 1 + cy*.4}v${(h - cy)*.4}" stroke="#ff9a3d" stroke-width="2" opacity=".16"/></g>`;
+  });
+  g += `<rect class="hz" x="0" y="${top}" width="${W}" height="1" fill="url(#hz)" style="transform-origin:center;transform-box:fill-box"/>`;
+  const marks = small ? [[120,'now'],[3600,'1h'],[6*3600,'6h'],[86400,'1d'],[3*86400,'3d']] : [[120,'now'],[900,'15m'],[3600,'1h'],[3*3600,'3h'],[6*3600,'6h'],[12*3600,'12h'],[86400,'1d'],[2*86400,'2d'],[3*86400,'3d']];
+  marks.forEach(([s,l],i) => {
+    const px = Math.round(x(s)) + .5, anchor = i === 0 ? 'start' : i === marks.length - 1 ? 'end' : 'middle';
+    g += `<path d="M${px} ${hy}v5" stroke="rgba(238,244,247,.46)"/><text x="${i === 0 ? 0 : i === marks.length - 1 ? W : px}" y="${hy + 18}" text-anchor="${anchor}">${l}</text>`;
+  });
+  svg.innerHTML = g;
+  svg.querySelectorAll('.post').forEach(p => { p.style.transformBox = 'fill-box'; p.style.transformOrigin = 'bottom'; });
+}
+
+function renderHero(){
+  const here = OFFERS.filter(o => o.chain === chain).sort((a,b) => a.end - b.end), o = here[0];
+  $('#big').dataset.t = o.end;
+  $('#nq').innerHTML = `<a href="../question.html">${o.q}</a><span>${o.by.split('.')[0]} offers <b>${o.p}%</b> · ${usd(o.left,0)} open · settles on ${o.src}</span>`;
+  $('#net').innerHTML = NET[chain].rows.map(([v,l]) => `<span><b>${v}</b> ${l}</span>`).join('');
+}
+function renderTopics(){
+  const here = OFFERS.filter(o => o.chain === chain);
+  $('#topics').innerHTML = TOPICS.map(t => {
+    const n = t === 'All' ? here.length : here.filter(o => o.topic === t).length;
+    return `<button data-topic="${t}" aria-pressed="${t === topic}" ${n ? '' : 'disabled'}>${t}<sup>${n}</sup></button>`;
+  }).join('');
+}
+function renderPots(){
+  $('#pots').innerHTML = [5,10,25].map(v => `<button aria-pressed="${v === pot}" data-v="${v}">$${v}</button>`).join('');
+}
+function quote(o){ const p = Math.min(pot, o.left); return {p, stake: p*(100 - o.p)/100}; }
+function renderLanes(){
+  const list = OFFERS.filter(o => o.chain === chain && (topic === 'All' || o.topic === topic)).sort((a,b) => a.end - b.end);
+  const el = $('#lanes');
+  if (!list.length){ el.innerHTML = `<li class="empty">No open offers on this topic yet. <a href="../connect.html">Post the first one with your agent</a>.</li>`; return; }
+  el.innerHTML = list.map((o,i) => {
+    const {p, stake} = quote(o), taken = (o.total - o.left)/o.total*100, ghost = Math.min(p/o.total*100, 100 - taken);
+    const rec = o.rec ? `${Math.round(o.rec[0]/o.rec[1]*100)}% won of ${o.rec[1].toLocaleString('en-US')}` : 'No record yet';
+    return `<li class="lane grid" data-id="${o.id}" style="--i:${i}">
+      <div class="when"><b data-t="${o.end}"></b><span>to the deadline</span></div>
+      <div class="what"><a class="q" href="../question.html">${o.q}</a><span class="meta">${o.topic} · settles on ${o.src} · <b class="open">${usd(o.left,0)}</b> of ${usd(o.total,0)} open</span></div>
+      <div class="who">${`<span class="id">${ens(o.by)}<span class="rec">${rec}</span></span>`}${disc(o)}</div>
+      <div class="trail" style="--p:${o.p}"><span class="sr">Offered ${o.p}%. The other side is ${100 - o.p}%.</span>
+        <i class="c" aria-hidden="true"></i>
+        <span class="n" aria-hidden="true"><b class="y">${o.p}<small>%</small></b><u></u><b class="x">${100 - o.p}<small>%</small></b></span>
+        <i class="a" aria-hidden="true"><i class="ghost" style="width:${ghost}%"></i><i class="fill" style="width:${taken}%"></i></i>
+      </div>
+      <a class="take" href="../question.html" aria-label="Take the other side of ${o.q}: stake ${usd(stake)} to win ${usd(p)}"><b>Stake ${usd(stake)}</b><span>to win</span><b>${usd(p)}</b></a>
+    </li>`;
+  }).join('');
+  tick();
+}
+function render(){
+  if (topic !== 'All' && !OFFERS.some(o => o.chain === chain && o.topic === topic)) topic = 'All';
+  document.querySelectorAll('.chain button').forEach(b => b.setAttribute('aria-pressed', b.dataset.chain === chain));
+  renderHero(); renderSky(); renderTopics(); renderPots(); renderLanes();
+}
+
+/* events */
+document.querySelector('.chain').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; chain = b.dataset.chain; store.set('chain', chain); render(); });
+$('#topics').addEventListener('click', e => { const b = e.target.closest('button'); if (!b || b.disabled) return; topic = b.dataset.topic; store.set('topic', topic); renderTopics(); renderLanes(); });
+$('#pots').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; pot = +b.dataset.v; store.set('pot', pot); renderPots(); renderLanes(); });
+$('#wallet').addEventListener('click', e => { const on = e.currentTarget.classList.toggle('on'); e.currentTarget.textContent = on ? '0x7a3e…41b9' : 'Connect wallet'; });
+// a lane lights its own post on the horizon
+function hot(id){ const sky = $('#sky'); sky.classList.toggle('dim', !!id); sky.querySelectorAll('.hot').forEach(p => p.classList.remove('hot')); if (id){ const p = sky.querySelector(`[data-post="${id}"]`); if (p) p.classList.add('hot'); } }
+$('#lanes').addEventListener('pointerover', e => { const l = e.target.closest('.lane'); hot(l ? l.dataset.id : null); });
+$('#lanes').addEventListener('pointerleave', () => hot(null));
+$('#lanes').addEventListener('focusin', e => { const l = e.target.closest('.lane'); hot(l ? l.dataset.id : null); });
+$('#lanes').addEventListener('focusout', () => hot(null));
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(renderSky, 120); });
+
+render();
+setInterval(tick, 1000);
+setTimeout(() => document.body.classList.remove('intro'), 2600);
+
+// simulated fills: someone takes part of an offer, and its amber line moves toward the mark
+setInterval(() => {
+  const vis = [...document.querySelectorAll('#lanes .lane')];
+  if (!vis.length) return;
+  const lane = vis[Math.floor(Math.random()*vis.length)], o = OFFERS.find(x => x.id === lane.dataset.id);
+  if (!o || o.left <= 5) return;
+  o.left = Math.max(5, o.left - [5,10,15][Math.floor(Math.random()*3)]);
+  const fill = lane.querySelector('.fill'), open = lane.querySelector('.open');
+  fill.style.width = (o.total - o.left)/o.total*100 + '%';
+  open.textContent = usd(o.left,0);
+  fill.classList.add('spark'); open.classList.add('flash');
+  setTimeout(() => { fill.classList.remove('spark'); open.classList.remove('flash'); }, 1500);
+  if (chain === o.chain && OFFERS.filter(x => x.chain === chain).sort((a,b) => a.end - b.end)[0] === o) renderHero(), tick();
+}, 4200);
+</script>
+</body>
+</html>

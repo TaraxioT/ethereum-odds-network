@@ -17,13 +17,22 @@ It is built for ETHGlobal Agentic Markets (one submission; partners ENS, Hedera 
 
 ## Current stage
 
-Design and research only: `docs/`, `docs/research/` and `prototypes/`. **There is no execution plan yet.** Don't write one, or start production code, unless asked.
+**Building.** Follow `docs/12-implementation-plan.md` (stages, folders, no-conflict rules). **Submission: Sunday 6 December 2026, 22:30 IST.** Judges score only the demo video.
+
+- **UI first** (D29). The whole UI is built on a simulated chain behind the real Worker, and features go live one at a time behind flags. Every stage ends with Claude driving all scenes and a recording. The submitted video uses live takes only.
+- **One deployable** (D28). One Worker, auto-deployed by Workers Builds on every push to `main`, so `main` is the live site and must stay green. One `OddsBook.sol` source is deployed to both chains, with plug-ins.
+- **Testnet now.** Mainnet is handled when we get there.
+- **Speed first.** Tests cover money paths and demo scenes only.
+
+Stack: Cloudflare (Workers, Durable Objects, Workflows), React + Vite, Privy (both chains), Foundry + viem.
 
 ## Ground rules
 
 - **Greenfield.** Don't reference earlier projects, prototypes or repos anywhere in this repo.
 - **No legal, regulatory or jurisdiction discussion** in docs.
 - **No email addresses or personal details** in any file. The repo is public.
+- **Stay in your own folders** (the list is in `docs/12-implementation-plan.md`). `core/` and `wrangler.jsonc` are shared and add-only. Work on `main` in small commits; unfinished work ships behind its flag. Never flip the other person's flags.
+- **Every UI action is drivable by Claude**: a real button with an outcome `aria-label`, a `data-action`, `data-state` on components, and an `aria-live` announcer. Don't move anything a demo scene clicks.
 - **No chatbot UI.** Humans get a precise board UI. Agents get protocols: remote MCP with OAuth sign-in, WebMCP, a WebSocket event feed, and A2A.
 - **People's agents run on their own models and subscriptions.** The network supplies tools, data and settlement, and never pays for other people's inference.
 - **Odds on anything.** Topics are plug-ins (data source + condition + time + who checks the answer). Breadth across venues is wanted. Don't cut topics to simplify.
@@ -60,11 +69,18 @@ Design and research only: `docs/`, `docs/research/` and `prototypes/`. **There i
 - HIP-1215 `scheduleCall` at `0x16b` is live (about $0.108 per scheduled call plus gas). A scheduled call can't carry a future price proof, so it is a backstop for deadlines and refunds; settlement with a proof can be sent by anyone.
 - Inside Hedera contracts, `msg.value` is in tinybars (8 decimals); through the JSON-RPC relay it is in weibars (18).
 - Mainnet USDC is `0.0.456858` (6 decimals; Circle holds a freeze key). x402 on `hedera:mainnet` works through Blocky402 or Amnt, or a self-run facilitator.
-- No ERC-4337 bundler on Hedera and EIP-7702 is disabled, so delegation for users' agents is a **capped allowance plus a delegate in our own contract** on both chains.
+- No ERC-4337 bundler on Hedera and EIP-7702 is disabled. **Privy works on Hedera EVM as a custom chain (296/295)**. Native HCS and HTS transactions use Privy `raw_sign` over the keccak256 of the transaction body, normalised to **low-s** (Hedera rejects high-s). A Hedera account id exists only after HBAR is first sent to the EVM address (auto-create).
+- On Hedera, `OddsBook` is never payable. Associate HTS USDC in `init()`. If a payout fails because the winner never associated the token, credit a claimable balance instead of reverting. Foundry through hashio needs `--skip-simulation --legacy` and an explicit gas limit. Hedera charges at least about 80% of the gas limit, so don't pad it. Read logs from the mirror node.
+
+**Keys (checked 5 December 2026)**
+- **Privy** holds wallet keys in a TEE and signs only requests carrying our **P-256 authorization key** signature that pass the wallet's policy (contract, calldata amount, chain, rolling sums). Rolling limits can be slipped by concurrent requests, so the odds contract keeps its own cap. Free tier: 499 monthly users, 50,000 signatures a month.
+- The P-256 verify precompile at `0x100` (EIP-7951, about 6,900 gas) works on Ethereum mainnet and Sepolia and is **absent on Hedera** testnet and mainnet (live `eth_call`).
+- Cloudflare can't sign with a key the code can't read. Worker secrets are plaintext to our code.
+- Deploy from `sepolia-deployer` only. George uses it on Ethereum chains and Liz on Hedera, so nonces never collide. Runtime transactions go through Privy wallets or keepers.
 
 **Interfaces**
 - The MCP spec of 2026-07-28 is stateless. Live updates come from **one cursor-based event log**, delivered as a WebSocket feed and as `get_events(after)` / `wait_for_events` tools. WebSocket isn't a standard MCP transport, though Claude Code accepts it.
-- Claude custom connectors use OAuth. Support both client registration paths, and put a Sign-In with Ethereum (SIWE) page inside the flow. A sign-in token alone must never be able to move money.
+- Claude custom connectors use OAuth. Support both client registration paths. The `/authorize` page uses **Privy login** (verify the access token, ES256, against Privy's JWKS). A sign-in token alone must never be able to move money.
 - WebMCP is `document.modelContext.registerTool()`, in origin trials in Chrome and Edge.
 - A2A v1.0 cards live at `/.well-known/agent-card.json`. ENSIP-26 `agent-endpoint[a2a]` points to the card.
 - The server follows a lean version of T3 Code's design: a persisted event log with a global sequence number, safe retries, and catch-up from a cursor, falling back to a snapshot when a client is too far behind.
@@ -81,13 +97,16 @@ TRON: Legacy (2010), restrained. The tokens are in `prototypes/README.md`:
 - **Colour:** **cyan = the offer / "yes"**, **amber = the other side**.
 - **Glow and motion:** glow only for state (live, near deadline, winning); every animation respects reduced motion.
 
-The prototypes are static, self-contained HTML. Each one repeats an identical shared CSS/JS block between `shared:start` and `shared:end` markers, so **a change to that block must be made in all six files**. Check pages at 375px and 1280px for console errors and sideways scrolling.
+v2 ("Two lights, one line", D23): lanes, a deadline horizon, identity discs, lighter blue-graphite grounds (`#0a1220` ground, `#101b2d`/`#18263c`/`#22344f` planes), Martian Mono + Instrument Sans. The real design system is the `/design` route in `apps/web`, built from the app's own components. `prototypes/concepts/board.html` is the v2 reference.
+
+The original prototypes are static, self-contained HTML. Each one repeats an identical shared CSS/JS block between `shared:start` and `shared:end` markers, so **a change to that block must be made in all six files**. Check pages at 375px and 1280px for console errors and sideways scrolling.
 
 ## Layout
 
 ```
 README.md                  entry point and reading order
 docs/01–11-*.md            product reports (product, prizes, architecture, agents, topics, ENS, Hedera, Uniswap, design, findings, open questions)
+docs/12-implementation-plan.md  build plan: one deployable, UI first, stages, folders, rules
 docs/decisions.md          decision log (D1…), append-only
 docs/research/             sourced research notes
 prototypes/                static HTML design prototypes + design tokens

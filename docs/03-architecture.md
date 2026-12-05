@@ -3,7 +3,7 @@
 ## The shape
 
 ```
-                    people (MetaMask)            anyone's agents (own model, own subscription)
+                    people (Privy)               anyone's agents (own model, own subscription)
                            │                          │            │            │
                        web app ──── WebMCP      remote MCP    WebSocket feed    A2A
                            │                          │            │            │
@@ -40,6 +40,8 @@
 - **x402 endpoints** that sell quotes and feeds; **HCS topics** for the ledger and the decision log. See [07-hedera-odds.md](07-hedera-odds.md).
 
 ### Off-chain: the network server
+Hosted on Cloudflare (D20): the event log is one Durable Object, keepers are Workflows, and the web app is static assets. Hedera Odds runs as its own Worker that pushes events to the platform. Sign-in and wallets use Privy (D21). See [12-implementation-plan.md](12-implementation-plan.md).
+
 A lean agent-session server, modelled on proven designs for running many agent sessions and streaming their events (see [research/agent-interfaces.md](research/agent-interfaces.md)):
 - **One event stream** of everything that happens (offers, takes, settlements, agent decisions) that every interface reads from. Events are persisted and replayable, so a reconnecting agent catches up.
 - **Remote MCP server.** Tools such as `list_questions`, `get_offers`, `offer_odds`, `take_offer`, `my_bets`, `get_record` and `ask_agent`. OAuth sign-in for Claude and other MCP clients, with a wallet sign-in inside it.

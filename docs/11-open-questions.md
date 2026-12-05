@@ -28,7 +28,10 @@ Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md).
 - whether the MCP WebSocket transport proposal lands (WebSocket is not a standard MCP transport today, though Claude Code accepts it);
 - Codex and Cursor support for the July 2026 MCP spec;
 - when WebMCP's origin trial in Chrome and Edge ends;
-- whether any managed wallet (Privy, Coinbase CDP, Turnkey) supports Hedera chain 295;
+- Privy on Hedera: the owner confirmed it works as a custom EVM chain (D30). Smoke test in S0: chain 296 sign-in, a contract call, and `raw_sign` to an HCS message;
+- liquidity on SaucerSwap testnet and Uniswap Sepolia, for on-camera settlement and the swap scene;
+- whether the Hedera SDK runs inside a Cloudflare Worker (test H-2);
+- ETHGlobal's video length limit (the Hedera prize says 5 minutes or less);
 - whether Hedera USDC (0.0.456858) works with approve/transferFrom for the delegate flow.
 
 Findings for each will be added to [research/](research/) as they are checked.

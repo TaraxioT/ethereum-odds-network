@@ -70,3 +70,16 @@ Measured on a mainnet fork against the real deployed contracts, at 1.25 gwei and
 - x402 on Hedera mainnet works through the Blocky402 facilitator (or a self-run one). Mainnet USDC is 0.0.456858.
 - The ENS prize requires a live demo link and no hard-coded values. Mainnet earns bonus points.
 - Uniswap requires FEEDBACK.md, its feedback form, and README links to the exact lines of code.
+
+## Keys and hosting (checked 5 December 2026)
+
+- **The P-256 verify precompile** at `0x100` (EIP-7951) returns 1 for a valid signature on Ethereum mainnet and Sepolia, and nothing for a tampered one. An `eth_estimateGas` for the bare call was 30,799, which fits about 6,900 gas for the check itself. On Hedera testnet and mainnet the same call returns nothing for a valid signature, so the precompile is absent there. This comes from live `eth_call`s via publicnode and hashio.
+- **Privy** splits each wallet's key and reassembles it only inside a TEE. Every request needs an ECDSA P-256 signature over the canonical JSON of the request. Policies can match `to`, chain, value and ABI-decoded calldata, plus rolling sums. Privy calls rolling limits "disaster prevention", because concurrent requests can slip past them. `@privy-io/node` lists Cloudflare Workers as a supported runtime. The free tier covers 499 monthly users. On Hedera, Privy works with Hedera EVM as a custom EVM chain (296/295). Native HCS and HTS transactions go through `raw_sign`, normalised to low-s (owner-confirmed; smoke test in S0). Sources: https://docs.privy.io/controls/authorization-keys/using-owners/sign/direct-implementation , https://docs.privy.io/controls/policies/stateful-policies , https://docs.privy.io/basics/nodeJS/setup , https://www.privy.io/pricing
+- **Cloudflare** has a primitive for every off-chain component:
+  - Event log: a SQLite Durable Object, which allows about 1,000 requests per second per object.
+  - WebSocket feed: WebSocket hibernation, with reconnects at least every 20 minutes.
+  - Remote MCP with OAuth: `workers-oauth-provider` 1.x supports the 2026-07-28 MCP spec, plus both dynamic client registration and client metadata documents.
+  - Deadline keepers: Workflows can sleep up to 365 days.
+  - Chain watchers: Durable Object alarms.
+
+  The gap is signing: Worker secrets are plaintext to our code. Sources: https://developers.cloudflare.com/durable-objects/platform/limits/ , https://developers.cloudflare.com/workflows/reference/limits/ , https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/

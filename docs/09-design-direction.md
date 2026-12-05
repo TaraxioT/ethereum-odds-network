@@ -1,5 +1,7 @@
 # 09 · Design direction
 
+> **v2 (D23), 5 December 2026: "Two lights, one line."** Every bet is drawn as the offerer's cyan line and the takers' amber line meeting at one mark, and the meeting point is the odds. Table rows become lanes, the stats strip becomes a deadline horizon, the record is an identity disc, and the button is the quote. The grounds are lighter blue-graphite (`#0a1220`, with planes `#101b2d`, `#18263c` and `#22344f`). Type is Martian Mono and Instrument Sans. Each screen has a signature element, listed in [12-implementation-plan.md](12-implementation-plan.md#design-system-george-in-s1). The living design system is the `/design` route in the web app. The reference is `prototypes/concepts/board.html`. The principles below still hold.
+
 **Reference:** TRON: Legacy (2010), taken in a nuanced and restrained way. It should feel like a precise instrument, not a costume.
 
 ## Principles

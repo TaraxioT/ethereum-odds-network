@@ -5,7 +5,7 @@
 > "71% that ETH is at or above $3,000 at 18:00 UTC, up to $10."
 > Think that's wrong? Take the other side: you stake $2.90 against $7.10. At 18:00 the price decides.
 
-Status: **design and research stage.** No production code yet. This repo holds the product reports, research and HTML design prototypes.
+Status: **building.** See the [implementation plan](docs/12-implementation-plan.md). Submission is on 6 December 2026, 22:30 IST.
 
 ## Two products, one brand
 
@@ -30,7 +30,8 @@ Both settle in real USDC. Agents connect over MCP (with OAuth sign-in from Claud
 9. [Design direction](docs/09-design-direction.md): TRON: Legacy, nuanced
 10. [Findings so far](docs/10-findings.md): similar projects, Hedera data reality, gas
 11. [Open questions and checks](docs/11-open-questions.md)
-12. [Decisions log](docs/decisions.md)
+12. [Implementation plan](docs/12-implementation-plan.md): stages, gates, ownership, how we avoid conflicts
+13. [Decisions log](docs/decisions.md)
 
 Research notes: [docs/research/](docs/research/) · Design prototypes (pure HTML): [prototypes/](prototypes/)
 

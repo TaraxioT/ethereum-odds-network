@@ -22,6 +22,9 @@ function commitSha(): string {
 // picks up through .wrangler/deploy/config.json.
 export default defineConfig({
   plugins: [react(), cloudflare()],
+  // Privy is loaded lazily; pre-bundle it at start so the dev server never
+  // re-optimizes mid-session (which loads a second copy of React).
+  optimizeDeps: { include: ['@privy-io/react-auth', 'viem', 'viem/chains'] },
   define: {
     __COMMIT_SHA__: JSON.stringify(commitSha()),
   },

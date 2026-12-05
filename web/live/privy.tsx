@@ -94,8 +94,6 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
     if (ready && authenticated && !loading && !me?.user) void sync();
   }, [ready, authenticated, loading, me?.user, sync]);
 
-  useEffect(() => onSignOut(() => logout()), [logout]);
-
   const send = useCallback(async (req: SignRequest): Promise<Hex> => {
     const wallet = getEmbeddedConnectedWallet(walletsRef.current);
     if (!wallet) throw new Error('your wallet is not ready yet');
@@ -113,16 +111,23 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
     return wc.sendTransaction({ account, chain: sepolia, to: req.to, data: req.data });
   }, []);
 
+  // Privy's login/logout change identity on every render; read them through refs so
+  // the API handed to the app only changes when ready/busy change (no render loop).
+  const loginRef = useRef(login);
+  loginRef.current = login;
+  const logoutRef = useRef(logout);
+  logoutRef.current = logout;
   useEffect(() => {
     onApi({
       ready,
       busy,
-      login: (method: LoginMethod) => login({ loginMethods: [method] }),
-      logout: () => logout(),
+      login: (method: LoginMethod) => loginRef.current({ loginMethods: [method] }),
+      logout: () => logoutRef.current(),
       send,
     });
-  }, [ready, busy, login, logout, send, onApi]);
+  }, [ready, busy, send, onApi]);
 
+  useEffect(() => onSignOut(() => logoutRef.current()), []);
   useEffect(() => () => onApi(null), [onApi]);
   return null;
 }

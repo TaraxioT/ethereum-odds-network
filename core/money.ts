@@ -1,0 +1,85 @@
+// USDC money helpers. USDC has 6 decimals: 1_000_000 base units = $1.
+// Odds are only ever shown in money ("Stake $2 to win $10"): never as
+// percentages and never as "4 to 1".
+
+import type { UsdcUnits } from './types';
+
+export const USDC_DECIMALS = 6;
+const SCALE = 1_000_000n;
+
+/** Base units (string, number or bigint) to bigint. Throws on non-integers. */
+export function toBigUnits(units: UsdcUnits | bigint | number): bigint {
+  if (typeof units === 'bigint') return units;
+  if (typeof units === 'number') {
+    if (!Number.isSafeInteger(units)) throw new Error(`not an integer amount: ${units}`);
+    return BigInt(units);
+  }
+  if (!/^-?\d+$/.test(units)) throw new Error(`not an integer amount: ${units}`);
+  return BigInt(units);
+}
+
+/** Base units as the string form used in JSON. */
+export function toUnitsString(units: bigint): UsdcUnits {
+  return units.toString();
+}
+
+/**
+ * Parse a dollar amount ("2", "2.5", "$1,234.56") into base units.
+ * More than 6 decimal places is an error rather than a silent rounding.
+ */
+export function parseUsd(input: string): bigint {
+  const cleaned = input.trim().replace(/[$,\s]/g, '');
+  const match = /^(-?)(\d+)(?:\.(\d{0,6}))?$/.exec(cleaned);
+  if (!match) throw new Error(`not a dollar amount: ${input}`);
+  const [, sign, whole, frac = ''] = match;
+  const units = BigInt(whole!) * SCALE + BigInt(frac.padEnd(USDC_DECIMALS, '0') || '0');
+  return sign === '-' ? -units : units;
+}
+
+/** Whole dollars to base units: usd(2) === 2_000_000n. */
+export function usd(dollars: number): bigint {
+  return parseUsd(dollars.toString());
+}
+
+/**
+ * Format base units as dollars: "$2", "$2.50", "$1,234.56", "-$0.75".
+ * Whole amounts drop the cents; others show two places (rounded half up),
+ * or more if a sub-cent amount would otherwise read as "$0.00".
+ */
+export function formatUsd(units: UsdcUnits | bigint | number): string {
+  const value = toBigUnits(units);
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = abs / SCALE;
+  const frac = abs % SCALE;
+  const wholeStr = whole.toLocaleString('en-US');
+  let body: string;
+  if (frac === 0n) {
+    body = wholeStr;
+  } else {
+    const cents = (frac + 5_000n) / 10_000n; // round half up to cents
+    if (cents === 0n && whole > 0n) {
+      body = wholeStr;
+    } else if (cents === 0n) {
+      body = `${wholeStr}.${frac.toString().padStart(USDC_DECIMALS, '0').replace(/0+$/, '')}`;
+    } else if (cents === 100n) {
+      body = (whole + 1n).toLocaleString('en-US');
+    } else {
+      body = `${wholeStr}.${cents.toString().padStart(2, '0')}`;
+    }
+  }
+  return `${negative ? '-' : ''}$${body}`;
+}
+
+/** What one side gets back if it wins: its own stake plus the other side's. */
+export function payoutFor(stake: UsdcUnits | bigint, otherStake: UsdcUnits | bigint): bigint {
+  return toBigUnits(stake) + toBigUnits(otherStake);
+}
+
+/**
+ * The only way odds are shown: "Stake $2 to win $10".
+ * `win` is the total paid to that side if it wins (its stake plus the other stake).
+ */
+export function stakeToWin(stake: UsdcUnits | bigint, otherStake: UsdcUnits | bigint): string {
+  return `Stake ${formatUsd(toBigUnits(stake))} to win ${formatUsd(payoutFor(stake, otherStake))}`;
+}

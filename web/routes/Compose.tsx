@@ -3,7 +3,7 @@
 // money, expiry, and open to anyone or a challenge to one name.
 
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { BoardResponse, FeedInfo, PostOfferRequest } from '../../core/api';
 import { describeClaim, describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
 import { formatUsd, usd } from '../../core/money';
@@ -124,7 +124,9 @@ export function ComposePage() {
   const [expiryMin, setExpiryMin] = useState(10);
   const [you, setYou] = useState(8);
   const [they, setThey] = useState(2);
-  const [challenge, setChallenge] = useState<string | null>(null);
+  // A profile's Challenge button opens the composer with ?challengeTo=<name>.
+  const [search] = useSearchParams();
+  const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -218,6 +220,17 @@ export function ComposePage() {
       {!loading && !me?.user && (
         <p className="gate panel">
           You can build an offer now; <Link to={signInHref()} data-action="open-sign-in" aria-label="Sign in to post offers">sign in</Link> to post it.
+        </p>
+      )}
+
+      {challenge && (
+        <p className="challenge-banner panel" data-state="challenge">
+          <span>
+            Challenging <EnsName name={challenge} side="no" />: only they can take this offer.
+          </span>
+          <button type="button" className="link-button" data-action="clear-challenge" aria-label="Open this offer to anyone instead" onClick={() => setChallenge(null)}>
+            Open it to anyone
+          </button>
         </p>
       )}
 
@@ -467,6 +480,14 @@ export function ComposePage() {
                 <dt>Open until</dt>
                 <dd className="num">{formatDeadline(expiry, now)}</dd>
               </div>
+              {challenge && (
+                <div>
+                  <dt>Challenge to</dt>
+                  <dd>
+                    <EnsName name={challenge} link={false} side="no" />
+                  </dd>
+                </div>
+              )}
             </dl>
             <button
               type="button"

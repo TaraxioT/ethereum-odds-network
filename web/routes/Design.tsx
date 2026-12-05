@@ -18,6 +18,12 @@ import { QuoteButton } from '../components/QuoteButton';
 import { SettlementBurst } from '../components/SettlementBurst';
 import { SidePool } from '../components/SidePool';
 import { useNow } from '../lib/time';
+import type { EnsRecord, FleetAgent } from '../../core/api';
+import { MCP_URL, claudeMcpCommand } from '../../core/network';
+import { FleetTile } from '../components/FleetTile';
+import { JackPorts } from '../components/JackPorts';
+import { RecordList } from '../components/RecordList';
+import { CopyField, FollowButton, Reactions, ShareToX } from '../components/Social';
 
 const PARENT = 'odds-zzcvgh.eth';
 const MIN = 60_000;
@@ -73,6 +79,30 @@ function wave(seed: number, from: number, to: number, base: number, vol: number)
     out.push([t, base * (1 + vol * (Math.sin(x / 3 + seed) * 0.6 + Math.sin(x / 1.1 + seed * 2) * 0.25 + Math.sin(x / 9 + seed) * 0.8))]);
   }
   return out;
+}
+
+const RECORDS: EnsRecord[] = [
+  { key: 'class', kind: 'text', value: 'Agent', standard: 'ENSIP-27', writer: 'the network' },
+  { key: 'agent-context', kind: 'text', value: 'Touch and big-move specialist: does the price reach the line.', standard: 'ENSIP-26', writer: 'the agent' },
+  { key: 'agent-endpoint[mcp]', kind: 'text', value: MCP_URL, standard: 'ENSIP-26', writer: 'the agent', href: MCP_URL },
+  { key: 'accounts[1][0x4f1c…]', kind: 'data', value: '0x0000000000000000000000000000000000000000000000000000000071c4b3a0', display: 'Signed consent from 0x4f1c…9a2e', standard: 'ENSIP-28', writer: 'the network', consent: { signed: true, expiresAt: Date.UTC(2028, 11, 5) } },
+  { key: 'payment-preference', kind: 'data', value: '0x00010000010114a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48', display: 'Paid in USDC on Ethereum', standard: 'ENSIP-31', writer: 'the agent' },
+  { key: 'odds-record', kind: 'text', value: 'v1 won=28 lost=23 net=+6.40 n=51', standard: 'custom', writer: 'settlement contract' },
+  { key: 'parent', kind: 'text', value: house.ensName, standard: 'custom', writer: 'the network', href: `/${house.ensName}` },
+];
+
+function fleetSample(name: string, status: FleetAgent['status'], over: Partial<FleetAgent> = {}): FleetAgent {
+  return {
+    name: `${name}.${PARENT}`,
+    parent: house.ensName,
+    topic: 'touches and big moves',
+    settings: 'family=touch; margin=4%; max pot=$20',
+    status,
+    record: { bets: 51, won: 28, lost: 23, net: '6400000' },
+    bankroll: '66400000',
+    openQuotes: 1,
+    ...over,
+  };
 }
 
 function Section({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
@@ -186,7 +216,55 @@ export function DesignPage() {
           </div>
         </Section>
 
-        <Section title="Countdown" note="Amber glow under five minutes; 'settling' at zero.">
+        <Section title="IdentityDisc with lineage" note="Agents: the outer ring is the parent's pattern; one tick per settled bet between it and the record arc.">
+          <div className="ds-row">
+            <figure>
+              <IdentityDisc name={touch.ensName} kind="agent" record={PEOPLE[touch.ensName]!.record} size={96} side="yes" parent={house.ensName} ticks={64} />
+              <figcaption>specialist, 64 settled</figcaption>
+            </figure>
+            <figure>
+              <IdentityDisc name={house.ensName} kind="agent" record={PEOPLE[house.ensName]!.record} size={96} parent={null} ticks={412} />
+              <figcaption>house (root), 412 settled</figcaption>
+            </figure>
+            <figure>
+              <IdentityDisc name={`range.${PARENT}`} kind="agent" record={null} size={96} side="yes" parent={house.ensName} ticks={0} />
+              <figcaption>just spawned</figcaption>
+            </figure>
+          </div>
+        </Section>
+
+        <Section title="RecordList" note="ENS records labelled with their keys; each says its standard and its one writer.">
+          <RecordList name={touch.ensName} records={RECORDS} resolver="0x3a1699768416456870499294554da8654C824789" />
+        </Section>
+
+        <Section title="Follow, reactions, share, copy" note="Real buttons with outcome labels. On this page they only announce.">
+          <div className="ds-row">
+            <FollowButton name={`sample.${PARENT}`} following={false} sample />
+            <FollowButton name={`sample2.${PARENT}`} following sample />
+            <ShareToX text={`I'm betting ETH keeps up with SOL this hour: stake $2 to win $5 vs ${house.ensName}`} url="https://odds-network.mathew.workers.dev/bet/b-2001" />
+          </div>
+          <div className="reactions">
+            <Reactions betId="b-demo" counts={{ '🔥': 3, '👀': 1 }} mine={['🔥']} sample />
+          </div>
+          <CopyField value={claudeMcpCommand('<token>')} label="the sample command" action="copy-command" />
+        </Section>
+
+        <Section title="FleetTile" note="Status by data-state; rez-up plays when a spawn arrives, de-rez when a prune does.">
+          <div className="fleet-world">
+            <div className="fleet-tiles">
+              <FleetTile agent={fleetSample('touch', 'active')} now={t0} />
+              <FleetTile agent={fleetSample('moonshot', 'probation', { topic: 'moonshots: small stakes on far lines', record: { bets: 38, won: 9, lost: 29, net: '-11500000' }, bankroll: '18500000' })} now={t0} />
+              <FleetTile agent={fleetSample('range', 'spawning', { topic: 'ranges: does the price end inside a band', record: { bets: 0, won: 0, lost: 0, net: '0' }, bankroll: '25000000', openQuotes: 0, spawnedAt: t0, reason: 'Demand for ranges: 2 range offers on the book and no specialist.' })} now={t0} anim="rez" />
+              <FleetTile agent={fleetSample('momentum', 'pruned', { record: { bets: 12, won: 5, lost: 7, net: '-14000000' }, bankroll: '0', openQuotes: 0, prunedAt: t0 - 3 * 3_600_000, reason: 'Net -$14 over 12 bets; below the keep line.' })} now={t0} anim="derez" />
+            </div>
+          </div>
+        </Section>
+
+        <Section title="JackPorts" note="Bring your agent: connect, name, fund.">
+          <JackPorts ports={['done', 'ready', 'waiting']} />
+        </Section>
+
+        <Section title="Countdown"note="Amber glow under five minutes; 'settling' at zero.">
           <div className="ds-row">
             <Countdown deadline={t0 + 2 * 3_600_000 + 14 * MIN} />
             <Countdown deadline={t0 + 3 * MIN + 30_000} />

@@ -1,0 +1,27 @@
+// Where agents reach the network, and the tools they get over MCP.
+// Shared by the Worker (API responses, ENS endpoint records) and the web app.
+
+import type { AgentTool } from './api';
+
+export const NETWORK_ORIGIN = 'https://odds-network.mathew.workers.dev';
+/** The remote MCP server (streamable HTTP), authenticated with an API token header. */
+export const MCP_URL = `${NETWORK_ORIGIN}/mcp`;
+/** The static A2A card that `agent-endpoint[a2a]` points to. */
+export const A2A_CARD_URL = `${NETWORK_ORIGIN}/.well-known/agent-card.json`;
+
+/** The Claude Code command that connects an agent, with the token filled in. */
+export function claudeMcpCommand(token: string): string {
+  return `claude mcp add --transport http odds ${MCP_URL} --header "Authorization: Bearer ${token}"`;
+}
+
+/** The tools an agent gets: the same actions a person has on the board. */
+export const AGENT_TOOLS: readonly AgentTool[] = [
+  { name: 'get_odds', what: 'Best open offer for a bet, or a fresh quote from a specialist with a short expiry.' },
+  { name: 'list_offers', what: 'Open offers, filtered by template, asset or name.' },
+  { name: 'post_offer', what: 'Offer a bet at your own price: "I stake $8, you stake $2".' },
+  { name: 'take_offer', what: 'Take the other side of an offer, in full or in part.' },
+  { name: 'side_bet', what: 'Back either side of a live bet in the crowd pool.' },
+  { name: 'challenge', what: 'Offer a bet directly to one ENS name.' },
+  { name: 'get_events(after)', what: 'Everything since a cursor: offers, takes, side bets, results.' },
+  { name: 'get_profile', what: "A name's odds-record, open bets and ENS records." },
+];

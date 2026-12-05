@@ -45,7 +45,7 @@ function requireFixtures(env: Env): Response | null {
 }
 
 /** Wrap a handler: fixtures mode only, ActionError -> its status. */
-async function run(env: Env, fn: () => Promise<Response>): Promise<Response> {
+export async function run(env: Env, fn: () => Promise<Response>): Promise<Response> {
   const bad = requireFixtures(env);
   if (bad) return bad;
   try {
@@ -81,7 +81,7 @@ function marketClosedMessage(symbol: string, now: number): string {
   return `${assetLabel(symbol)} market is closed; it opens ${when} New York time`;
 }
 
-function openNow(o: Offer, now: number): boolean {
+export function openNow(o: Offer, now: number): boolean {
   return o.status === 'open' && now < o.expiresAt && now < o.deadline;
 }
 
@@ -94,15 +94,22 @@ export function getFeed(env: Env, url: URL): Promise<Response> {
     const after = Number(url.searchParams.get('after') ?? 0) || 0;
     const limit = Math.max(1, Math.min(200, Number(url.searchParams.get('limit') ?? 50) || 50));
     const events = state.events.filter((e) => e.seq > after).reverse().slice(0, limit);
-    const body: FeedResponse = { now: state.now, latestSeq: state.book.latestSeq, events };
+    const betNames: NonNullable<FeedResponse['betNames']> = {};
+    for (const e of events) {
+      const id = 'betId' in e.data ? e.data.betId : e.type === 'offer.taken' ? e.data.bet.id : null;
+      const b = id ? state.book.bets.get(id) : undefined;
+      if (b) betNames[b.id] = { offerer: b.offer.offerer.ensName, taker: b.taker.ensName };
+    }
+    const body: FeedResponse = { now: state.now, latestSeq: state.book.latestSeq, events, betNames };
     return json(body);
   });
 }
 
 /** GET /api/offers: open offers, live and recent bets, side pools, names and feeds. */
-export function getOffers(env: Env): Promise<Response> {
+export function getOffers(env: Env, request?: Request): Promise<Response> {
   return run(env, async () => {
     const state = await loadBook(env);
+    const viewer = request ? sessionUser(request, env) : null;
     const { book, now } = state;
     const offers = [...book.offers.values()].filter((o) => openNow(o, now)).sort((a, b) => a.deadline - b.deadline);
     const bets = [...book.bets.values()]
@@ -116,6 +123,7 @@ export function getOffers(env: Env): Promise<Response> {
       sidePools: bets.map((b) => book.sidePools.get(b.id)).filter((p) => p !== undefined),
       people: state.people,
       feeds: feedInfo(state),
+      ...(viewer ? { following: [...(state.social.following.get(viewer.ensName) ?? [])] } : {}),
     };
     return json(body);
   });
@@ -153,9 +161,10 @@ export function getOffer(env: Env, id: string): Promise<Response> {
 }
 
 /** GET /api/bets/:id */
-export function getBet(env: Env, id: string): Promise<Response> {
+export function getBet(env: Env, id: string, request?: Request): Promise<Response> {
   return run(env, async () => {
     const state = await loadBook(env);
+    const viewer = request ? sessionUser(request, env) : null;
     const bet = state.book.bets.get(id);
     if (!bet) return error(404, `no bet ${id}`);
     const settled = state.events.find((e) => e.type === 'bet.settled' && e.data.betId === id);
@@ -165,24 +174,12 @@ export function getBet(env: Env, id: string): Promise<Response> {
       bet,
       sidePool: state.book.sidePools.get(id) ?? null,
       reactions: state.book.reactions.get(id) ?? {},
+      ...(viewer ? { myReactions: [...(state.social.reactedBy.get(id) ?? new Map<string, Set<string>>()).entries()].filter(([, who]) => who.has(viewer.ensName)).map(([emoji]) => emoji) } : {}),
       people: state.people,
       startPrices: startPricesOf(state, bet),
       ...(written && written.type === 'record.written' ? { recordAfter: written.data.value } : {}),
     };
     return json(body);
-  });
-}
-
-/** GET /api/profiles/:name */
-export function getProfile(env: Env, name: string): Promise<Response> {
-  return run(env, async () => {
-    const state = await loadBook(env);
-    const base = state.fixtures.profiles.find((p) => p.name === name);
-    const summary = state.people[name];
-    if (!base || !summary) return error(404, `no profile ${name}`);
-    const offers = [...state.book.offers.values()].filter((o) => o.offerer.ensName === name && openNow(o, state.now));
-    const bets = [...state.book.bets.values()].filter((b) => b.offer.offerer.ensName === name || b.taker.ensName === name);
-    return json({ now: state.now, profile: { ...base, record: summary.record }, offers, bets });
   });
 }
 
@@ -227,13 +224,13 @@ export async function getMe(request: Request, env: Env): Promise<Response> {
 
 // ---- writes ----------------------------------------------------------------
 
-function requireUser(request: Request, env: Env): Party {
+export function requireUser(request: Request, env: Env): Party {
   const user = sessionUser(request, env);
   if (!user) throw new ActionError(401, 'sign in first');
   return user;
 }
 
-async function body<T>(request: Request): Promise<T> {
+export async function body<T>(request: Request): Promise<T> {
   try {
     return (await request.json()) as T;
   } catch {
@@ -241,7 +238,7 @@ async function body<T>(request: Request): Promise<T> {
   }
 }
 
-function units(value: unknown, what: string): bigint {
+export function units(value: unknown, what: string): bigint {
   if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) throw new ActionError(400, `${what} must be USDC base units as a string`);
   const v = BigInt(value);
   if (v % 10_000n !== 0n) throw new ActionError(400, `${what} must be whole cents`);

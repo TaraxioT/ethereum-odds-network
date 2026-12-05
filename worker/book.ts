@@ -8,7 +8,8 @@ import type { PersonSummary } from '../core/api';
 import { foldBook, type Book } from '../core/book';
 import { describeQuestion, shortName } from '../core/describe';
 import type { EventEnvelope, NewEvent } from '../core/events';
-import { buildFixtures, fakeTx, fixtureParty, FIXTURE_AGENTS, type Fixtures } from '../core/fixtures';
+import { foldSocial, type Social } from '../core/social';
+import { buildFixtures, fakeTx, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
 import { toBigUnits, toUnitsString, usd } from '../core/money';
 import { marketOpenAt, priceAt, toCents } from '../core/prices';
 import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
@@ -33,6 +34,8 @@ export interface BookState {
   book: Book;
   fixtures: Fixtures;
   people: Record<string, PersonSummary>;
+  /** Follows, reactions, the fleet and brought agents, folded from the same log. */
+  social: Social;
   price: (symbol: string, t: number) => number;
 }
 
@@ -60,9 +63,16 @@ export async function ensureSeeded(env: Env, now = Date.now(), force = false): P
 }
 
 /** Records: the fixture profile plus every bet settled since the fixtures were seeded. */
-function peopleOf(fx: Fixtures, book: Book): Record<string, PersonSummary> {
+function peopleOf(fx: Fixtures, book: Book, social: Social): Record<string, PersonSummary> {
   const out: Record<string, PersonSummary> = {};
   for (const p of fx.profiles) out[p.name] = { name: p.name, kind: p.kind, record: { ...p.record } };
+  // Specialists spawned since (still named, even once pruned) and agents people brought start with no record.
+  const blank = (name: string): PersonSummary => {
+    const [won, lost, net] = PRUNED_RECORDS[name.split('.')[0] ?? ''] ?? [0, 0, 0];
+    return { name, kind: 'agent', record: { bets: won + lost, won, lost, net: toUnitsString(usd(net)) } };
+  };
+  for (const m of social.fleet.values()) out[m.name] ??= blank(m.name);
+  for (const a of social.brought.values()) out[a.name] ??= blank(a.name);
   const seeded = new Set(fx.bets.map((b) => b.id));
   for (const b of book.bets.values()) {
     if (seeded.has(b.id) || b.status !== 'settled' || !b.outcome) continue;
@@ -84,7 +94,8 @@ function peopleOf(fx: Fixtures, book: Book): Record<string, PersonSummary> {
 function stateFrom(events: EventEnvelope[], anchor: number, now: number, book: Book): BookState {
   const fixtures = fixturesAt(anchor);
   const price = (s: string, t: number) => priceAt(s, t, anchor);
-  return { events, anchor, now, book, fixtures, people: peopleOf(fixtures, book), price };
+  const social = foldSocial(events);
+  return { events, anchor, now, book, fixtures, people: peopleOf(fixtures, book, social), social, price };
 }
 
 /** Events that settle one bet: keeper attempt, result, ENS record, claimable payout. */
@@ -153,7 +164,8 @@ function ambient(state: BookState): Timed[] {
   const { book, now, price } = state;
   const r = hash(book.latestSeq);
   const pick = <T,>(xs: readonly T[], salt: number): T => xs[hash(r + salt) % xs.length]!;
-  const agents = FIXTURE_AGENTS.map((l) => fixtureParty(l, 'agent'));
+  // Pruned specialists stop acting (their names are not renewed).
+  const agents = FIXTURE_AGENTS.map((l) => fixtureParty(l, 'agent')).filter((a) => !state.social.fleet.get(a.ensName)?.prunedAt);
   const openAgentOffers = [...book.offers.values()].filter((o) => o.status === 'open' && o.offerer.kind === 'agent').length;
 
   // Half the time, an agent side-bets on a live bet whose side window is open.
@@ -176,13 +188,14 @@ function ambient(state: BookState): Timed[] {
   const p = price(feed, now);
   const deadlineIn = pick([20, 30, 45, 60, 90], 6) * MINUTE;
   let params: OfferParams;
+  const byLabel = (l: string) => agents.find((a) => a.ensName.startsWith(`${l}.`)) ?? agents[0]!;
   let by = agents[0]!;
   let reason: string;
   switch (hash(r + 7) % 4) {
     case 0: {
       const other = pick(CRYPTO.filter((f) => f !== feed), 8);
       params = { template: 'head-to-head', a: feed, b: other };
-      by = agents[1]!;
+      by = byLabel('pairs');
       reason = `${feed.split('/')[0]} has the stronger 15-minute trend.`;
       break;
     }
@@ -191,13 +204,13 @@ function ambient(state: BookState): Timed[] {
       const step = p > 10_000 ? 50 : p > 1_000 ? 5 : 0.5;
       const line = (up ? Math.ceil((p * 1.006) / step) : Math.floor((p * 0.994) / step)) * step;
       params = { template: 'touch', feed, lineCents: toCents(line), direction: up ? 'up' : 'down' };
-      by = agents[2]!;
+      by = byLabel('touch');
       reason = `Hourly range is wide enough to reach the line.`;
       break;
     }
     case 2:
       params = { template: 'big-move', feed, moveBps: pick([100, 150, 200], 10) };
-      by = agents[2]!;
+      by = byLabel('touch');
       reason = `Volatility is up on the last three candles.`;
       break;
     default: {

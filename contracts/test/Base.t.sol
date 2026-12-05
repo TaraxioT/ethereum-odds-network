@@ -12,7 +12,7 @@ import {Outcome} from "../src/interfaces/ISettlementSource.sol";
 import {PythHeadToHeadSource} from "../src/sources/PythHeadToHeadSource.sol";
 import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPriorRecords} from "../src/hooks/EnsRecordHook.sol";
 import {MockUSDC, MockPythStrict, MockResolver} from "./mocks/Mocks.sol";
 
 abstract contract Base is Test {
@@ -46,11 +46,11 @@ abstract contract Base is Test {
         vm.warp(1_790_000_000);
         usdc = new MockUSDC();
         pyth = new MockPythStrict(1);
-        book = new OddsBook(IERC20(address(usdc)), owner, treasury, 100, 100 * USD, HOOK_GAS);
+        book = new OddsBook(IERC20(address(usdc)), owner, treasury, 100, 100 * USD, HOOK_GAS, 0);
         h2h = new PythHeadToHeadSource(IPyth(address(pyth)), address(book), GRACE);
         atTime = new PythAtTimeSource(IPyth(address(pyth)), address(book), GRACE);
         touch = new PythTouchSource(IPyth(address(pyth)), address(book), GRACE);
-        hook = new EnsRecordHook(address(book), owner);
+        hook = new EnsRecordHook(address(book), address(0), IPriorRecords(address(0)), owner);
         resolver = new MockResolver();
         resolver.allow(address(hook), true);
 

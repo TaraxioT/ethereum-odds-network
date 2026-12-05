@@ -144,3 +144,73 @@ contract MockFeed {
         return (id, answers[n - 1], times[n - 1], times[n - 1], id);
     }
 }
+
+/// @dev ENSv2 UserRegistry stand-in with the semantics probed on Sepolia (docs/10-findings.md, "ENSv2 for titles,
+/// the Hall and lineage"): a name is
+/// AVAILABLE once `block.timestamp >= expiry` (no grace), getResolver returns 0 then, `register` works on an
+/// available label, `renew` never reduces expiry and revives a lapsed (once registered) name. Only `root`
+/// accounts may register or renew.
+contract MockEnsRegistry {
+    struct Entry {
+        address owner;
+        address resolver;
+        uint64 expiry;
+    }
+
+    mapping(uint256 => Entry) public entries;
+    mapping(address => bool) public root;
+
+    function setRoot(address who, bool ok) external {
+        root[who] = ok;
+    }
+
+    function register(string calldata label, address owner, address, address resolver, uint256, uint64 expiry)
+        external
+        returns (uint256 id)
+    {
+        require(root[msg.sender], "not registrar");
+        id = uint256(keccak256(bytes(label)));
+        Entry storage e = entries[id];
+        require(block.timestamp >= e.expiry, "registered");
+        require(expiry > block.timestamp, "past expiry");
+        e.owner = owner;
+        e.resolver = resolver;
+        e.expiry = expiry;
+    }
+
+    function renew(uint256 id, uint64 newExpiry) external {
+        require(root[msg.sender], "not renewer");
+        Entry storage e = entries[id];
+        require(e.expiry != 0, "never registered");
+        require(newExpiry >= e.expiry, "cannot reduce");
+        e.expiry = newExpiry;
+    }
+
+    function getExpiry(uint256 id) external view returns (uint64) {
+        return entries[id].expiry;
+    }
+
+    function getOwner(uint256 id) external view returns (address) {
+        Entry storage e = entries[id];
+        return block.timestamp >= e.expiry ? address(0) : e.owner;
+    }
+
+    function getResolver(string calldata label) external view returns (address) {
+        Entry storage e = entries[uint256(keccak256(bytes(label)))];
+        return block.timestamp >= e.expiry ? address(0) : e.resolver;
+    }
+}
+
+/// @dev Resolver stand-in with setText and setAddress for allowed callers.
+contract MockAddrResolver is MockResolver {
+    mapping(bytes32 => bytes) internal _addr;
+
+    function setAddress(bytes calldata name, uint256 coinType, bytes calldata a) external {
+        require(canSet[msg.sender] && !broken, "no role");
+        _addr[keccak256(abi.encode(name, coinType))] = a;
+    }
+
+    function addr(bytes calldata name, uint256 coinType) external view returns (bytes memory) {
+        return _addr[keccak256(abi.encode(name, coinType))];
+    }
+}

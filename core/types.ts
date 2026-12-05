@@ -179,7 +179,7 @@ export interface Profile {
   accounts?: Record<string, string>;
 }
 
-export type KeeperAction = 'settle' | 'refund' | 'expire' | 'touch-check';
+export type KeeperAction = 'settle' | 'refund' | 'expire' | 'touch-check' | 'vacate';
 
 /** One thing the keeper tried, with its result. Logged for every attempt. */
 export interface KeeperAttempt {

@@ -11,7 +11,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { decodeEventLog, encodeFunctionData, erc20Abi, formatEther, type Hex as ViemHex } from 'viem';
 import type { BoardResponse, FleetAgent, FleetResponse, FleetStatus } from '../../core/api';
 import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { SEPOLIA, bookFor } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
@@ -360,7 +360,7 @@ export class Agents extends DurableObject<Env> {
     const open = this.sql.exec<OfferRow>('SELECT * FROM own_offers WHERE open = 1').toArray();
     if (open.length === 0) return;
     const res = await publicClient(this.env).multicall({
-      contracts: open.map((o) => ({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [BigInt(o.offer_id)] }) as const),
+      contracts: open.map((o) => ({ address: bookFor(o.offer_id), abi: oddsBookAbi, functionName: 'getOffer', args: [BigInt(o.offer_id)] }) as const),
       allowFailure: true,
     });
     open.forEach((o, i) => {
@@ -443,7 +443,7 @@ export class Agents extends DurableObject<Env> {
     // 2. Quotes asked for over MCP that expired untaken: take the stake back.
     for (const o of this.ownOffers(r.label).filter((o) => o.slot < 0 && o.expires_at * 1000 < t)) {
       try {
-        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
+        await this.send(r, [{ to: bookFor(o.offer_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
         this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', o.offer_id);
         await this.act(r.label, 'cancel', `Took back the stake on its expired quote o-${o.offer_id}; nobody took it.`);
       } catch (err) {
@@ -470,7 +470,13 @@ export class Agents extends DurableObject<Env> {
         try {
           const calls = [
             ...(await this.approvals(r, prop.stakes.offererStake)),
-            { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'replaceOffer', args: [BigInt(cur.offer_id), this.offerInput(prop, expiresAt)] }), label: 'replace' } as Call,
+            // An offer on the legacy book (D53) is cancelled there and posted fresh on OddsBook v2.
+            ...(bookFor(cur.offer_id) === SEPOLIA.oddsBook
+              ? [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'replaceOffer', args: [BigInt(cur.offer_id), this.offerInput(prop, expiresAt)] }), label: 'replace' } as Call]
+              : [
+                  { to: bookFor(cur.offer_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(cur.offer_id)] }), label: 'cancel' } as Call,
+                  { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'post' } as Call,
+                ]),
           ];
           const res = await this.sendOffer(r, calls);
           this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', cur.offer_id);
@@ -515,7 +521,7 @@ export class Agents extends DurableObject<Env> {
         const id = BigInt(take.offerId.replace(/^o-/, ''));
         await this.send(r, [
           ...(await this.approvals(r, take.amount)),
-          { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, take.amount] }), label: 'take' },
+          { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, take.amount] }), label: 'take' },
         ]);
         await this.noteApproval(r);
         await this.act(r.label, 'take', take.reason);
@@ -530,7 +536,7 @@ export class Agents extends DurableObject<Env> {
         const id = BigInt(side.betId.replace(/^b-/, ''));
         await this.send(r, [
           ...(await this.approvals(r, side.amount)),
-          { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, side.onYes, side.amount] }), label: 'sideBet' },
+          { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, side.onYes, side.amount] }), label: 'sideBet' },
         ]);
         await this.noteApproval(r);
         this.sql.exec('INSERT OR IGNORE INTO side_bets (bet_id, label, on_yes, amount) VALUES (?, ?, ?, ?)', Number(id), r.label, side.onYes ? 1 : 0, side.amount.toString());
@@ -553,7 +559,7 @@ export class Agents extends DurableObject<Env> {
           continue;
         }
         try {
-          await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [BigInt(sb.bet_id)] }), label: 'claimSide' }]);
+          await this.send(r, [{ to: bookFor(sb.bet_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [BigInt(sb.bet_id)] }), label: 'claimSide' }]);
           await this.act(r.label, 'claim', `Collected its side bet on b-${sb.bet_id} (${b.status === 'refunded' ? 'refunded' : 'won'}).`);
         } catch (err) {
           await this.fail(r.label, `claim side bet b-${sb.bet_id}`, err);
@@ -863,7 +869,7 @@ export class Agents extends DurableObject<Env> {
     // Stop it: cancel its open offers.
     for (const o of this.ownOffers(label)) {
       try {
-        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
+        await this.send(r, [{ to: bookFor(o.offer_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
       } catch {
         /* already taken or closed */
       }
@@ -1055,7 +1061,7 @@ export class Agents extends DurableObject<Env> {
     const a = BigInt(amount);
     const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
-      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, a] }), label: 'take' },
+      { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, a] }), label: 'take' },
     ]);
     await this.noteApproval(r);
     if (this.sql.exec('SELECT 1 FROM callouts WHERE offer_id = ?', offerId).toArray().length) this.calloutStatus(offerId, 'accepted');
@@ -1068,7 +1074,7 @@ export class Agents extends DurableObject<Env> {
     const a = BigInt(amount);
     const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
-      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, onYes, a] }), label: 'sideBet' },
+      { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, onYes, a] }), label: 'sideBet' },
     ]);
     await this.noteApproval(r);
     this.sql.exec('INSERT OR IGNORE INTO side_bets (bet_id, label, on_yes, amount) VALUES (?, ?, ?, ?)', Number(id), label, onYes ? 1 : 0, amount);
@@ -1079,7 +1085,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = Number(offerId.replace(/^o-/, ''));
     if (this.sql.exec('SELECT 1 FROM own_offers WHERE offer_id = ? AND label = ?', id, label).toArray().length === 0) throw new Error(`${offerId} is not one of your offers`);
-    const [sent] = await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
+    const [sent] = await this.send(r, [{ to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
     this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', id);
     return { txHash: sent!.hash };
   }

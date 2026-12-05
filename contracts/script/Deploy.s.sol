@@ -9,7 +9,8 @@ import {OddsBook} from "../src/OddsBook.sol";
 import {PythHeadToHeadSource} from "../src/sources/PythHeadToHeadSource.sol";
 import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
-import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+import {EnsRecordHook, IPriorRecords} from "../src/hooks/EnsRecordHook.sol";
+import {IRecordHook} from "../src/interfaces/IRecordHook.sol";
 
 /// @notice Deploys OddsBook, the three Pyth sources and the ENS record hook to Sepolia, allow-lists and funds the
 /// sources, sets the hook and links the house agent's address to its own resolver. The resolver role grant
@@ -35,11 +36,11 @@ contract Deploy is Script {
         vm.startBroadcast();
         (, address deployer,) = vm.readCallers(); // the broadcasting account
 
-        OddsBook book = new OddsBook(USDC, deployer, deployer, FEE_BPS, MAX_POT, HOOK_GAS);
+        OddsBook book = new OddsBook(USDC, deployer, deployer, FEE_BPS, MAX_POT, HOOK_GAS, 1);
         PythHeadToHeadSource h2h = new PythHeadToHeadSource(PYTH, address(book), GRACE);
         PythAtTimeSource atTime = new PythAtTimeSource(PYTH, address(book), GRACE);
         PythTouchSource touch = new PythTouchSource(PYTH, address(book), GRACE);
-        EnsRecordHook hook = new EnsRecordHook(address(book), deployer);
+        EnsRecordHook hook = new EnsRecordHook(address(book), address(0), IPriorRecords(address(0)), deployer);
 
         book.setSource(address(h2h), true);
         book.setSource(address(atTime), true);
@@ -47,7 +48,7 @@ contract Deploy is Script {
         h2h.fund{value: FLOAT}();
         atTime.fund{value: FLOAT}();
         touch.fund{value: FLOAT}();
-        book.setRecordHook(hook);
+        book.setRecordHook(IRecordHook(address(hook)));
         hook.link(HOUSE, HOUSE_RESOLVER, HOUSE_DNS);
 
         vm.stopBroadcast();

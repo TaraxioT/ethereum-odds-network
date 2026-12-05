@@ -7,7 +7,8 @@
 
 import type { EventEnvelope, NewEvent } from '../../core/events';
 import { toBigUnits, toUnitsString } from '../../core/money';
-import { Outcome } from '../../core/chain';
+import { Outcome, SEPOLIA } from '../../core/chain';
+import { keccak256, toBytes, type Hex } from 'viem';
 import type { ChainReader } from './chain';
 import { decodeLog, decodeParams, dnsDecode, type DecodedLog } from './decode';
 import { betKey, Directory, offerKey, offerStatus, toBet, toOffer } from './model';
@@ -68,6 +69,7 @@ export class Indexer {
     const maxChunks = opts.maxChunks ?? 5;
     if (opts.chunk) this.chunk = opts.chunk;
     const head = await this.chain.blockNumber();
+    this.backfillV2();
     const start = cursorOf(this.sql, opts.deployBlock) + 1n;
     let from = start;
     let logs = 0;
@@ -117,6 +119,25 @@ export class Indexer {
       out.push(...stored);
     }
     return out;
+  }
+
+  /**
+   * Once per v2 deployment: rewind the cursor to the v2 contracts' block so OddsBook v2, the v2 hook and Titles
+   * are indexed from their start. Logs already applied (the legacy book's) are skipped by `live_seen`.
+   */
+  private backfillV2(): void {
+    const at = SEPOLIA.contractsBlock;
+    if (at === 0n || getMeta(this.sql, 'v2_block') === at.toString()) return;
+    const v = getMeta(this.sql, CURSOR);
+    if (v !== null && BigInt(v) >= at) setMeta(this.sql, CURSOR, (at - 1n).toString());
+    setMeta(this.sql, 'v2_block', at.toString());
+  }
+
+  /** "eth-touch.title.odds-zzcvgh.eth" for a title id (labelhash). */
+  private titleName(id: Hex): string {
+    const row = this.sql.exec<{ label: string }>('SELECT label FROM titles WHERE id = ?', id.toLowerCase()).toArray()[0];
+    const label = row?.label ?? KNOWN_TITLES.get(id.toLowerCase()) ?? id;
+    return `${label}.${SEPOLIA.titleParent}`;
   }
 
   private seen(key: string): boolean {
@@ -291,6 +312,46 @@ export class Indexer {
       case 'Unlinked':
         sql.exec('DELETE FROM names WHERE address = ?', d.args.account.toLowerCase());
         return [];
+      case 'OfferTerms': {
+        const a = d.args;
+        const title = /^0x0{64}$/i.test(a.title) ? null : a.title.toLowerCase();
+        sql.exec('INSERT OR REPLACE INTO offer_terms (offer_id, exclusive_until_s, title) VALUES (?, ?, ?)', Number(a.offerId), Number(a.exclusiveUntil), title);
+        return [];
+      }
+      case 'MarkWritten': {
+        const a = d.args;
+        sql.exec(
+          'INSERT OR REPLACE INTO marks (bet_id, loser, winner, by_name, written, at, tx) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          Number(a.betId), a.loser.toLowerCase(), a.winner.toLowerCase(), a.by, a.written ? 1 : 0, ts, tx,
+        );
+        if (!a.written) return [];
+        return [{ ts, type: 'mark.written', data: { mark: { on: dir.displayName(a.loser), by: a.by, betId: betKey(a.betId), at: ts, txHash: tx } } }];
+      }
+      case 'TitleCreated':
+        sql.exec('INSERT OR REPLACE INTO titles (id, label, topic) VALUES (?, ?, ?)', d.args.id.toLowerCase(), d.args.label, d.args.topic);
+        return [];
+      case 'TitleWon': {
+        const a = d.args;
+        const from = /^0x0{40}$/i.test(a.from) ? null : dir.displayName(a.from);
+        return [{ ts, type: 'title.won', data: { title: this.titleName(a.id), holder: dir.displayName(a.holder), from, betId: betKey(a.betId), expiresAt: Number(a.expiry) * 1000 } }];
+      }
+      case 'TitleDefended': {
+        const a = d.args;
+        return [{ ts, type: 'title.defended', data: { title: this.titleName(a.id), holder: dir.displayName(a.holder), defences: Number(a.defences), betId: betKey(a.betId), expiresAt: Number(a.expiry) * 1000 } }];
+      }
+      case 'TitleLapsed': {
+        const a = d.args;
+        return [{ ts, type: 'title.lapsed', data: { title: this.titleName(a.id), holder: dir.displayName(a.holder), defences: Number(a.defences) } }];
+      }
+      case 'ChampionCrowned': {
+        const a = d.args;
+        sql.exec(
+          'INSERT OR REPLACE INTO champions (hall_label, title_id, holder, defences, citation, at, tx) VALUES (?, ?, ?, ?, ?, ?, ?)',
+          a.hallLabel, a.id.toLowerCase(), a.holder.toLowerCase(), Number(a.defences), a.citation, ts, tx,
+        );
+        const champion = { name: `${a.hallLabel}.${SEPOLIA.hallParent}`, holder: dir.displayName(a.holder), citation: a.citation, at: ts, txHash: tx };
+        return [{ ts, type: 'champion.crowned', data: { champion } }];
+      }
     }
   }
 
@@ -333,3 +394,8 @@ export class Indexer {
 function kindOf(cls: string | null): 'agent' | 'person' {
   return cls?.trim().toLowerCase() === 'agent' ? 'agent' : 'person';
 }
+
+/** Labelhash -> label for the titles created at deploy (TitleCreated fills the table for any later ones). */
+const KNOWN_TITLES = new Map<string, string>(
+  ['eth-touch', 'eth-close', 'btc-close', 'eth-btc', 'sol-sprint'].map((l) => [keccak256(toBytes(l)).toLowerCase(), l]),
+);

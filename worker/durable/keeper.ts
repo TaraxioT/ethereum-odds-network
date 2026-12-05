@@ -12,7 +12,8 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Hex, PublicClient } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { BOOKS, SEPOLIA } from '../../core/chain';
+import { vacateLapsed } from '../names/titles';
 import type { KeeperAction, KeeperAttempt, TemplateId } from '../../core/types';
 import { eventLogName } from './event-log';
 import { errorReason, Relayer, publicClientFor } from '../keeper/chain';
@@ -352,6 +353,7 @@ export class Keeper extends DurableObject<Env> {
     }
 
     await this.readBackRecords();
+    await this.titleLapses();
     return next;
   }
 
@@ -360,13 +362,20 @@ export class Keeper extends DurableObject<Env> {
   private async syncLogs(): Promise<void> {
     const pub = this.client();
     const latest = Number(await pub.getBlockNumber());
+    // Once per v2 deployment, rewind to the v2 block so OddsBook v2 is read from its start (INSERT OR IGNORE
+    // keeps the legacy rows already seen).
+    if (SEPOLIA.contractsBlock > 0n && this.meta('v2_block') !== String(SEPOLIA.contractsBlock)) {
+      const cur = this.meta('cursor');
+      if (cur !== null && BigInt(cur) > SEPOLIA.contractsBlock) this.setMeta('cursor', String(SEPOLIA.contractsBlock));
+      this.setMeta('v2_block', String(SEPOLIA.contractsBlock));
+    }
     let from = Number(this.meta('cursor') ?? SEPOLIA.deployBlock);
     let chunk = LOG_CHUNK;
     while (from <= latest) {
       const to = Math.min(latest, from + chunk - 1);
       let logs;
       try {
-        logs = await pub.getContractEvents({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, fromBlock: BigInt(from), toBlock: BigInt(to) });
+        logs = await pub.getContractEvents({ address: [...BOOKS], abi: oddsBookAbi, fromBlock: BigInt(from), toBlock: BigInt(to) });
       } catch (err) {
         if (chunk > 100) {
           chunk = Math.floor(chunk / 4);
@@ -457,6 +466,20 @@ export class Keeper extends DurableObject<Env> {
   }
 
   /** Read each new settlement's `odds-record` back through the Universal Resolver at its block. */
+  /** Titles whose lease ended undefended: record the lapse on chain (Titles.vacate), at most once a minute. */
+  private async titleLapses(): Promise<void> {
+    const last = Number(this.meta('titles_checked_at') ?? 0);
+    if (Date.now() - last < 60_000) return;
+    this.setMeta('titles_checked_at', String(Date.now()));
+    try {
+      for (const v of await vacateLapsed(this.env)) {
+        await this.record({ betId: '', action: 'vacate', ok: true, txHash: v.txHash, offerId: v.title });
+      }
+    } catch (err) {
+      this.lastError = `titles: ${errorReason(err)}`;
+    }
+  }
+
   private async readBackRecords(): Promise<void> {
     const rows = this.sql
       .exec<BetRow>("SELECT * FROM bets WHERE status != 'live' AND record_read = 0 ORDER BY id DESC LIMIT 3")

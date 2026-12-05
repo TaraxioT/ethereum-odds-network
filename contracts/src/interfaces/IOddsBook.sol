@@ -90,6 +90,12 @@ interface IOddsBook {
     event RecordWritten(uint256 indexed betId, address indexed account);
     event RecordWriteFailed(uint256 indexed betId, address indexed account);
 
+    /// @notice A directed offer's extra terms: `challengeTo` alone may take it until `exclusiveUntil` (0 = for its
+    /// whole life), then anyone may. `title` (a title's labelhash, or 0) makes it a title match.
+    event OfferTerms(
+        uint256 indexed offerId, address indexed challengeTo, uint64 exclusiveUntil, bytes32 indexed title
+    );
+
     event SourceSet(address indexed source, bool allowed);
     event PausedSet(bool paused);
     event MaxPotSet(uint256 maxPot);
@@ -97,6 +103,11 @@ interface IOddsBook {
     event RecordHookSet(address indexed hook);
 
     function postOffer(OfferInput calldata input) external returns (uint256 offerId);
+    /// @notice A callout: `input.challengeTo` (required) alone may take it until `exclusiveUntil` (0 = always),
+    /// then anyone may. A non-zero `title` flags it as a title match (see Titles).
+    function postDirectedOffer(OfferInput calldata input, uint64 exclusiveUntil, bytes32 title)
+        external
+        returns (uint256 offerId);
     function take(uint256 offerId, uint256 takerAmount) external returns (uint256 betId);
     function cancelOffer(uint256 offerId) external;
     function replaceOffer(uint256 offerId, OfferInput calldata input) external returns (uint256 newOfferId);
@@ -108,6 +119,7 @@ interface IOddsBook {
 
     function getOffer(uint256 offerId) external view returns (Offer memory);
     function getBet(uint256 betId) external view returns (Bet memory);
+    function offerTerms(uint256 offerId) external view returns (uint64 exclusiveUntil, bytes32 title);
     function sideStakeOf(uint256 betId, address bettor) external view returns (uint256 yes, uint256 no);
     function claimable(address account) external view returns (uint256);
 }

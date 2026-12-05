@@ -80,6 +80,38 @@ export const LIVE_SCHEMA = [
     price REAL,
     PRIMARY KEY (bet_id, symbol, at)
   )`,
+  // Directed offers' extra terms (OddsBook v2 OfferTerms): exclusive window and title flag.
+  `CREATE TABLE IF NOT EXISTS offer_terms (
+    offer_id INTEGER PRIMARY KEY,
+    exclusive_until_s INTEGER NOT NULL,
+    title TEXT
+  )`,
+  // Titles known from TitleCreated (labelhash -> label).
+  `CREATE TABLE IF NOT EXISTS titles (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL,
+    topic TEXT NOT NULL
+  )`,
+  // Marks: the winner of a callout written as marked-by on the loser's name.
+  `CREATE TABLE IF NOT EXISTS marks (
+    bet_id INTEGER PRIMARY KEY,
+    loser TEXT NOT NULL,
+    winner TEXT NOT NULL,
+    by_name TEXT NOT NULL,
+    written INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    tx TEXT NOT NULL
+  )`,
+  // The Hall: permanent names, one per crowning.
+  `CREATE TABLE IF NOT EXISTS champions (
+    hall_label TEXT PRIMARY KEY,
+    title_id TEXT NOT NULL,
+    holder TEXT NOT NULL,
+    defences INTEGER NOT NULL,
+    citation TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    tx TEXT NOT NULL
+  )`,
 ];
 
 export function createLiveTables(sql: SqlStorage): void {
@@ -148,3 +180,6 @@ export function getMeta(sql: SqlStorage, key: string): string | null {
 export function setMeta(sql: SqlStorage, key: string, value: string): void {
   sql.exec('INSERT OR REPLACE INTO live_meta (key, value) VALUES (?, ?)', key, value);
 }
+
+export type MarkRow = { bet_id: number; loser: string; winner: string; by_name: string; written: number; at: number; tx: string };
+export type ChampionRow = { hall_label: string; title_id: string; holder: string; defences: number; citation: string; at: number; tx: string };

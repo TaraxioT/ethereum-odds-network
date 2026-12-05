@@ -284,7 +284,7 @@ describe('keeper: relayer sends with estimateGas + 20%', () => {
       return Response.json(Array.isArray(body) ? body.map(one) : one(body));
     });
     const relayer = new Relayer({ SEPOLIA_RPC_URL: 'https://rpc.test', RELAYER_PRIVATE_KEY: `0x${'01'.repeat(32)}` });
-    const res = await relayer.send({ functionName: 'settle', args: [7n, '0x'] });
+    const res = await relayer.send({ functionName: 'settle', args: [SEPOLIA.firstId + 7n, '0x'] });
     expect(res).toEqual({ txHash, gasUsed: 400_000n, ok: true });
     expect(methods.indexOf('eth_call')).toBeLessThan(methods.indexOf('eth_estimateGas'));
     expect(methods.indexOf('eth_estimateGas')).toBeLessThan(methods.indexOf('eth_sendRawTransaction'));

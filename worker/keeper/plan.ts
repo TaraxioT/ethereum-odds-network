@@ -2,7 +2,7 @@
 // bet the keeper must watch. Pure functions over the on-chain source address and params.
 
 import { decodeAbiParameters, type Hex } from 'viem';
-import { AtTimeKind, SEPOLIA, TouchKind } from '../../core/chain';
+import { AtTimeKind, SEPOLIA, sourceKind, TouchKind } from '../../core/chain';
 import { FEEDS, isMarketOpen, type MarketHours } from '../../core/feeds';
 import type { TemplateId } from '../../core/types';
 
@@ -42,6 +42,7 @@ export interface Plan {
 const eq = (x: string, y: string) => x.toLowerCase() === y.toLowerCase();
 
 export function sourceKindOf(source: Hex, addrs: SourceAddresses = SEPOLIA): SourceKind | null {
+  if (addrs === SEPOLIA) return sourceKind(source); // v2 or legacy sources
   if (eq(source, addrs.headToHeadSource)) return 'headToHead';
   if (eq(source, addrs.atTimeSource)) return 'atTime';
   if (eq(source, addrs.touchSource)) return 'touch';

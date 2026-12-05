@@ -4,8 +4,9 @@
 //
 //   1. resolver  VerifiableFactory.deployProxy(PermissionedResolverImpl, keccak("eon:<name>:resolver"),
 //                  initialize([(relayer, every setter role + admins)], [setAddress(dns, 60, user), setText(dns, "class", "Person")]))
-//   2. role      resolver.grantSetterRoles(setText(dns, "odds-record", ""), hook)
+//   2. role      resolver.grantSetterRoles(setText(dns, "odds-record" | "marked-by", ""), hook)
 //   3. register  UserRegistry.register(label, user, 0x0, resolver, 0, now + 1 year)
+//                (a nested name, e.g. a child agent kite.kestrel.<parent>, registers in its parent's own registry)
 //   4. link      EnsRecordHook.link(user, resolver, dns)
 //   5. grants    people's agents only: the agent's wallet gets the setter roles for its own keys
 //                (agent-context, agent-endpoint[*], payment-preference); nothing else on its name
@@ -64,7 +65,10 @@ const YEAR = 365n * 24n * 3600n;
 export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'gas'] as const;
 export type IssueStep = (typeof STEPS)[number];
 
-export const fullName = (label: string): string => `${label}.${SEPOLIA.ensParent}`;
+export const fullName = (label: string, parent: string = SEPOLIA.ensParent): string => `${label}.${parent}`;
+
+/** Text keys the record hook writes on every name: the betting record and the mark left by a callout's winner. */
+export const HOOK_KEYS = ['odds-record', 'marked-by'] as const;
 
 /** The namespace for people's agents: <leaf>.agent.<parent>, stored as the label "<leaf>.agent". */
 export const AGENT_NS = 'agent';
@@ -133,6 +137,10 @@ export interface IssueState {
   texts?: Record<string, string>;
   /** Data records (ENSIP-24: ENSIP-28 accounts and consent, ENSIP-31 payment preference) written at deploy. */
   data?: Record<string, Hex>;
+  /** Parent name for a nested name (default: the network's parent). */
+  parentName?: string;
+  /** The registry the label is registered in (default: the parent's UserRegistry). */
+  registry?: Hex;
 }
 
 export interface StepResult {
@@ -147,9 +155,10 @@ export interface StepResult {
 export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise<StepResult> {
   const pc = publicClient(env);
   const relayer = relayerAccount(env);
-  const name = fullName(s.label);
+  const name = fullName(s.label, s.parentName);
   const dns = dnsEncode(name);
-  const place = placeOf(s.label);
+  // A nested child (lineage.ts) names its registry; otherwise the label says where it lives.
+  const place = s.registry ? { leaf: s.label, registry: s.registry, namespaced: false } : placeOf(s.label);
   // Names in the agent namespace stay with the network; the agent edits only its own records.
   const tokenOwner = s.holder ?? (place.namespaced ? relayer.address : s.address);
   const send = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
@@ -178,12 +187,17 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       return { step, txs, resolver };
     }
     case 'role': {
-      const roles = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes('odds-record'))), SEPOLIA.ensRecordHook] });
-      if ((roles & ROLE_SET_TEXT) !== 0n) return { step, txs: [], resolver };
-      const setter = encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'odds-record', ''] });
-      const txs = await send([
-        { to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [setter, SEPOLIA.ensRecordHook] }), label: `${s.label}:role` },
-      ]);
+      const txs: Hex[] = [];
+      for (const key of HOOK_KEYS) {
+        const roles = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(key))), SEPOLIA.ensRecordHook] });
+        if ((roles & ROLE_SET_TEXT) !== 0n) continue;
+        const setter = encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] });
+        txs.push(
+          ...(await send([
+            { to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [setter, SEPOLIA.ensRecordHook] }), label: `${s.label}:role:${key}` },
+          ])),
+        );
+      }
       return { step, txs, resolver };
     }
     case 'register': {

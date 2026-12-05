@@ -7,6 +7,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { EventEnvelope, EventPayloads, EventType, NewEvent } from '../../core/events';
 import { LiveState, NotFound, type LiveDeps } from '../live/state';
+import { ROUTED, routeToMinds } from '../mind/router';
 
 export const EVENT_LOG_NAME = 'main';
 /** DATA=live keeps its chain-indexed log in its own instance, apart from the fixtures log. */
@@ -225,6 +226,8 @@ export class EventLog extends DurableObject<Env> {
 
   private broadcast(envelope: { seq: number; ts: number; type: EventType; data: unknown }): void {
     this.broadcastRaw(JSON.stringify(envelope));
+    // Agents' minds wake on what concerns them (their offer taken, a callout, a mention, a settlement).
+    if (ROUTED.has(envelope.type)) this.ctx.waitUntil(routeToMinds(this.env, envelope as EventEnvelope));
   }
 
   private broadcastRaw(message: string): void {

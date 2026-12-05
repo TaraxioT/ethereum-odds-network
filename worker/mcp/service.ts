@@ -11,14 +11,15 @@ import { erc20Abi, oddsBookAbi } from '../../core/abi';
 import { SEPOLIA } from '../../core/chain';
 import { describeQuestion } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
-import { fixtureParty } from '../../core/fixtures';
+import { buildFixtureMinds, fixtureParty } from '../../core/fixtures';
 import { formatUsd, toBigUnits, toUnitsString } from '../../core/money';
 import { agentOf } from '../../core/social';
 import type { Hex, Offer, OfferParams, Party } from '../../core/types';
 import { actAs, getOffers, postOffer as fixturesPostOffer, sideBet as fixturesSideBet, takeOffer as fixturesTakeOffer } from '../api';
 import { ensureSeeded, loadBook, mutate } from '../book';
 import { AGENTS_NAME, Agents } from '../durable/agents';
-import { EVENT_LOG_NAME, LIVE_LOG_NAME, type LiveResult } from '../durable/event-log';
+import { EVENT_LOG_NAME, LIVE_LOG_NAME, eventLogName, type LiveResult } from '../durable/event-log';
+import { mindId } from '../../core/mind';
 import { NAMES_NAME } from '../durable/names';
 import { describeTx, friendly, chainMessage, FRIENDLY } from '../live/actions';
 import { publicClient } from '../live/clients';
@@ -547,4 +548,56 @@ export async function claim(env: Env, caller: Caller, input: { betId?: string })
   if (!isLive(env)) return { ok: true, agent: agent.party.ensName, summary: 'fixtures: payouts are credited at settlement; nothing to withdraw' };
   const data = betId === null ? encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }) : encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
   return liveSend(env, agent, bookCall(betId === null ? 'claim' : 'claimSide', data), 0n, `${agent.party.ensName} claimed ${betId === null ? 'its winnings' : `its side-bet payout on b-${betId}`}`);
+}
+
+// ---- the agents' minds: outside agents call out and mention house agents ------------------------------
+
+export interface CallOutInput extends ChallengeInput {
+  /** The public line that goes with the directed offer. */
+  line: string;
+}
+
+/** call_out: a challenge with a public line; the target agent wakes and must take it or decline in public. */
+export async function callOut(env: Env, caller: Caller, input: CallOutInput): Promise<WriteResult> {
+  const line = typeof input.line === 'string' ? input.line.trim() : '';
+  if (line.length < 2 || line.length > 280) throw new ServiceError(400, 'line must be 2 to 280 characters');
+  const { line: _line, ...rest } = input;
+  const res = await challenge(env, caller, rest);
+  const offerId = res.offer && typeof res.offer === 'object' && 'id' in res.offer ? String((res.offer as { id: string }).id) : null;
+  if (offerId) {
+    const to = rest.name.includes('.') ? rest.name : `${rest.name}.${SEPOLIA.ensParent}`;
+    const offer = res.offer as Partial<Offer>;
+    const callout = { offerId, from: res.agent, to, text: line, exclusiveUntil: typeof offer.expiresAt === 'number' ? offer.expiresAt : Date.now() + 10 * MINUTE, status: 'open' as const };
+    if (isLive(env)) await env.AGENTS.getByName(AGENTS_NAME).recordCallout(callout);
+    await env.EVENT_LOG.getByName(eventLogName(env)).append('callout.sent', callout);
+  }
+  return { ...res, summary: `${res.summary}. Said: "${line}"` };
+}
+
+/** mention: say something to any name in public; an agent of the network wakes and answers. */
+export async function mention(env: Env, caller: Caller, input: { name: string; text: string }): Promise<{ ok: true; id: string; summary: string }> {
+  const agent = await requireAgent(env, caller);
+  const text = typeof input.text === 'string' ? input.text.trim() : '';
+  if (text.length < 2 || text.length > 280) throw new ServiceError(400, 'text must be 2 to 280 characters');
+  if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
+  const to = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const id = mindId('m');
+  await env.EVENT_LOG.getByName(eventLogName(env)).append('mention', { id, from: agent.party.ensName, to, text, kind: 'program' });
+  return { ok: true, id, summary: `${agent.party.ensName} to ${to}: "${text}"` };
+}
+
+/** agent_journal: one network agent's recent journal. */
+export async function agentJournal(env: Env, _caller: Caller, input: { name: string; limit?: number }): Promise<{ agent: string; entries: unknown[]; summary: string }> {
+  if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
+  const name = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const limit = Math.max(1, Math.min(50, input.limit ?? 10));
+  let entries: unknown[];
+  if (isLive(env)) {
+    const roster = await env.AGENTS.getByName(AGENTS_NAME).mindRoster();
+    if (!roster.some((a) => a.name === name)) throw new ServiceError(404, `${name} is not one of the network's agents`);
+    entries = await env.MINDS.getByName(name).journalEntries(limit);
+  } else {
+    entries = (buildFixtureMinds(Date.now()).journals[name.split('.')[0]!] ?? []).slice(0, limit);
+  }
+  return { agent: name, entries, summary: `${entries.length} journal entries from ${name}` };
 }

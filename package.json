@@ -30,6 +30,7 @@
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@cloudflare/workers-oauth-provider": "1.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@noble/hashes": "^2.4.0",

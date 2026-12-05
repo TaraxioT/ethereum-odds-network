@@ -165,7 +165,7 @@ describe('remote MCP (fixtures)', () => {
     expect(init.body.result.serverInfo.name).toBe('ethereum-odds-network');
     const list = await mcp('tools/list', {});
     const tools = list.body.result.tools as Array<{ name: string; inputSchema: any; annotations?: any }>;
-    expect(tools.map((t) => t.name).sort()).toEqual(['challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'my_agent', 'post_offer', 'side_bet', 'take_offer']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer']);
     const odds = tools.find((t) => t.name === 'get_odds')!;
     expect(odds.inputSchema.properties.template.enum).toEqual(['head-to-head', 'touch', 'big-move', 'above-below', 'range', 'moonshot']);
     expect(odds.annotations.readOnlyHint).toBe(true);

@@ -26,13 +26,16 @@
       { "name": "KEEPER", "class_name": "Keeper" },
       { "name": "NAMES", "class_name": "Names" },
       { "name": "TX_SENDER", "class_name": "TxSender" },
-      { "name": "TOKENS", "class_name": "Tokens" }
+      { "name": "TOKENS", "class_name": "Tokens" },
+      // One per agent ENS name: its own memory, alarm and Claude tool-use loop (worker/durable/mind.ts).
+      { "name": "MINDS", "class_name": "AgentMind" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] },
     { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] },
-    { "tag": "v3", "new_sqlite_classes": ["Tokens"] }
+    { "tag": "v3", "new_sqlite_classes": ["Tokens"] },
+    { "tag": "v4", "new_sqlite_classes": ["AgentMind"] }
   ],
   // Pokes the keeper every minute so its alarm is always scheduled after a deploy (DATA=live only).
   "triggers": { "crons": ["* * * * *"] },

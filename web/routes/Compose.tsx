@@ -15,7 +15,7 @@ import { PriceTrail } from '../components/PriceTrail';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
 import { swapWords } from '../live/pay';
-import { TxStrip, isRunning, useTxProgress } from '../live/progress';
+import { TxButton, useTxProgress } from '../components/TxButton';
 import { usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -131,7 +131,6 @@ export function ComposePage() {
   // A profile's Challenge button opens the composer with ?challengeTo=<name>.
   const [search] = useSearchParams();
   const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
-  const [busy, setBusy] = useState(false);
   const tx = useTxProgress();
   const live = me?.data === 'live';
 
@@ -191,7 +190,6 @@ export function ComposePage() {
       navigate(signInHref());
       return;
     }
-    setBusy(true);
     const req: PostOfferRequest = {
       params,
       offererStake: usdUnits(you),
@@ -208,8 +206,6 @@ export function ComposePage() {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
       tx.fail(why, 'Post the offer');
       announce(`Not posted: ${why}`, 'error');
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -234,7 +230,7 @@ export function ComposePage() {
       {challenge && (
         <p className="challenge-banner panel" data-state="challenge">
           <span>
-            Challenging <EnsName name={challenge} side="no" />: only they can take this offer.
+            Challenging <EnsName name={challenge} />: only they can take this offer.
           </span>
           <button type="button" className="link-button" data-action="clear-challenge" aria-label="Open this offer to anyone instead" onClick={() => setChallenge(null)}>
             Open it to anyone
@@ -456,7 +452,7 @@ export function ComposePage() {
               </button>
               {others.map((p) => (
                 <button key={p.name} type="button" role="radio" className="chip person" aria-checked={challenge === p.name} data-action="challenge-name" data-name={p.name} aria-label={`Challenge ${p.name}`} onClick={() => setChallenge(p.name)}>
-                  <IdentityDisc name={p.name} kind={p.kind} record={p.record} size={18} side="no" />
+                  <IdentityDisc name={p.name} kind={p.kind} record={p.record} size={18} />
                   <EnsName name={p.name} link={false} />
                 </button>
               ))}
@@ -492,27 +488,24 @@ export function ComposePage() {
                 <div>
                   <dt>Challenge to</dt>
                   <dd>
-                    <EnsName name={challenge} link={false} side="no" />
+                    <EnsName name={challenge} link={false} />
                   </dd>
                 </div>
               )}
             </dl>
-            <button
-              type="button"
+            <TxButton
+              progress={tx.progress}
               className="post-button"
-              data-action="post-offer"
-              data-state={closed ? 'blocked' : (tx.progress?.phase ?? (busy ? 'busy' : 'ready'))}
-              disabled={busy || isRunning(tx.progress) || !params || Boolean(closed)}
-              aria-busy={busy || isRunning(tx.progress)}
-              aria-label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}`}
+              action="post-offer"
+              disabled={!params || Boolean(closed)}
+              label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}`}
               onClick={post}
             >
               <span>Post offer</span>
               <small>
                 you stake <b className="num">{formatUsd(usd(you))}</b> to win <b className="num">{formatUsd(pot)}</b>
               </small>
-            </button>
-            <TxStrip progress={tx.progress} action="post" />
+            </TxButton>
             {closed && <p className="closed-note">Market closed: this can't be posted now.</p>}
           </div>
         </aside>

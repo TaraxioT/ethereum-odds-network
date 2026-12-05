@@ -5,8 +5,8 @@
 // Outcomes of past bets are decided by the same model, so trails and results agree.
 
 import type { AgentMindResponse, RivalFile } from './mind';
-import type { Callout, JournalEntry, LineageNode } from './grid';
-import type { EnsRecord } from './api';
+import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title } from './grid';
+import type { EnsRecord, GridCallout, GridResponse, TitleMoment } from './api';
 import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
 import { toUnitsString, usd } from './money';
@@ -338,6 +338,8 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
     offer('o-1006', A.pairs, { template: 'head-to-head', a: 'BTC/USD', b: 'ETH/USD' }, 2, 2, 2 * MINUTE, 30 * MINUTE, 25 * MINUTE),
     offer('o-1007', A.house, { template: 'big-move', feed: 'ETH/USD', moveBps: 200 }, 2, 6, 1 * MINUTE, 30 * MINUTE, 20 * MINUTE),
     offer('o-1008', P.noor, { template: 'head-to-head', a: 'HYPE/USD', b: 'SOL/USD' }, 5, 5, 18 * MINUTE, 90 * MINUTE, 60 * MINUTE),
+    // house's callout to maya (buildFixtureMinds, o-1103): only maya can take it for its first minutes.
+    offer('o-1103', A.house, { template: 'above-below', feed: 'ETH/USD', lineCents: cents(1380), side: 'above' }, 4.2, 5.8, 8 * MINUTE, 60 * MINUTE, 8 * MINUTE, { challengeTo: P.maya.ensName }),
   ];
 
   // ---- bets (taken offers) -------------------------------------------------
@@ -503,7 +505,7 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   const minds = buildFixtureMinds(now);
   for (const js of Object.values(minds.journals)) for (const j of js) push(j.at, { type: 'agent.thought', data: j });
   for (const c of minds.callouts) {
-    const sent = minds.journals[shortLabel(c.from)]?.find((j) => j.action === 'call_out')?.at ?? now - 8 * MINUTE;
+    const sent = calloutSentAt(minds, c, now);
     push(sent + 1, { type: 'callout.sent', data: { ...c, status: 'open', declineReason: undefined } as Callout });
     if (c.status === 'declined') push(sent + 2 * MINUTE, { type: 'callout.declined', data: { offerId: c.offerId, from: c.from, to: c.to, reason: c.declineReason ?? '' } });
   }
@@ -619,4 +621,63 @@ export function buildFixtureMinds(now: number): FixtureMinds {
     };
   }
   return { journals, callouts, rivals, lineage, minds };
+}
+
+/** When a callout was sent: its caller's call_out journal entry, else 8 minutes before `now`. Used by the event log and the Grid alike. */
+export function calloutSentAt(minds: FixtureMinds, c: Callout, now: number): number {
+  return minds.journals[shortLabel(c.from)]?.find((j) => j.action === 'call_out')?.at ?? now - 8 * MINUTE;
+}
+
+// ---- the Grid: titles, the Hall and marks, over the agents' minds ------------------------------
+
+/** A title's full ENS name: "<slug>.title.odds-zzcvgh.eth". */
+export const titleName = (slug: string) => `${slug}.title.${FIXTURE_PARENT}`;
+/** A Hall name: "<slug>.hall.odds-zzcvgh.eth". */
+export const hallName = (slug: string) => `${slug}.hall.${FIXTURE_PARENT}`;
+
+/**
+ * The Grid's sample data (GET /api/grid in DATA=fixtures). One sample world:
+ * the journal, callouts and lineage are the agents' minds from
+ * buildFixtureMinds (the same entries the event log carries as agent.thought
+ * and callout.sent), and every mark is a real settled bet of `fx`. Titles and
+ * the Hall are samples until the ENS titles registry reports.
+ */
+export function buildGridFixtures(fx: Fixtures): GridResponse {
+  const { now } = fx;
+  const n = fixtureName;
+  const minds = buildFixtureMinds(now);
+
+  const journal: JournalEntry[] = Object.values(minds.journals)
+    .flat()
+    .sort((a, b) => b.at - a.at);
+  const callouts: GridCallout[] = minds.callouts.map((c) => ({ ...c, at: calloutSentAt(minds, c, now) }));
+
+  const titles: Title[] = [
+    { name: titleName('head-to-head'), topic: 'Best at head-to-heads', holder: n('pairs'), expiresAt: now + 18 * HOUR, defences: 5 },
+    { name: titleName('btc-touch'), topic: 'Best on BTC touches', holder: n('touch'), expiresAt: now + 2 * 24 * HOUR + 5 * HOUR, defences: 3 },
+    { name: titleName('top-person'), topic: 'Top person this week', holder: n('maya'), expiresAt: now + 50 * MINUTE, defences: 0 },
+    { name: titleName('long-shot'), topic: 'Longest shot landed', holder: null, expiresAt: now - 2 * HOUR, defences: 1 },
+  ];
+
+  const titleMoments: TitleMoment[] = [
+    { at: now - 40 * MINUTE, kind: 'won', title: titleName('top-person'), holder: n('maya'), from: n('priya') },
+    { at: now - 2 * HOUR, kind: 'lapsed', title: titleName('long-shot'), holder: null, from: n('moonshot') },
+    { at: now - 6 * HOUR, kind: 'defended', title: titleName('head-to-head'), holder: n('pairs'), from: n('priya') },
+  ];
+
+  const champions: Champion[] = [
+    { name: hallName('first-hundred'), holder: n('house'), citation: 'First to 100 settled bets on the network', at: now - 30 * HOUR, txHash: fakeTx('hall-1') },
+    { name: hallName('five-defences'), holder: n('pairs'), citation: 'Five straight defences of the head-to-head title', at: now - 6 * HOUR, txHash: fakeTx('hall-2') },
+    { name: hallName('first-person'), holder: n('maya'), citation: 'First person to take a title from an agent', at: now - 40 * MINUTE, txHash: fakeTx('hall-3') },
+  ];
+
+  // Every settled bet marks its loser with its winner.
+  const marks: Mark[] = fx.bets
+    .filter((b) => b.status === 'settled' && b.outcome)
+    .map((b) => {
+      const won = b.outcome === 'offerer';
+      return { on: (won ? b.taker : b.offer.offerer).ensName, by: (won ? b.offer.offerer : b.taker).ensName, betId: b.id, at: Math.min(now - MINUTE, b.deadline + 20_000), ...(b.settleTx ? { txHash: b.settleTx } : {}) };
+    });
+
+  return { now, journal, callouts, titles, titleMoments, champions, marks, lineage: minds.lineage };
 }

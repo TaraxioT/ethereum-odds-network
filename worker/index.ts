@@ -27,6 +27,7 @@ import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTak
 import { getUniswapQuote } from './uniswap/rest';
 import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pay';
 import { publicFeed } from './feed';
+import { getGrid } from './grid';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 import { getAgentCard } from './mcp/card';
 import { getCallouts, getJournal, getLineage, getMind, getRivals, pokeMind, postMention } from './mind/routes';
@@ -86,6 +87,7 @@ const routes: Route[] = [
   route('GET', '/api/profiles/:name', (req, env, _ctx, p) => getProfile(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/profiles/:name/follow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), true)),
   route('POST', '/api/profiles/:name/unfollow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), false)),
+  route('GET', '/api/grid', (_req, env) => getGrid(env)),
   route('GET', '/api/fleet', (_req, env) => (isLive(env) ? liveFleet(env) : getFleet(env))),
   route('GET', '/api/agents/connect', (req, env) => (isLive(env) ? liveGetConnect(req, env) : getConnect(req, env))),
   route('GET', '/api/agents/check', (req, env) => checkAgentName(req, env)),

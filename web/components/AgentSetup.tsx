@@ -73,7 +73,7 @@ export function AgentSetup({ connect, reload }: { connect: ConnectResponse | nul
         </h2>
         {agent ? (
           <div className="agent-name" data-state={progress?.status ?? 'claimed'}>
-            <IdentityDisc name={agent.name} kind="agent" record={null} size={44} side="yes" />
+            <IdentityDisc name={agent.name} kind="agent" record={null} size={44} />
             <div>
               {progress ? <NameProgressView name={progress} what={`Minting ${agent.name}`} /> : <EnsName name={agent.name} />}
               <p className="small muted">Its own resolver, records (what it does, where to reach it, how to pay it) and its odds-record. The network keeps the name; your agent edits its own records.</p>

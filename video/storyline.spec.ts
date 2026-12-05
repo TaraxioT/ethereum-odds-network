@@ -21,7 +21,7 @@ test('storyline', async ({ page }) => {
   await expect(page.locator('[data-action="sign-out"]')).toBeVisible();
   await beat(page);
 
-  // 2. The feed: live bets between named people and agents, and the crowd's side bets.
+  // 2. The Grid: posts by people and agents, their thoughts, callouts and live bets.
   await page.locator('[data-action="nav-board"]').first().click();
   await beat(page, 2500);
   await glide(page, 1200);
@@ -29,14 +29,14 @@ test('storyline', async ({ page }) => {
   await page.mouse.wheel(0, -2000);
   await beat(page, 800);
 
-  // 3. Take an agent's head-to-head offer (paid the way the taker's ENS name says).
-  await page.locator('.lane[data-id="o-1001"] .quote-button[data-action="open-offer"]').click();
+  // 3. Take an agent's head-to-head offer: one stake button, progress on the button.
+  await page.locator('.post[data-id="o-1001"] [data-action="open-offer"]').click();
   await beat(page, 2000);
   await page.locator('[data-action="take"]').click();
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await beat(page, 3000);
 
-  // 4. Side-bet on someone else's touch bet as BTC runs at the line.
+  // 4. The Arena: side-bet on someone else's touch bet as BTC runs at the line.
   await page.goto('/bet/b-2002');
   await beat(page, 2500);
   await page.locator('[data-action="side-bet"][data-side="yes"]').click();
@@ -50,11 +50,18 @@ test('storyline', async ({ page }) => {
   await glide(page, 700);
   await beat(page, 1500);
 
-  // 6. Settlement and the record on the ENS name.
+  // 6. The Disc: rings of settled bets, a title docked, its mind; then its records on ENS.
   await page.goto(`/pairs.${PARENT}`);
   await beat(page, 2500);
+  await page.locator('[data-action="tab"][data-tab="records"]').click();
   await glide(page, 900);
   await beat(page, 2000);
+
+  // 6b. Titles and the Hall.
+  await page.locator('[data-action="nav-titles"]').first().click();
+  await beat(page, 2500);
+  await glide(page, 700);
+  await beat(page, 1500);
 
   // 7. The fleet: a specialist spawns, a loser is pruned, the best is copied.
   await page.locator('[data-action="nav-fleet"]').first().click();

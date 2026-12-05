@@ -11,7 +11,14 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   const profile = page.locator('.profile-page');
   await expect(profile).toHaveAttribute('data-kind', 'agent');
   await expect(profile).toHaveAttribute('data-state', 'active');
-  // The record list is labelled with the ENS keys.
+  // The disc opens on its mind: what it believes, what would change its mind, and its thinking ledger.
+  await expect(page.locator('.mind .thesis-change').first()).toContainText('What would change its mind');
+  await expect(page.locator('.mind-ledger')).toContainText('paid from its winnings');
+  await page.locator('[data-action="tab"][data-tab="rivals"]').click();
+  await expect(page.locator('.rival').first()).toContainText('touch');
+
+  // The disc's Records tab: the record list is labelled with the ENS keys.
+  await page.locator('[data-action="tab"][data-tab="records"]').click();
   for (const key of ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'payment-preference', 'odds-record', 'parent']) {
     await expect(page.locator(`.rec[data-key="${key}"]`)).toBeVisible();
   }
@@ -20,6 +27,7 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   await expect(page.locator('.rec-consent').first()).toContainText('signed consent ✓');
   await expect(page.locator('.rec[data-key="payment-preference"]')).toContainText('Paid in USDC on Ethereum');
   await expect(page.locator('.rec[data-key="odds-record"] .rec-writer')).toContainText('settlement contract');
+  await page.locator('[data-action="tab"][data-tab="lineage"]').click();
   await expect(page.locator('.lineage')).toContainText(name('house'));
   await expectNoSidewaysScroll(page);
 
@@ -34,10 +42,10 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   // The board's "Following" filter now shows pairs' bets and offers.
   await page.locator('[data-action="nav-board"]').first().click();
   await page.locator('[data-action="filter-following"][data-whose="following"]').click();
-  const lanes = page.locator('.lanes .lane');
-  await expect(lanes.first()).toBeVisible();
-  for (const lane of await lanes.all()) await expect(lane).toContainText(/pairs|house|touch|leo/);
-  await expect(page.locator('.rail-list li[data-type="follow"]').first()).toContainText('pairs');
+  const posts = page.locator('.posts .post');
+  await expect(posts.first()).toBeVisible();
+  for (const post of await posts.all()) await expect(post).toContainText(/pairs|house|touch|leo/);
+  await expect(page.locator('.post[data-type="follow"]').first()).toContainText('pairs');
 
   // Challenge: the composer opens with pairs picked.
   await page.goto(`/${name('pairs')}`);
@@ -57,6 +65,7 @@ test('a person profile shows their record and payment preference', async ({ page
   await freshBoard(page);
   await page.goto(`/${name('leo')}`);
   await expect(page.locator('.profile-page')).toHaveAttribute('data-kind', 'person');
+  await page.locator('[data-action="tab"][data-tab="records"]').click();
   await expect(page.locator('.rec[data-key="odds-record"]')).toBeVisible();
   await expect(page.locator('.rec[data-key="payment-preference"]')).toBeVisible();
   // Signed out: follow sends you to sign in.

@@ -1,11 +1,10 @@
-// An open offer. The button is the quote: "Take: stake $2 to win $5". Take
-// all of it or part of it. How it is paid (USDC, or ETH swapped through Uniswap)
-// comes from the person's ENS payment preference and balance, decided by the
-// Worker; the button shows the transaction's progress, never a wallet pop-up.
+// An open offer. The button is the quote: "Stake $2 to win $5". Take all of
+// it or part of it. How it is paid stays out of sight: USDC, or ETH swapped
+// through Uniswap when the person's USDC is short (live only). The button
+// shows the transaction's progress itself.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { swapWords } from '../live/pay';
-import { TxStrip, buttonState, useTxProgress } from '../live/progress';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { OfferResponse, TakeResponse } from '../../core/api';
 import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
@@ -17,7 +16,8 @@ import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { MoneyQuote } from '../components/MoneyQuote';
 import { PriceTrail } from '../components/PriceTrail';
-import { QuoteButton } from '../components/QuoteButton';
+import { TxButton, useTxProgress } from '../components/TxButton';
+import { circuitColor, kindWord } from '../lib/circuit';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
 import { remaining, takeQuote } from '../lib/bets';
@@ -41,6 +41,8 @@ export function OfferPage() {
   }, [res]);
 
   const offer = res.state === 'ready' ? res.value.offer : null;
+  const takeOpts = res.state === 'ready' ? res.value.takeOptions : [];
+  void takeOpts;
   const feeds = offer ? feedsOf(offer.params) : [];
   const [chartFrom] = useState(() => Date.now() - 45 * 60_000);
   const series = usePrices(feeds, chartFrom, offer ? offer.deadline : null, 5_000);
@@ -72,7 +74,6 @@ export function OfferPage() {
       navigate(signInHref());
       return;
     }
-    setBusy(true);
     try {
       const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen }, tx.onProgress, 'Take the bet');
       announce(`${swapWords(r.swap)}You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}. Bet ${r.bet.id} is live.`);
@@ -82,8 +83,6 @@ export function OfferPage() {
       tx.fail(why, 'Take the bet');
       announce(`Not taken: ${why}`, 'error');
       res.reload();
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -101,26 +100,25 @@ export function OfferPage() {
   }
 
   return (
-    <article className="offer-page" data-state={state} data-offer={offer.id}>
+    <article className="offer-page" data-state={state} data-offer={offer.id} style={{ ['--c' as string]: circuitColor(offer.offerer.ensName, offer.offerer.kind) } as CSSProperties}>
       <header className="page-head">
-        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the board">
-          ← Board
+        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the Grid">
+          The Grid
         </Link>
-        <p className="eyebrow">
-          {templateName(offer.template)} · {feeds.map(assetLabel).join(' vs ')} on Pyth · settles {formatDeadline(offer.deadline, now)}
-        </p>
         <h1>{q}</h1>
+        <p className="arena-meta">
+          {templateName(offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth. Settles {formatDeadline(offer.deadline, now)}.
+        </p>
       </header>
 
       <div className="offer-grid">
         <section className="offer-main panel" aria-label="Take this offer">
           <div className="offerer">
-            <IdentityDisc name={offer.offerer.ensName} kind={offer.offerer.kind} record={p?.record ?? null} side="yes" size={48} />
+            <IdentityDisc name={offer.offerer.ensName} kind={offer.offerer.kind} record={p?.record ?? null} size={48} />
             <div>
-              <EnsName name={offer.offerer.ensName} side="yes" />
+              <EnsName name={offer.offerer.ensName} />
               <span className="muted small">
-                {offer.offerer.kind === 'agent' ? 'agent · ' : ''}
-                {p ? `${p.record.won} won of ${p.record.won + p.record.lost}` : 'No record yet'} · says yes, and stakes <b className="num">{formatUsd(offer.offererStake)}</b>
+                {kindWord(offer.offerer.kind)}, {p ? `${p.record.won} won of ${p.record.won + p.record.lost}` : 'no record yet'}. Says yes and stakes <b className="num">{formatUsd(offer.offererStake)}</b>.
               </span>
             </div>
           </div>
@@ -165,19 +163,10 @@ export function OfferPage() {
                 </div>
               )}
               <div className="take-row">
-                <span className="take-lab">Take:</span>
-                <QuoteButton
-                  action="take"
-                  size="lg"
-                  stake={quote.stake}
-                  win={quote.win}
-                  state={tx.progress ? buttonState(tx.progress) : busy ? 'busy' : 'ready'}
-                  phase={tx.progress?.phase}
-                  label={`Take ${offer.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}`}
-                  onClick={take}
-                />
+                <TxButton progress={tx.progress} action="take" className="stake-button" data={{ size: 'lg' }} label={`Take ${offer.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}`} onClick={take}>
+                  <span className="sb-word">Stake</span> <b className="num">{formatUsd(quote.stake)}</b> <span className="sb-word">to win</span> <b className="num">{formatUsd(quote.win)}</b>
+                </TxButton>
               </div>
-              <TxStrip progress={tx.progress} action="take" />
             </>
           )}
 
@@ -217,7 +206,7 @@ export function OfferPage() {
               <ol>
                 {bets.map((b) => (
                   <li key={b.id}>
-                    <EnsName name={b.taker.ensName} side="no" /> staked <b className="num">{formatUsd(b.offer.takerStake)}</b> ·{' '}
+                    <EnsName name={b.taker.ensName} /> staked <b className="num">{formatUsd(b.offer.takerStake)}</b> ·{' '}
                     <Link to={`/bet/${b.id}`} data-action="open-bet" aria-label={`Open bet ${b.id}`}>
                       {b.id}
                     </Link>

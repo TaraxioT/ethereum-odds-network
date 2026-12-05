@@ -84,21 +84,21 @@ contract OddsBookTest is Base {
     }
 
     function test_partialFill_roundsForOffererAndLeavesNoDust() public {
-        uint256 offerId = post(input(address(atTime), aboveParams(1400), 10, 3, 120));
-        uint256 b1 = takeAs(taker, offerId, 1); // floor(1*10/3) = 3
-        uint256 b2 = takeAs(taker2, offerId, 1); // floor(1*7/2) = 3
+        uint256 offerId = post(input(address(atTime), aboveParams(1400), 10 * USD, 3 * USD, 120));
+        uint256 b1 = takeAs(taker, offerId, USD); // floor(1*10/3) = 3.333333
+        uint256 b2 = takeAs(taker2, offerId, USD); // floor(1*6.666667/2) = 3.333333
         assertTrue(book.getOffer(offerId).open);
-        uint256 b3 = takeAs(alice, offerId, 1); // last fill takes all 4 left
-        assertEq(book.getBet(b1).offererStake, 3);
-        assertEq(book.getBet(b2).offererStake, 3);
-        assertEq(book.getBet(b3).offererStake, 4);
+        uint256 b3 = takeAs(alice, offerId, USD); // last fill takes all 3.333334 left
+        assertEq(book.getBet(b1).offererStake, 3_333_333);
+        assertEq(book.getBet(b2).offererStake, 3_333_333);
+        assertEq(book.getBet(b3).offererStake, 3_333_334);
         IOddsBook.Offer memory o = book.getOffer(offerId);
         assertEq(o.offererRemaining, 0);
         assertEq(o.takerRemaining, 0);
         assertFalse(o.open);
 
         vm.expectRevert(OddsBook.OfferClosed.selector);
-        takeAs(bob, offerId, 1);
+        takeAs(bob, offerId, USD);
     }
 
     function test_partialFill_thenCancelReturnsRest() public {
@@ -317,12 +317,12 @@ contract OddsBookTest is Base {
         assertEq(usdc.balanceOf(treasury), 1_000 * USD);
     }
 
-    function test_refund_noDataAfterGrace() public {
+    function test_refund_noDataAfterNoDataDelay() public {
         (uint256 betId, IOddsBook.Bet memory b) = aboveBet(1400, 10 * USD);
-        vm.warp(b.deadline + GRACE);
+        vm.warp(b.deadline + NO_DATA_DELAY);
         vm.expectRevert(OddsBook.OutcomePending.selector);
         book.settle(betId, "");
-        vm.warp(b.deadline + GRACE + 1);
+        vm.warp(b.deadline + NO_DATA_DELAY + 1);
         book.settle(betId, "");
         assertEq(uint8(book.getBet(betId).status), uint8(IOddsBook.BetStatus.Refunded));
         assertEq(usdc.balanceOf(offerer), 1_000 * USD);
@@ -375,11 +375,11 @@ contract OddsBookTest is Base {
         assertEq(usdc.balanceOf(offerer), 1_000 * USD + 4 * USD - 50_000);
     }
 
-    function test_touch_noProofAfterGraceIsNo() public {
+    function test_touch_noProofAfterNoDataDelayIsNo() public {
         bytes memory params = abi.encode(ETH, uint8(1), int256(1300) * WAD); // touch below $1,300
         uint256 betId = takeAs(taker, post(input(address(touch), params, USD, 4 * USD, 3600)), 4 * USD);
         IOddsBook.Bet memory b = book.getBet(betId);
-        vm.warp(b.deadline + GRACE + 1);
+        vm.warp(b.deadline + NO_DATA_DELAY + 1);
         book.settle(betId, "");
         assertEq(uint8(book.getBet(betId).outcome), uint8(Outcome.No));
         assertEq(usdc.balanceOf(taker), 1_000 * USD + USD - 50_000);

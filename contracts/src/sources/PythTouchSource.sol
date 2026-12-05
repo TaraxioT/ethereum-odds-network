@@ -8,7 +8,9 @@ import {PythSourceBase} from "./PythSourceBase.sol";
 
 /// @title PythTouchSource
 /// @notice "Touch" (wick) and "big move" questions: Yes as soon as anyone proves one price update between the
-/// start and the deadline that crossed the line. No proof by `deadline + GRACE` settles No.
+/// start and the deadline that crossed the line. No proof by `deadline + NO_DATA_DELAY` settles No.
+/// Side bets are refused: a crossing decides the bet before the deadline, so a late side bet could be placed
+/// after the answer is known.
 /// params = abi.encode(bytes32 feed, uint8 kind, int256 x)
 ///   kind 0 TouchAbove:    Yes if some price >= x   (x = level, 18 decimals)
 ///   kind 1 TouchBelow:    Yes if some price <= x
@@ -24,11 +26,18 @@ contract PythTouchSource is PythSourceBase {
 
     error NotTouched();
 
-    constructor(IPyth pyth, address book, uint64 grace) PythSourceBase(pyth, book, grace) {}
+    constructor(IPyth pyth, address book, uint64 grace, uint64 noDataDelay)
+        PythSourceBase(pyth, book, grace, noDataDelay)
+    {}
 
     function checkParams(bytes calldata params) external pure {
         (bytes32 feed, uint8 kind, int256 x) = abi.decode(params, (bytes32, uint8, int256));
         if (feed == bytes32(0) || x <= 0 || kind > MOVE_EITHER_PCT) revert BadParams();
+    }
+
+    /// @notice No side pool: a crossing can settle the bet before the side pool would close.
+    function sideBetsAllowed() external pure override returns (bool) {
+        return false;
     }
 
     function resolve(bytes calldata params, uint64 startAt, uint64 deadline, bytes calldata proof)

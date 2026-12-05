@@ -17,7 +17,7 @@ import {PythSourceBase} from "./PythSourceBase.sol";
 ///   kind 4 DownPct: Yes if price fell more than a bps from the start price (a < 10000)
 /// proof  = abi.encode(bytes[] startUpdate, bytes[] endUpdate); startUpdate only for UpPct/DownPct (else empty).
 /// The end price is the first update at or after `deadline` (within GRACE); the start price the first at or
-/// after `startAt` (within GRACE). Exactly on a line refunds. No proof by `deadline + GRACE` refunds.
+/// after `startAt` (within GRACE). Exactly on a line refunds. No proof by `deadline + NO_DATA_DELAY` refunds.
 contract PythAtTimeSource is PythSourceBase {
     uint8 public constant ABOVE = 0;
     uint8 public constant BELOW = 1;
@@ -32,7 +32,9 @@ contract PythAtTimeSource is PythSourceBase {
         int256 b;
     }
 
-    constructor(IPyth pyth, address book, uint64 grace) PythSourceBase(pyth, book, grace) {}
+    constructor(IPyth pyth, address book, uint64 grace, uint64 noDataDelay)
+        PythSourceBase(pyth, book, grace, noDataDelay)
+    {}
 
     function checkParams(bytes calldata params) external pure {
         (bytes32 feed, uint8 kind, int256 a, int256 b) = abi.decode(params, (bytes32, uint8, int256, int256));

@@ -103,6 +103,9 @@ interface IOddsBook {
     function expireOffer(uint256 offerId) external;
     function sideBet(uint256 betId, bool onYes, uint256 amount) external;
     function settle(uint256 betId, bytes calldata proof) external;
+    /// @notice Settle several bets that share one source, params, startAt and deadline with one proof.
+    /// Bets already settled are skipped. Returns how many were settled now.
+    function settleMany(uint256[] calldata betIds, bytes calldata proof) external returns (uint256 settled);
     function claim() external;
     function claimSide(uint256 betId) external;
 

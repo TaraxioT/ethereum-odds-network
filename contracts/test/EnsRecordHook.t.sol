@@ -71,8 +71,8 @@ contract EnsRecordHookTest is Base {
     }
 
     function test_usdFormatting() public {
-        settleAbove(1400, 1401, 5); // +5 micro (1% of a 10-micro pot rounds to 0): shows as +0.00
-        assertEq(text(), "v1 bets=1 won=1 lost=0 net=+0.00");
+        settleAbove(1400, 1401, 505_000); // +0.505 - 0.0101 fee = +0.4949: truncated to +0.49
+        assertEq(text(), "v1 bets=1 won=1 lost=0 net=+0.49");
     }
 
     /// @notice The trap from research §1.6: an estimate sized without a floor lets `try` run out of gas and skip

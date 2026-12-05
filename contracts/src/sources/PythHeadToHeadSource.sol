@@ -12,9 +12,11 @@ import {PythSourceBase} from "./PythSourceBase.sol";
 /// params = abi.encode(bytes32 feedA, bytes32 feedB)
 /// proof  = abi.encode(bytes[] startUpdate, bytes[] endUpdate), each holding both feeds, or empty.
 /// Start prices are the first updates at or after `startAt` (within GRACE); end prices the first at or after
-/// `deadline` (within GRACE). Equal changes refund. No proof by `deadline + GRACE` refunds.
+/// `deadline` (within GRACE). Equal changes refund. No proof by `deadline + NO_DATA_DELAY` refunds.
 contract PythHeadToHeadSource is PythSourceBase {
-    constructor(IPyth pyth, address book, uint64 grace) PythSourceBase(pyth, book, grace) {}
+    constructor(IPyth pyth, address book, uint64 grace, uint64 noDataDelay)
+        PythSourceBase(pyth, book, grace, noDataDelay)
+    {}
 
     function checkParams(bytes calldata params) external pure {
         (bytes32 a, bytes32 b) = abi.decode(params, (bytes32, bytes32));

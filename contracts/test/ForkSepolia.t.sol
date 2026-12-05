@@ -57,9 +57,9 @@ contract ForkSepoliaTest is Test {
         }
         if (block.chainid != 11155111) vm.createSelectFork(rpc);
 
-        book = new OddsBook(USDC, DEPLOYER, DEPLOYER, 100, 100 * USD, HOOK_GAS);
-        atTime = new PythAtTimeSource(PYTH, address(book), 600);
-        touch = new PythTouchSource(PYTH, address(book), 600);
+        book = new OddsBook(USDC, DEPLOYER, DEPLOYER, 100, 100 * USD, HOOK_GAS, USD / 2);
+        atTime = new PythAtTimeSource(PYTH, address(book), 600, 6 hours);
+        touch = new PythTouchSource(PYTH, address(book), 600, 6 hours);
         hook = new EnsRecordHook(address(book), DEPLOYER);
         atTime.fund{value: 0.001 ether}();
         touch.fund{value: 0.001 ether}();

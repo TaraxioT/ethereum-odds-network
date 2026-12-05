@@ -19,6 +19,8 @@ abstract contract Base is Test {
     bytes32 constant ETH = 0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace;
     bytes32 constant BTC = 0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43;
     uint64 constant GRACE = 600;
+    uint64 constant NO_DATA_DELAY = 6 hours;
+    uint256 constant MIN_TAKE = 500_000;
     uint256 constant HOOK_GAS = 350_000;
     uint256 constant USD = 1e6;
     int256 constant WAD = 1e18;
@@ -46,10 +48,10 @@ abstract contract Base is Test {
         vm.warp(1_790_000_000);
         usdc = new MockUSDC();
         pyth = new MockPythStrict(1);
-        book = new OddsBook(IERC20(address(usdc)), owner, treasury, 100, 100 * USD, HOOK_GAS);
-        h2h = new PythHeadToHeadSource(IPyth(address(pyth)), address(book), GRACE);
-        atTime = new PythAtTimeSource(IPyth(address(pyth)), address(book), GRACE);
-        touch = new PythTouchSource(IPyth(address(pyth)), address(book), GRACE);
+        book = new OddsBook(IERC20(address(usdc)), owner, treasury, 100, 100 * USD, HOOK_GAS, MIN_TAKE);
+        h2h = new PythHeadToHeadSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
+        atTime = new PythAtTimeSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
+        touch = new PythTouchSource(IPyth(address(pyth)), address(book), GRACE, NO_DATA_DELAY);
         hook = new EnsRecordHook(address(book), owner);
         resolver = new MockResolver();
         resolver.allow(address(hook), true);

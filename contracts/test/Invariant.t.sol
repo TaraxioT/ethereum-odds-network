@@ -55,8 +55,8 @@ contract Handler is Test {
     }
 
     function post(uint256 who, uint256 o, uint256 t, uint256 dur) external tick {
-        o = bound(o, 1, 40 * USD);
-        t = bound(t, 1, 40 * USD);
+        o = bound(o, USD / 2, 40 * USD);
+        t = bound(t, USD / 2, 40 * USD);
         dur = bound(dur, 60, 3600);
         IOddsBook.OfferInput memory i = IOddsBook.OfferInput({
             source: address(src),
@@ -131,7 +131,7 @@ contract Handler is Test {
             bytes[] memory end = new bytes[](1);
             end[0] = abi.encode(f, b.deadline - 1);
             proof = abi.encode(new bytes[](0), end);
-        } else if (block.timestamp <= uint256(b.deadline) + src.GRACE()) {
+        } else if (block.timestamp <= uint256(b.deadline) + src.NO_DATA_DELAY()) {
             return;
         }
         book.settle(id, proof);
@@ -158,7 +158,7 @@ contract Handler is Test {
     }
 
     function warp(uint256 secs) external {
-        now_ += bound(secs, 1, 2 hours);
+        now_ += bound(secs, 1, 7 hours);
         vm.warp(now_);
     }
 }
@@ -214,15 +214,15 @@ contract InvariantTest is Base {
     /// @notice The handler really reaches every money path (a fixed walk through it, then the invariant).
     function test_handlerWalk() public {
         handler.post(0, 30 * USD, 10 * USD, 600);
-        handler.post(1, 7, 3, 600);
+        handler.post(1, 7 * USD, 3 * USD, 600);
         handler.take(2, 0, 4 * USD);
         handler.take(3, 0, 6 * USD);
-        handler.take(0, 1, 1);
+        handler.take(0, 1, 1 * USD);
         handler.side(3, 0, true, 5 * USD);
         handler.side(4, 0, false, 2 * USD);
         handler.side(5, 1, false, 1 * USD);
         handler.setBlocked(0, true);
-        handler.warp(2 hours);
+        handler.warp(7 hours);
         handler.settle(0, 0); // Yes, offerer blocked -> claimable
         handler.settle(1, 1); // No
         handler.settle(2, 3); // no data after grace -> refund

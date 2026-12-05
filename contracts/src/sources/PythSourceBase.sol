@@ -14,9 +14,12 @@ abstract contract PythSourceBase is ISettlementSource {
     IPyth public immutable PYTH;
     /// @notice The only caller of `resolve`, so nobody else can spend the fee float.
     address public immutable BOOK;
-    /// @notice How long after a reference time data may still arrive. After `deadline + GRACE`
-    /// an empty proof settles the no-data case.
+    /// @notice The data window: an update counts for reference time T only if it was published in
+    /// [T, T + GRACE] (and is the first one at or after T).
     uint64 public immutable GRACE;
+    /// @notice How long after the deadline an empty proof is accepted (refund, or No for touch). Kept much
+    /// longer than GRACE so a late keeper can still prove the real answer before the no-data path opens.
+    uint64 public immutable NO_DATA_DELAY;
 
     event Funded(address indexed from, uint256 amount);
 
@@ -25,11 +28,13 @@ abstract contract PythSourceBase is ISettlementSource {
     error BadProof();
     error ZeroAddress();
 
-    constructor(IPyth pyth, address book, uint64 grace) {
+    constructor(IPyth pyth, address book, uint64 grace, uint64 noDataDelay) {
         if (address(pyth) == address(0) || book == address(0)) revert ZeroAddress();
+        if (noDataDelay < grace) revert BadParams();
         PYTH = pyth;
         BOOK = book;
         GRACE = grace;
+        NO_DATA_DELAY = noDataDelay;
     }
 
     modifier onlyBook() {
@@ -94,8 +99,13 @@ abstract contract PythSourceBase is ISettlementSource {
         (start, end) = abi.decode(proof, (bytes[], bytes[]));
     }
 
-    /// @dev Empty proof: nothing decides the bet until `deadline + GRACE`, then `fallbackOutcome` applies.
+    /// @inheritdoc ISettlementSource
+    function sideBetsAllowed() external view virtual returns (bool) {
+        return true;
+    }
+
+    /// @dev Empty proof: nothing decides the bet until `deadline + NO_DATA_DELAY`, then `fallbackOutcome` applies.
     function _noData(uint64 deadline, Outcome fallbackOutcome) internal view returns (Outcome) {
-        return block.timestamp > uint256(deadline) + GRACE ? fallbackOutcome : Outcome.Pending;
+        return block.timestamp > uint256(deadline) + NO_DATA_DELAY ? fallbackOutcome : Outcome.Pending;
     }
 }

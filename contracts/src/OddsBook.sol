@@ -33,6 +33,10 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     /// @notice Gas forwarded to the record hook. `settle` reverts unless at least HOOK_GAS + HOOK_GAS_MARGIN
     /// is left before the hook call, so a gas estimate always covers a successful record write.
     uint256 public immutable HOOK_GAS;
+    /// @notice Smallest take (USDC, 6 decimals), unless less than this is left; a partial take must also leave
+    /// either nothing or at least this much. Offers need at least this on each side. Stops dust bets that would
+    /// pad an offerer's record or split one position into many bets to settle one at a time.
+    uint256 public immutable MIN_TAKE;
 
     mapping(address source => bool) public allowedSource;
     bool public paused;
@@ -70,14 +74,25 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     error FeeTooHigh();
     error ZeroAddress();
     error HookGasTooLow();
+    error TakeTooSmall();
+    error StakeTooSmall();
+    error NoSideBets();
+    error MismatchedBets();
 
-    constructor(IERC20 usdc, address owner_, address treasury_, uint16 feeBps_, uint256 maxPot_, uint256 hookGas)
-        Ownable(owner_)
-    {
+    constructor(
+        IERC20 usdc,
+        address owner_,
+        address treasury_,
+        uint16 feeBps_,
+        uint256 maxPot_,
+        uint256 hookGas,
+        uint256 minTake
+    ) Ownable(owner_) {
         if (address(usdc) == address(0) || treasury_ == address(0)) revert ZeroAddress();
         if (feeBps_ > MAX_FEE_BPS) revert FeeTooHigh();
         USDC = usdc;
         HOOK_GAS = hookGas;
+        MIN_TAKE = minTake;
         treasury = treasury_;
         feeBps = feeBps_;
         maxPot = maxPot_;
@@ -147,6 +162,10 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
         uint256 takerRemaining = o.takerRemaining;
         uint256 offererRemaining = o.offererRemaining;
         if (takerAmount == 0 || takerAmount > takerRemaining) revert BadAmount();
+        if (takerAmount < takerRemaining) {
+            // A partial take: at least MIN_TAKE, and it must leave at least MIN_TAKE for the next taker.
+            if (takerAmount < MIN_TAKE || takerRemaining - takerAmount < MIN_TAKE) revert TakeTooSmall();
+        }
         // The offerer's slice is proportional to what is left, rounded down (in the offerer's favour).
         // A full fill takes everything left, so no stake is ever stranded.
         uint256 offererSlice =
@@ -188,6 +207,8 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
         if (b.status != BetStatus.Live) revert BetNotLive();
         if (block.timestamp >= b.sideCloseAt) revert SidesClosed();
         if (amount == 0) revert BadAmount();
+        // A touch is decided the moment a crossing is proven, before the halfway close: no side pool.
+        if (!ISettlementSource(b.source).sideBetsAllowed()) revert NoSideBets();
         uint96 amt = amount.toUint96();
         if (onYes) {
             b.sideYes += amt;
@@ -235,46 +256,40 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     function settle(uint256 betId, bytes calldata proof) external nonReentrant {
         Bet storage b = _bets[betId];
         if (b.status != BetStatus.Live) revert BetNotLive();
-        // The source is an allow-listed plug-in and every state-changing function here is nonReentrant, so the
-        // only re-entry possible is a read, which correctly sees the bet as still live.
-        // slither-disable-next-line reentrancy-no-eth
-        Outcome outcome = ISettlementSource(b.source).resolve(_offers[b.offerId].params, b.startAt, b.deadline, proof);
-        if (outcome == Outcome.Pending) revert OutcomePending();
+        _finish(betId, b, _resolve(b, proof));
+    }
 
-        address offerer = b.offerer;
-        uint256 oStake = b.offererStake;
-        uint256 tStake = b.takerStake;
-        uint256 fee = 0;
-        b.outcome = outcome;
-
-        if (outcome == Outcome.Refund) {
-            b.status = BetStatus.Refunded;
-            emit BetRefunded(betId);
-            _pay(offerer, oStake);
-            _pay(b.taker, tStake);
-        } else {
-            b.status = BetStatus.Settled;
-            address winner = outcome == Outcome.Yes ? offerer : b.taker;
-            uint256 pot = oStake + tStake;
-            fee = (pot * b.feeBps) / 10_000;
-            emit BetSettled(betId, outcome, winner, pot - fee, fee);
-            _pay(winner, pot - fee);
-            _settleSides(b, outcome);
-            if (fee != 0) _pay(treasury, fee);
-        }
-
-        IRecordHook hook = recordHook;
-        if (address(hook) != address(0)) {
-            // Gas floor: without it a low gas estimate lets the try below run out of gas and silently skip
-            // the record. With it, eth_estimateGas must size the transaction for a full write.
-            if (gasleft() < HOOK_GAS + HOOK_GAS_MARGIN) revert HookGasTooLow();
-            try hook.onSettled{gas: HOOK_GAS}(betId, offerer, outcome, oStake, tStake, fee) returns (bool written) {
-                if (written) emit RecordWritten(betId, offerer);
-                else emit RecordWriteFailed(betId, offerer);
-            } catch {
-                emit RecordWriteFailed(betId, offerer);
+    /// @inheritdoc IOddsBook
+    /// @dev Every listed bet still live must share the first live bet's source, params, startAt and deadline,
+    /// so one proof decides them all. Bets already settled are skipped (another settler got there first).
+    /// Each bet gets its own payout, hook call and gas floor.
+    function settleMany(uint256[] calldata betIds, bytes calldata proof)
+        external
+        nonReentrant
+        returns (uint256 settled)
+    {
+        uint256 firstId = 0;
+        Outcome outcome = Outcome.Pending;
+        bytes32 paramsHash = bytes32(0);
+        for (uint256 i; i < betIds.length; ++i) {
+            uint256 betId = betIds[i];
+            Bet storage b = _bets[betId];
+            if (b.status != BetStatus.Live) continue;
+            if (settled == 0) {
+                firstId = betId;
+                paramsHash = keccak256(_offers[b.offerId].params);
+                outcome = _resolve(b, proof);
+            } else {
+                Bet storage f = _bets[firstId];
+                if (
+                    b.source != f.source || b.startAt != f.startAt || b.deadline != f.deadline
+                        || (b.offerId != f.offerId && keccak256(_offers[b.offerId].params) != paramsHash)
+                ) revert MismatchedBets();
             }
+            _finish(betId, b, outcome);
+            ++settled;
         }
+        if (settled == 0) revert BetNotLive();
     }
 
     /// @inheritdoc IOddsBook
@@ -338,6 +353,7 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     function _post(OfferInput calldata input) internal returns (uint256 offerId) {
         if (!allowedSource[input.source]) revert SourceNotAllowed();
         if (input.offererStake == 0 || input.takerStake == 0) revert BadAmount();
+        if (input.offererStake < MIN_TAKE || input.takerStake < MIN_TAKE) revert StakeTooSmall();
         if (input.offererStake + input.takerStake > maxPot) revert PotTooLarge();
         if (input.expiresAt <= block.timestamp) revert BadTimes();
         if (input.deadline != 0) {
@@ -397,6 +413,53 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
         if (sideFee != 0) {
             b.sideLeft -= uint96(sideFee);
             _pay(treasury, sideFee);
+        }
+    }
+
+    /// @dev Asks the bet's source for the outcome. Reverts while it is still pending.
+    function _resolve(Bet storage b, bytes calldata proof) internal returns (Outcome outcome) {
+        // The source is an allow-listed plug-in and every state-changing function here is nonReentrant, so the
+        // only re-entry possible is a read, which correctly sees the bet as still live.
+        // slither-disable-next-line reentrancy-no-eth
+        outcome = ISettlementSource(b.source).resolve(_offers[b.offerId].params, b.startAt, b.deadline, proof);
+        if (outcome == Outcome.Pending) revert OutcomePending();
+    }
+
+    /// @dev Pays out one bet for `outcome`, fixes its side pool and calls the record hook under the gas floor.
+    function _finish(uint256 betId, Bet storage b, Outcome outcome) internal {
+        address offerer = b.offerer;
+        uint256 oStake = b.offererStake;
+        uint256 tStake = b.takerStake;
+        uint256 fee = 0;
+        b.outcome = outcome;
+
+        if (outcome == Outcome.Refund) {
+            b.status = BetStatus.Refunded;
+            emit BetRefunded(betId);
+            _pay(offerer, oStake);
+            _pay(b.taker, tStake);
+        } else {
+            b.status = BetStatus.Settled;
+            address winner = outcome == Outcome.Yes ? offerer : b.taker;
+            uint256 pot = oStake + tStake;
+            fee = (pot * b.feeBps) / 10_000;
+            emit BetSettled(betId, outcome, winner, pot - fee, fee);
+            _pay(winner, pot - fee);
+            _settleSides(b, outcome);
+            if (fee != 0) _pay(treasury, fee);
+        }
+
+        IRecordHook hook = recordHook;
+        if (address(hook) != address(0)) {
+            // Gas floor: without it a low gas estimate lets the try below run out of gas and silently skip
+            // the record. With it, eth_estimateGas must size the transaction for a full write.
+            if (gasleft() < HOOK_GAS + HOOK_GAS_MARGIN) revert HookGasTooLow();
+            try hook.onSettled{gas: HOOK_GAS}(betId, offerer, outcome, oStake, tStake, fee) returns (bool written) {
+                if (written) emit RecordWritten(betId, offerer);
+                else emit RecordWriteFailed(betId, offerer);
+            } catch {
+                emit RecordWriteFailed(betId, offerer);
+            }
         }
     }
 

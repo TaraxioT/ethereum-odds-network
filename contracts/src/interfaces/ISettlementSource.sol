@@ -24,4 +24,9 @@ interface ISettlementSource {
 
     /// @notice Reverts if `params` can never be decided by this source. Checked when an offer is posted.
     function checkParams(bytes calldata params) external view;
+
+    /// @notice Whether bets decided by this source may have a side pool. False for sources that can settle
+    /// before the deadline (a touch is decided the moment one update crosses the line), where a late side bet
+    /// could be placed after the answer is already known.
+    function sideBetsAllowed() external view returns (bool);
 }

@@ -184,25 +184,3 @@ Smoke test: Sepolia OddsBook 0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363, keeper 
 SMOKE PASSED in 209 s: offer 9, bet 7, Yes (maya wins), settled by the keeper in 0x65af61508a653d9c93119491520e926eea60e7c6c6e6070e3cb6df09f2e6600f
 exit 0
 ```
-
-### Deployed Worker (`DATA=live`), Saturday 10:10–10:25 IST
-
-Deployed `f59bf9c` with `wrangler deploy --var DATA:live --var ENABLE_TEST_LOGIN:true`; the keeper runs on Cloudflare (cron every minute).
-
-- **Smoke run 1 against the deployed Worker: PASSED** in 206 s. Offer 45 (maya: ETH above $1,398.89), bet 11, priya side-bet 0.5 USDC; the deployed keeper settled it Yes about 23 s after the deadline with real Hermes data (`0x5a379ef8…2a82`), `RecordWritten` in the same transaction; `maya.odds-zzcvgh.eth` `odds-record` went from `v1 bets=5 won=1 lost=4 net=-3.02` to `v1 bets=6 won=2 lost=4 net=-2.04`; escrow 27.09 USDC = open offers 12.39 + bets and side pools 14.7 + claimable 0.
-- **Smoke run 2: settlement correct, one check failed.** Bet 13 settled No with real data (`0xf896f5aa…9b9a`), record written (`v1 bets=7 won=2 lost=5 net=-3.04`), escrow exact (30.85 USDC). It was settled by a second keeper (an agent's local `wrangler dev` with `DATA=live`, same relayer key); the deployed keeper's own settle then reverted and it logged a failure. Fix in the hardening PR: re-read state before sending and treat "already settled" as success, a `KEEPER_ENABLED` switch for local runs, timestamps on attempts.
-
-## Fable review 1 (Saturday 10:20 IST)
-
-One Fable agent reviewed the contracts, settlement and money flow for big flaws only. All six findings were accepted; none rejected. They are being fixed in one pull request (`s3-hardening`) with a redeploy of the book, sources and hook:
-
-| # | Finding | Decision |
-|---|---|---|
-| 1 | A late keeper (or the loser, at deadline + 601 s) can refund a decided bet: the data window and the "no data" wait were the same 10 minutes | Fix: separate `NO_DATA_DELAY` (6 h) in the sources; the keeper always tries the real proof first |
-| 2 | Splitting a take into many slices gives the taker a free option | Fix: minimum take (0.5 USDC) and `settleMany` with one shared proof |
-| 3 | Side bets on touch bets can be placed after a crossing, then settled at once | Fix: touch sources disallow side bets (`sideBetsAllowed()`), enforced on-chain and in the UI |
-| 4 | The keeper polls every 3 s and can miss a short wick, then settle No | Fix: scan the window's per-second history before any No |
-| 5 | The relayer key (a Worker secret) could write any `odds-record` directly | Fix: relayer renounces its `odds-record` roles after issuance; hook owned by the deployer with a link-only-once `linker` role |
-| 6 | Dust takes stuff record counts | Fix: the minimum take |
-
-Also taken: prove one touch and one head-to-head settlement with a real proof on Sepolia before recording.

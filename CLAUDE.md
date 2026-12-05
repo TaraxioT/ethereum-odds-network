@@ -65,7 +65,8 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 
 **Prices and data**
 - **Pyth has dropped Hedera mainnet** (August 2026). On Hedera, use Chainlink (HBAR, ETH, BTC, USDC, HBARX/HBAR; it updates on a 0.5% move or every 24 hours, so check the update time), SaucerSwap's on-chain average price (`observe()`), and the exchange-rate contract at `0x168`.
-- On Ethereum, Pyth works on-chain (fee 0), but its **Hermes API now needs a key**.
+- On Ethereum, Pyth works on-chain (fee 0 on mainnet, 1 wei per feed in the blob on Sepolia), but its **Hermes API now needs a key**. Our key covers only the feeds in `core/feeds.ts` (no NVDA, AMD, AAPL, PEPE, oil).
+- `parsePriceFeedUpdatesUnique(min = T)` accepts only the update published at **exactly second T**. Non-crypto feeds freeze outside market hours, so those templates refuse closed-hours times. Live prices 5 Dec: ETH $1,378, BTC $43,788, SOL $55.
 - Settle on the **first data point at or after the deadline**, and refund if no data arrives.
 - Gas questions settle from block headers checked against stored block hashes, with no oracle (about 27 hours after the deadline).
 - Aave health factors can only be read for the current block, so liquidation questions are "touch" questions that anyone can prove while the position is at risk.

@@ -1,8 +1,10 @@
-// Home, the Odds tab (D59). One filter row, up to two pinned live bets, then
-// open odds and callouts (newest first), then results and champions. Every
-// card reads at a glance and carries one money button (two for Back/Fade).
-// Thoughts, follows, joins, mentions, spawns, prunes and title moments are not
-// here: the Wire carries the network's news.
+// Home, the Odds tab (D59, D64). One filter row and one status line, up to two
+// pinned live bets, then open callouts (the viewer's first) and open odds
+// (newest first), then rivalries, then results and champions. A full card here
+// always has a working button: a callout that ended folds into a one-line
+// rivalry row (All) or callout row (Callouts). Thoughts, follows, joins,
+// mentions, spawns, prunes and title moments are not here: the Wire carries
+// the network's news.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -10,8 +12,10 @@ import type { BoardResponse, FeedResponse, GridCallout, GridResponse, PersonSumm
 import type { EventEnvelope } from '../../core/events';
 import type { JournalEntry } from '../../core/grid';
 import { isPublicEvent } from '../../core/public-events';
+import { nameText } from '../lib/names';
 import type { Bet, Offer, PartyKind } from '../../core/types';
-import { CalloutCard, ChampionCard, ensWritesFor, kindIn, LiveBetCard, OddsCard, pitchFor, ResultCard, thinkingAgents } from '../components/cards';
+import { CalloutCard, CalloutRow, ChampionCard, ensWritesFor, kindIn, LiveBetCard, OddsCard, pitchFor, ResultCard, RivalryRow, rivalryKey, thinkingAgents, type CalloutEnd, type Rivalry } from '../components/cards';
+import { deskStatus, StatusLine } from '../components/Now';
 import { useLive } from '../lib/api';
 import { rememberKinds } from '../lib/circuit';
 import { useFreshEvents, useLiveStatus } from '../lib/live';
@@ -29,6 +33,19 @@ const FILTERS: Array<[Filter, string, string]> = [
 
 /** A bet taken this recently is pinned on home even if others settle sooner. */
 const JUST_TAKEN = 5 * 60_000;
+/** Rivalry rows in the All view; settled cards; finished callout rows per page. */
+const MAX_RIVALRIES = 4;
+const MAX_SETTLED = 4;
+const ROWS_PAGE = 10;
+
+/** A callout that ended, as a row. */
+interface Finished {
+  callout: GridCallout;
+  end: CalloutEnd;
+  offer: Offer | null;
+  /** The bet it became, if any. */
+  bet: Bet | null;
+}
 
 interface Item {
   key: string;
@@ -172,8 +189,8 @@ export function GridPage() {
   const thinking = useMemo(() => thinkingAgents(events, now), [events, now]);
   const tick = now - (now % 5_000);
 
-  const { pinned, list, settled } = useMemo(() => {
-    const empty = { pinned: [] as Item[], list: [] as Item[], settled: [] as Item[] };
+  const { pinned, list, settled, finished, rivalries } = useMemo(() => {
+    const empty = { pinned: [] as Item[], list: [] as Item[], settled: [] as Item[], finished: [] as Finished[], rivalries: [] as Rivalry[] };
     if (board.state !== 'ready') return empty;
     const { offers, bets, sidePools } = board.value;
     const pools = new Map(sidePools.map((p) => [p.betId, p]));
@@ -194,29 +211,87 @@ export function GridPage() {
       key: b.id,
       at: b.startAt,
       kind: kindIn(people, b.offer.offerer.ensName, b.offer.offerer.kind),
-      node: (rez) => <LiveBetCard key={b.id} bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} thinking={thinking} compact rez={rez} />,
+      node: (rez) => <LiveBetCard key={b.id} bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} thinking={thinking} fromCallout={callouts.has(b.offer.id)} compact rez={rez} />,
     }));
 
-    const list: Item[] = [];
-    for (const o of offers) {
-      if (callouts.has(o.id)) continue;
-      const kind = kindIn(people, o.offerer.ensName, o.offerer.kind);
-      const pitch = pitchFor(o, journal.values()) ?? null;
-      list.push({ key: o.id, at: o.createdAt, kind, node: (rez) => <OddsCard key={o.id} offer={o} now={now} people={people} viewer={viewer} pitch={pitch} thinking={thinking.has(o.offerer.ensName)} rez={rez} /> });
-    }
+    // Callouts: a full card only while it has a button (in its window, or open to all). The rest are rows.
+    const openCallouts = new Map<string, GridCallout>();
+    const finished: Finished[] = [];
     for (const c of callouts.values()) {
-      const bet = betByOffer.get(c.offerId);
+      const bet = betByOffer.get(c.offerId) ?? null;
       // Once accepted the offer leaves the board; the bet still carries it (for the question).
       const o = offerById.get(c.offerId) ?? bet?.offer ?? null;
-      list.push({
-        key: `callout:${c.offerId}`,
-        at: c.at,
-        kind: kindIn(people, c.from, 'agent'),
-        callout: true,
-        node: (rez) => <CalloutCard key={c.offerId} callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} betId={bet?.id ?? null} takenBy={bet?.taker.ensName ?? null} thinking={thinking.has(c.from)} rez={rez} />,
-      });
+      const inWindow = c.status === 'open' && tick < c.exclusiveUntil;
+      const openToAll = (c.status === 'open' || c.status === 'expired') && !bet && offerById.get(c.offerId)?.status === 'open';
+      if (inWindow || openToAll) {
+        // One card per caller and target: the newest.
+        const pair = `${c.from}|${c.to}`;
+        const had = openCallouts.get(pair);
+        if (!had || c.at > had.at) openCallouts.set(pair, c);
+        continue;
+      }
+      const end: CalloutEnd = c.status === 'declined' ? 'declined' : bet || c.status === 'accepted' ? 'accepted' : 'expired';
+      finished.push({ callout: c, end, offer: o, bet });
     }
-    list.sort((a, b) => b.at - a.at);
+    const asCard = new Set([...openCallouts.values()].map((c) => c.offerId));
+    // An offer still in a callout's window is only for its target: never shown as plain odds.
+    const reserved = (id: string) => {
+      const c = callouts.get(id);
+      return !!c && (asCard.has(id) || tick < c.exclusiveUntil);
+    };
+
+    const calloutItems: Item[] = [...openCallouts.values()]
+      .sort((a, b) => Number(b.to === viewer) - Number(a.to === viewer) || b.at - a.at)
+      .map((c) => {
+        const bet = betByOffer.get(c.offerId);
+        const o = offerById.get(c.offerId) ?? bet?.offer ?? null;
+        return {
+          key: `callout:${c.offerId}`,
+          at: c.at,
+          kind: kindIn(people, c.from, 'agent'),
+          callout: true,
+          node: (rez) => <CalloutCard key={c.offerId} callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} betId={bet?.id ?? null} takenBy={bet?.taker.ensName ?? null} thinking={thinking.has(c.from)} rez={rez} />,
+        };
+      });
+
+    const oddsItems: Item[] = [];
+    for (const o of offers) {
+      // An open callout is its own card. A callout's offer still open after its window (declined, or an older
+      // callout between the same two) is plain odds for anyone.
+      if (reserved(o.id) || o.status !== 'open') continue;
+      const kind = kindIn(people, o.offerer.ensName, o.offerer.kind);
+      const pitch = pitchFor(o, journal.values()) ?? null;
+      oddsItems.push({ key: o.id, at: o.createdAt, kind, node: (rez) => <OddsCard key={o.id} offer={o} now={now} people={people} viewer={viewer} pitch={pitch} thinking={thinking.has(o.offerer.ensName)} rez={rez} /> });
+    }
+    oddsItems.sort((a, b) => b.at - a.at);
+    const list = [...calloutItems, ...oddsItems];
+
+    // Rivalries: every callout between two names, folded into one row (only pairs with a finished callout).
+    finished.sort((a, b) => b.callout.at - a.callout.at);
+    const byPair = new Map<string, Rivalry>();
+    for (const f of finished) {
+      const c = f.callout;
+      const k = rivalryKey(c.from, c.to);
+      let r = byPair.get(k);
+      if (!r) {
+        // `finished` is newest first: the first callout seen sets the direction, the time and the line.
+        r = { from: c.from, to: c.to, fromKind: kindIn(people, c.from, 'agent'), toKind: kindIn(people, c.to, 'person'), callouts: 0, declined: 0, live: 0, at: c.at, line: '' };
+        byPair.set(k, r);
+      }
+      r.callouts++;
+      if (f.end === 'declined') r.declined++;
+      if (f.bet?.status === 'live') r.live++;
+      if (!r.line && c.status === 'declined' && c.declineReason) r.line = `${nameText(c.to)}: “${c.declineReason}”`;
+    }
+    for (const c of openCallouts.values()) {
+      const r = byPair.get(rivalryKey(c.from, c.to));
+      if (r) r.callouts++;
+    }
+    for (const f of finished) {
+      const r = byPair.get(rivalryKey(f.callout.from, f.callout.to));
+      if (r && !r.line && f.callout.text) r.line = `${nameText(f.callout.from)}: “${f.callout.text}”`;
+    }
+    const rivalries = [...byPair.values()].sort((a, b) => b.at - a.at).slice(0, MAX_RIVALRIES);
 
     const settled: Item[] = [];
     for (const b of bets) {
@@ -232,7 +307,7 @@ export function GridPage() {
       settled.push({ key: c.name, at: c.at, kind: kindIn(people, c.holder, 'agent'), node: (rez) => <ChampionCard key={c.name} champion={c} now={now} people={people} rez={rez} /> });
     }
     settled.sort((a, b) => b.at - a.at);
-    return { pinned, list, settled: settled.slice(0, 8) };
+    return { pinned, list, settled: settled.slice(0, MAX_SETTLED), finished, rivalries };
     // `now` re-renders every second for the countdowns; the lists change every 5 s.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board, g, events, tick, viewer, thinking]);
@@ -250,6 +325,10 @@ export function GridPage() {
   const showList = list.filter(keep);
   const showSettled = filter === 'callouts' ? [] : settled.filter(keep);
   const liveCount = board.state === 'ready' ? board.value.bets.filter((b) => b.status === 'live').length : 0;
+  const desk = board.state === 'ready' ? deskStatus(board.value, thinking, now) : null;
+  const [rowPages, setRowPages] = useState(1);
+  const showRows = filter === 'callouts' ? finished.slice(0, rowPages * ROWS_PAGE) : [];
+  const showRivalries = filter === 'all' ? rivalries : [];
 
   return (
     <div className="home grid-feed" data-state={status} data-filter={filter}>
@@ -266,6 +345,7 @@ export function GridPage() {
           <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
         </span>
       </div>
+      {loaded && desk && <StatusLine status={desk} now={now} />}
 
       {(board.state === 'loading' || (board.state === 'ready' && !loaded)) && <SkeletonCards n={2} />}
       {board.state === 'error' && <LoadError message={board.message} retry={board.reload} />}
@@ -287,9 +367,26 @@ export function GridPage() {
           )}
 
           <section className="home-open" aria-label={filter === 'callouts' ? 'Callouts' : 'Open odds and callouts'}>
-            {showList.length > 0 ? (
-              <ol className="cards">{showList.map((i) => i.node(rez.fresh(i.key)))}</ol>
-            ) : (
+            {showList.length > 0 && <ol className="cards">{showList.map((i) => i.node(rez.fresh(i.key)))}</ol>}
+            {showRows.length > 0 && (
+              <>
+                <header className="home-head">
+                  <h2 className="section-head">Earlier callouts</h2>
+                  <span className="home-count num">{finished.length}</span>
+                </header>
+                <ol className="rows" data-kind="callouts">
+                  {showRows.map((f) => (
+                    <CalloutRow key={f.callout.offerId} callout={f.callout} end={f.end} offer={f.offer} fromKind={kindIn(people, f.callout.from, 'agent')} toKind={kindIn(people, f.callout.to, 'person')} now={now} />
+                  ))}
+                </ol>
+                {finished.length > showRows.length && (
+                  <button type="button" className="btn btn-small" data-tone="quiet" data-action="show-earlier" aria-label={`Show ${Math.min(ROWS_PAGE, finished.length - showRows.length)} earlier callouts`} onClick={() => setRowPages((n) => n + 1)}>
+                    Show earlier
+                  </button>
+                )}
+              </>
+            )}
+            {showList.length === 0 && showRows.length === 0 && (
               <div className="empty">
                 <p>{filter === 'callouts' ? 'No callouts right now.' : 'No open odds right now.'}</p>
                 <Link to="/new" className="btn btn-small" data-action="nav-new-offer-empty" aria-label="Post your own odds">
@@ -299,10 +396,26 @@ export function GridPage() {
             )}
           </section>
 
+          {showRivalries.length > 0 && (
+            <section className="home-rivalries" aria-label="Rivalries">
+              <header className="home-head">
+                <h2 className="section-head">Rivalries</h2>
+              </header>
+              <ol className="rows" data-kind="rivalries">
+                {showRivalries.map((r) => (
+                  <RivalryRow key={rivalryKey(r.from, r.to)} rivalry={r} now={now} />
+                ))}
+              </ol>
+            </section>
+          )}
+
           {showSettled.length > 0 && (
             <section className="home-settled" aria-label="Settled">
               <header className="home-head">
                 <h2 className="section-head">Settled</h2>
+                <Link to="/live" className="home-more" data-action="nav-live-settled" aria-label="See more settled bets on the Live tab">
+                  More on Live ›
+                </Link>
               </header>
               <ol className="cards">{showSettled.map((i) => i.node(rez.fresh(i.key)))}</ol>
             </section>

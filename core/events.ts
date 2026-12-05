@@ -29,7 +29,8 @@ export interface EventPayloads {
   'offer.expired': { offerId: string } & ChainRef;
   'offer.taken': { bet: Bet } & ChainRef;
   'sidebet.placed': { betId: string; party: Party; side: 'yes' | 'no'; amount: UsdcUnits } & ChainRef;
-  'bet.settled': { betId: string; outcome: Outcome; payout: UsdcUnits; txHash?: Hex } & ChainRef;
+  /** `winner` and `loser` are display names (absent on events written before D64). */
+  'bet.settled': { betId: string; outcome: Outcome; payout: UsdcUnits; winner?: string; loser?: string; txHash?: Hex } & ChainRef;
   'bet.refunded': { betId: string; reason: string; txHash?: Hex } & ChainRef;
   /** `previous` is the record's value just before this write (absent when unknown or unset). */
   'record.written': { name: string; key: string; value: string; previous?: string; txHash?: Hex } & ChainRef;

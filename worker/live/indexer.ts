@@ -276,7 +276,16 @@ export class Indexer {
         const a = d.args;
         const outcome = a.outcome === Outcome.Yes ? 'offerer' : 'taker';
         sql.exec("UPDATE bets SET status = 'settled', outcome = ?, payout = ?, settle_tx = ? WHERE id = ?", outcome, a.payout.toString(), tx, Number(a.betId));
-        return [{ ts, type: 'bet.settled', data: { betId: betKey(a.betId), outcome, payout: a.payout.toString(), txHash: tx } }];
+        // Who beat whom, for the Wire ("pairs beat touch: paid $5.45").
+        const betRow = this.betRow(Number(a.betId));
+        const offerRow = betRow ? this.offerRow(betRow.offer_id) : null;
+        const names =
+          betRow && offerRow
+            ? outcome === 'offerer'
+              ? { winner: dir.displayName(offerRow.offerer), loser: dir.displayName(betRow.taker) }
+              : { winner: dir.displayName(betRow.taker), loser: dir.displayName(offerRow.offerer) }
+            : {};
+        return [{ ts, type: 'bet.settled', data: { betId: betKey(a.betId), outcome, payout: a.payout.toString(), ...names, txHash: tx } }];
       }
       case 'BetRefunded': {
         sql.exec("UPDATE bets SET status = 'refunded', settle_tx = ? WHERE id = ?", tx, Number(d.args.betId));

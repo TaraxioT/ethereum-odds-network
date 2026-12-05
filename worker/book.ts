@@ -136,7 +136,7 @@ export function settlementEvents(state: BookState, bet: Bet, outcome: 'offerer' 
   running.set(name, after);
   return [
     { ts, type: 'keeper.attempt', data: { betId: bet.id, action: 'settle', ok: true, txHash: tx } },
-    { ts, type: 'bet.settled', data: { betId: bet.id, outcome, payout, txHash: tx } },
+    { ts, type: 'bet.settled', data: { betId: bet.id, outcome, payout, winner: winner.ensName, loser: (outcome === 'offerer' ? bet.taker : bet.offer.offerer).ensName, txHash: tx } },
     { ts, type: 'record.written', data: { name, key: 'odds-record', value: formatOddsRecord(after), previous: formatOddsRecord(before), txHash: tx } },
     { ts, type: 'payout.claimable', data: { betId: bet.id, to: winner.ensName, amount: payout } },
   ];

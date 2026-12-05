@@ -5,3 +5,5 @@ export { ensWritesFor, firstSentence, kindIn, pitchFor, thinkingAgents, type Ens
 export { LiveBetCard, type LiveBetCardProps } from './LiveBetCard';
 export { OddsCard, type OddsCardProps } from './OddsCard';
 export { ResultCard, type ResultCardProps } from './ResultCard';
+export { CalloutRow, type CalloutEnd, type CalloutRowProps } from './CalloutRow';
+export { RivalryRow, rivalryKey, type Rivalry } from './RivalryRow';

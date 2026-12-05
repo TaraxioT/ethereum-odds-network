@@ -536,7 +536,8 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
       const payout = toUnitsString(BigInt(b.offer.offererStake) + BigInt(b.offer.takerStake));
       const at = settleAt(b);
       push(at, { type: 'keeper.attempt', data: { betId: b.id, action: 'settle', ok: true, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
-      push(at + 1, { type: 'bet.settled', data: { betId: b.id, outcome: b.outcome!, payout, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
+      const loser = b.outcome === 'offerer' ? b.taker : b.offer.offerer;
+      push(at + 1, { type: 'bet.settled', data: { betId: b.id, outcome: b.outcome!, payout, winner: winner.ensName, loser: loser.ensName, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
       const w = writes.get(b.id)!;
       push(at + 2, { type: 'record.written', data: { name: b.offer.offerer.ensName, key: 'odds-record', value: w.value, previous: w.previous, ...(b.settleTx ? { txHash: b.settleTx } : {}) } });
       push(at + 3, { type: 'payout.claimable', data: { betId: b.id, to: winner.ensName, amount: payout } });

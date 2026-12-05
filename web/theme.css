@@ -918,6 +918,120 @@ a.ens:hover .ens-label {
   letter-spacing: 0;
 }
 
+/* ---------- rows (D64): one line, no card surface. A full card always has a button; the rest is a row ---------- */
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-1);
+}
+
+.rows > li {
+  min-width: 0;
+}
+
+.row {
+  display: grid;
+  gap: 2px;
+  min-height: 44px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line-1);
+  color: var(--text-2);
+  text-decoration: none;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.row:hover,
+.row:focus-visible {
+  background: color-mix(in srgb, var(--surface-1) 60%, transparent);
+  text-decoration: none;
+}
+
+.row-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-13);
+}
+
+.row-discs {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+}
+
+.row-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+}
+
+/* names in rows: the short label, cut with an ellipsis when space is short (nested names are long) */
+.row-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row-arrow {
+  flex: none;
+  color: var(--hostile);
+}
+
+.row-counts {
+  /* the counts give way before the names do */
+  flex: 0 3 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.row-stamp {
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.row-stamp[data-tone='hostile'] {
+  color: var(--hostile);
+}
+
+.row-stamp[data-tone='win'] {
+  color: var(--win);
+}
+
+.row-ago {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.row-line {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
 /* ---------- the card ---------- */
 .cards {
   display: grid;
@@ -1400,4 +1514,48 @@ textarea:focus {
   .tx-phases li[data-state='active'] {
     animation: none;
   }
+}
+
+/* ---------- the Now block, above the Wire in the desktop rail (D64) ---------- */
+.now {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.now .wire-head {
+  margin-bottom: 6px;
+}
+
+.now-counts {
+  font-size: var(--fs-15);
+  color: var(--text-1);
+}
+
+.now-next {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.now-thinking {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.now-thinking li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--fs-13);
+}
+
+.now-word {
+  flex: none;
+  color: var(--text-3);
 }

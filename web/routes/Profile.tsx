@@ -6,7 +6,7 @@
 // (the raw ENS records, each with its one writer).
 
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import type { BoardResponse, GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
 import { nameText } from '../lib/names';
 import type { JournalEntry, LineageNode } from '../../core/grid';
@@ -460,14 +460,17 @@ export function ProfilePage() {
   const pools = new Map((board.state === 'ready' ? board.value.sidePools : []).map((p) => [p.betId, p]));
   const now = useNow();
   const { me } = useSession();
-  const [tab, setTab] = useState<Tab | null>(null);
+  // ?tab=rivals opens a tab directly (a rivalry row on home links there).
+  const [search] = useSearchParams();
+  const asked = search.get('tab') as Tab | null;
+  const [tab, setTab] = useState<Tab | null>(asked);
   useEffect(() => {
     if (res.state === 'ready') {
       syncClock(res.value.now);
       rememberKinds(res.value.people);
     }
   }, [res]);
-  useEffect(() => setTab(null), [name]);
+  useEffect(() => setTab(asked), [name, asked]);
 
   const g = grid.state === 'ready' ? grid.value : null;
   const data = res.state === 'ready' ? res.value : null;

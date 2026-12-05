@@ -9,7 +9,7 @@ export default defineConfig({
       wrangler: { configPath: './wrangler.jsonc' },
       miniflare: {
         // Tests never use real secrets.
-        bindings: { ADMIN_TOKEN: 'test-admin-token' },
+        bindings: { ADMIN_TOKEN: 'test-admin-token', ENABLE_TEST_LOGIN: 'true' },
       },
     }),
   ],

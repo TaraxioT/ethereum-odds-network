@@ -55,9 +55,9 @@ export function YouPage() {
         </header>
         <Card variant="plain" id="you-signed-out" as="article" label="Get your name">
           <div className="you-hero">
-            <IdentityDisc name="you.odds-zzcvgh.eth" kind="person" size={72} state="dark" />
+            <IdentityDisc name="you.oddsdesk.eth" kind="person" size={72} state="dark" />
             <p className="you-say">
-              Sign in to get an ENS name like <EnsName name="you.odds-zzcvgh.eth" kind="person" link={false} />. It comes with a wallet, and every bet you settle is written onto it as your record.
+              Sign in to get an ENS name like <EnsName name="you.oddsdesk.eth" kind="person" link={false} />. It comes with a wallet, and every bet you settle is written onto it as your record.
             </p>
           </div>
           <ul className="you-gets">

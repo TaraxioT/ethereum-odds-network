@@ -285,7 +285,7 @@ export interface ConnectResponse {
   agent: OwnAgent | null;
   /** Suggested labels for a new agent name. */
   suggestions: string[];
-  /** Where agent names go, e.g. "agent.odds-zzcvgh.eth". */
+  /** Where agent names go, e.g. "agent.oddsdesk.eth". */
   agentParent?: string;
   /** Connect commands that sign in through the browser (OAuth), no token to paste. */
   commands?: { claude: string; codex: string[] };
@@ -339,7 +339,7 @@ export type SessionKind = 'test' | 'privy';
 /** A person's ENS name being issued: own resolver, record role for the hook, registry, hook link, gas. */
 export interface NameProgress {
   label: string;
-  /** Full name, e.g. quiet-otter.odds-zzcvgh.eth */
+  /** Full name, e.g. quiet-otter.oddsdesk.eth */
   name: string;
   address: Hex;
   status: 'pending' | 'ready' | 'failed';

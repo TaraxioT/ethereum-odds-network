@@ -13,7 +13,7 @@ import { TxButton } from '../components/TxButton';
 import { HOSTILE, PROGRAM_HUES, USER_LIGHT } from '../lib/circuit';
 import { useNow } from '../lib/time';
 
-const PARENT = 'odds-zzcvgh.eth';
+const PARENT = 'oddsdesk.eth';
 const n = (label: string) => `${label}.${PARENT}`;
 const MIN = 60_000;
 const REC = {

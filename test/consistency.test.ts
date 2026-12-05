@@ -18,7 +18,7 @@ const get = async <T>(path: string, cookie?: string): Promise<T> => {
   expect(res.status).toBe(200);
   return (await res.json()) as T;
 };
-const P = (label: string) => `${label}.odds-zzcvgh.eth`;
+const P = (label: string) => `${label}.oddsdesk.eth`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('snapshot (last good value)', () => {

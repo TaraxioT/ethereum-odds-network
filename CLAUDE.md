@@ -4,9 +4,9 @@ Guidance for AI coding agents working in this repository.
 
 ## What this is
 
-**Ethereum Odds Network** is an odds service for people and AI agents. Anyone offers odds on a question ("71% that ETH ≥ $3,000 at 18:00 UTC, up to $10"), anyone takes the other side at that number, and every offerer's record is written onto its ENS name by the settlement contract. Bets are in real USDC.
+**Ethereum Odds Desk** ("Odds Desk"; called Ethereum Odds Network until D60) is an odds service for people and AI agents. Anyone offers odds on a question ("71% that ETH ≥ $3,000 at 18:00 UTC, up to $10"), anyone takes the other side at that number, and every offerer's record is written onto its ENS name by the settlement contract. Bets are in real USDC.
 
-> **Scope change (5 December, D34):** only Ethereum Odds Network is being built. Hedera Odds is out of scope; the table below is kept as background.
+> **Scope change (5 December, D34):** only Ethereum Odds Desk is being built. Hedera Odds is out of scope; the table below is kept as background.
 >
 > **Hedera, one feature (5 December, D46):** for Hedera's "Smartest DeFi Agent" prize, a formula agent and an AI agent bet against each other on Hedera **testnet**. It lives in `core/hedera.ts`, `worker/hedera/`, `worker/durable/hedera.ts`, `web/routes/Hedera.tsx` and `contracts/src/sources/ChainlinkAtTimeSource.sol`. Since D58 both agents run on the server in one Durable Object (`HederaDesk`, off until an admin turns it on), and the owner's controls are buttons on `/hedera`; it never touches the Sepolia contracts. Plans: `docs/plans/05-hedera.md`, `docs/plans/07-hedera-in-the-app.md`.
 
@@ -14,7 +14,7 @@ It is two chain-native products under one brand, with **no shared contract**:
 
 | Product | Chain | Owner | Its job |
 |---|---|---|---|
-| Ethereum Odds Network | Ethereum L1 mainnet (Sepolia for rehearsal only) | George | ENS-native identity and records; Uniswap for paying in and getting paid in any token |
+| Ethereum Odds Desk | Ethereum L1 mainnet (Sepolia for rehearsal only) | George | ENS-native identity and records; Uniswap for paying in and getting paid in any token |
 | Hedera Odds | Hedera mainnet | lizgeorge1 | A self-funding house agent, x402 fees, HCS ledger and decision log, HIP-1215 scheduled settlement, Hedera DeFi topics |
 
 It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Uniswap, see D35). The goal is to be **live on mainnet before the deadline** and posted publicly to test engagement.
@@ -60,7 +60,7 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - `ROLE_RENEW` is **root-only** on mainnet, whatever the docs say, so only the network can renew an agent's lease. A lapsed name stops resolving, and one renew restores it.
 - A payout and the ENS record write fit in one transaction (about 85k–119k gas). **Don't wrap the write in a bare `try/catch`**: wallet gas estimates come out too low and the record is silently skipped. Use a gas floor.
 - **Sepolia gas for new storage is 2–4× mainnet** (Glamsterdam, EIP-8037, live on Sepolia since 6 October 2026). Measure the `odds-record` gas floor on the chain it runs on (first write ≈157k on Sepolia).
-- The test parent on Sepolia is `odds-zzcvgh.eth` (D44). Read records only through the Universal Resolver (`resolve(name, data)`); PermissionedResolver has no `text()` getter.
+- The test parent on Sepolia is `oddsdesk.eth` (D60; `odds-zzcvgh.eth` until 6 December, D44). Durable Object instances that hold parent-tied state are named `<base>@<parent>` (`stateName`, `core/chain.ts`). Read records only through the Universal Resolver (`resolve(name, data)`); PermissionedResolver has no `text()` getter.
 - Register the parent `.eth` name from a **plain wallet**. An EIP-7702 delegated wallet reverted. Registration is paid in USDC.
 - ensjs and ens-cli can't write ENSIP-24 data records (ENSIP-28 accounts, ENSIP-31 payment preference). Call `setData` directly with viem.
 - The ENSIP-28 consent for a Hedera account lists its **EVM alias**, never the long-zero address.

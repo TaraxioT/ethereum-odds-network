@@ -131,8 +131,8 @@ describe('MCP sign-in (fixtures)', () => {
     const m = await login(1);
     const claimed = await fetchAt('/api/agents', { method: 'POST', headers: { cookie: m, 'content-type': 'application/json' }, body: JSON.stringify({ label: 'maya-oauth' }) });
     expect(claimed.status).toBe(201);
-    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('maya-oauth.odds-zzcvgh.eth');
-    expect((await fetchAt('/api/agents/maya-oauth.odds-zzcvgh.eth/fund', { method: 'POST', headers: { cookie: m, 'content-type': 'application/json' }, body: JSON.stringify({ amount: '10000000' }) })).status).toBe(201);
+    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('maya-oauth.oddsdesk.eth');
+    expect((await fetchAt('/api/agents/maya-oauth.oddsdesk.eth/fund', { method: 'POST', headers: { cookie: m, 'content-type': 'application/json' }, body: JSON.stringify({ amount: '10000000' }) })).status).toBe(201);
     maya = (await signInAgent(1, 'Claude Code')).access;
     leo = (await signInAgent(2, 'Codex')).access;
   });
@@ -152,21 +152,21 @@ describe('MCP sign-in (fixtures)', () => {
     const { challenge } = await pkce();
     const page = await fetchAt(authorizeUrl(clientId, challenge), { headers: { cookie: await login(1) } });
     const consent = JSON.parse(/id="oauth-consent">(.*?)<\/script>/s.exec(await page.text())![1]!);
-    expect(consent).toMatchObject({ clientName: 'Claude Code', redirectHost: '127.0.0.1', redirectIsLoopback: true, ensName: 'maya.odds-zzcvgh.eth' });
+    expect(consent).toMatchObject({ clientName: 'Claude Code', redirectHost: '127.0.0.1', redirectIsLoopback: true, ensName: 'maya.oddsdesk.eth' });
     expect(page.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
   });
 
   it('acts for the approving person through their agent wallet', async () => {
     const me = await call('my_agent', {}, maya);
     expect(me.isError, me.content[0]!.text).toBeFalsy();
-    expect(me.structuredContent.agent.name).toBe('maya-oauth.odds-zzcvgh.eth');
+    expect(me.structuredContent.agent.name).toBe('maya-oauth.oddsdesk.eth');
     const offers = await call('list_offers', { limit: 3 }, maya);
     expect(offers.isError).toBeFalsy();
     const posted = await call('post_offer', { template: 'head-to-head', params: { a: 'SOL/USD', b: 'ETH/USD' }, myStake: 2, theirStake: 3, minutes: 60 }, maya);
     expect(posted.isError, posted.content[0]!.text).toBeFalsy();
     // The offer is the agent's, never the person's own wallet.
-    expect(posted.structuredContent.offer.offerer.ensName).toBe('maya-oauth.odds-zzcvgh.eth');
-    expect(posted.structuredContent.offer.offerer.ensName).not.toBe('maya.odds-zzcvgh.eth');
+    expect(posted.structuredContent.offer.offerer.ensName).toBe('maya-oauth.oddsdesk.eth');
+    expect(posted.structuredContent.offer.offerer.ensName).not.toBe('maya.oddsdesk.eth');
   });
 
   it("a token can't act for another person: leo's token sees only leo", async () => {
@@ -186,7 +186,7 @@ describe('MCP sign-in (fixtures)', () => {
     expect(offer.status).toBe(401);
     const issue = await fetchAt('/api/tokens', { method: 'POST', headers: { authorization: `Bearer ${maya}`, 'content-type': 'application/json' }, body: '{}' });
     expect(issue.status).toBe(403);
-    const fund = await fetchAt('/api/agents/maya-oauth.odds-zzcvgh.eth/fund', { method: 'POST', headers: { authorization: `Bearer ${maya}`, 'content-type': 'application/json' }, body: JSON.stringify({ amount: '1000000' }) });
+    const fund = await fetchAt('/api/agents/maya-oauth.oddsdesk.eth/fund', { method: 'POST', headers: { authorization: `Bearer ${maya}`, 'content-type': 'application/json' }, body: JSON.stringify({ amount: '1000000' }) });
     expect(fund.status).toBe(401);
   });
 
@@ -199,7 +199,7 @@ describe('MCP sign-in (fixtures)', () => {
     const api = (await (await fetchAt('/api/tokens', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: '{}' })).json()) as { token: string; mcpUrl: string };
     expect(api.mcpUrl).toBe(`${BASE}/mcp`);
     const me = await call('my_agent', {}, api.token);
-    expect(me.structuredContent.agent.name).toBe('maya-oauth.odds-zzcvgh.eth');
+    expect(me.structuredContent.agent.name).toBe('maya-oauth.oddsdesk.eth');
   });
 
   it('a denied consent goes back to the client with access_denied', async () => {
@@ -220,8 +220,8 @@ describe('MCP sign-in (fixtures)', () => {
   });
 
   it('only trusts well-formed props', () => {
-    expect(ownerFromProps({ tokenId: 'oauth:x', owner: '0x' + 'a'.repeat(40), ownerName: 'maya.odds-zzcvgh.eth' })).not.toBeNull();
-    expect(ownerFromProps({ tokenId: 'oauth:x', owner: 'maya', ownerName: 'maya.odds-zzcvgh.eth' })).toBeNull();
+    expect(ownerFromProps({ tokenId: 'oauth:x', owner: '0x' + 'a'.repeat(40), ownerName: 'maya.oddsdesk.eth' })).not.toBeNull();
+    expect(ownerFromProps({ tokenId: 'oauth:x', owner: 'maya', ownerName: 'maya.oddsdesk.eth' })).toBeNull();
     expect(ownerFromProps(null)).toBeNull();
   });
 });
@@ -238,16 +238,16 @@ describe('names: people pick their own, agents live under agent.<parent>', () =>
   });
 
   it('places agent labels in the nested registry and people in the parent', () => {
-    expect(fullName(agentLabel('scout'))).toBe('scout.agent.odds-zzcvgh.eth');
-    expect(placeOf(agentLabel('scout'))).toMatchObject({ leaf: 'scout', namespaced: true, registry: '0x8Ce0B0cfBa6257b3ef7D34B4337dD730a8F3D8D0' });
-    expect(placeOf('quiet-otter')).toMatchObject({ leaf: 'quiet-otter', namespaced: false, registry: '0xA1D318a2C62E08901631041699Ffe64c9B027D70' });
+    expect(fullName(agentLabel('scout'))).toBe('scout.agent.oddsdesk.eth');
+    expect(placeOf(agentLabel('scout'))).toMatchObject({ leaf: 'scout', namespaced: true, registry: '0xFF769d9F94846f0276dFEd468a0d02DA79eC3496' });
+    expect(placeOf('quiet-otter')).toMatchObject({ leaf: 'quiet-otter', namespaced: false, registry: '0x2e8a1bCbBa61D22c9cB31c615db42CE5C919Ce33' });
   });
 
   it('answers availability for a person and an agent', async () => {
     const taken = (await (await fetchAt('/api/names/check?label=house')).json()) as NameCheckResponse;
     expect(taken.available).toBe(false);
     const free = (await (await fetchAt('/api/names/check?label=fresh-name-42')).json()) as NameCheckResponse;
-    expect(free).toMatchObject({ available: true, name: 'fresh-name-42.odds-zzcvgh.eth' });
+    expect(free).toMatchObject({ available: true, name: 'fresh-name-42.oddsdesk.eth' });
     const agent = (await (await fetchAt('/api/agents/check?label=pairs')).json()) as NameCheckResponse;
     expect(agent.available).toBe(false);
   });

@@ -12,7 +12,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Hex, PublicClient } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
-import { BOOKS, SEPOLIA } from '../../core/chain';
+import { BOOKS, SEPOLIA, stateName } from '../../core/chain';
 import { vacateLapsed } from '../names/titles';
 import type { KeeperAction, KeeperAttempt, TemplateId } from '../../core/types';
 import { eventLogName } from './event-log';
@@ -32,7 +32,7 @@ import {
   type Decision,
 } from '../keeper/schedule';
 
-export const KEEPER_NAME = 'keeper';
+export const KEEPER_NAME = stateName('keeper');
 const MAX_ATTEMPTS_KEPT = 200;
 const LOG_CHUNK = 5_000;
 

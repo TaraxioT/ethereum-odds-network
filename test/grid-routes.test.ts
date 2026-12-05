@@ -14,10 +14,10 @@ describe('fixture routes', () => {
   it('serves titles, the Hall and marks in the core/grid.ts shapes', { timeout: 20_000 }, async () => {
     const t = await get<TitlesResponse>('/api/titles');
     expect(t.titles.length).toBe(5);
-    expect(t.titles.find((x) => x.holder === null)?.name).toBe('btc-close.title.odds-zzcvgh.eth');
+    expect(t.titles.find((x) => x.holder === null)?.name).toBe('btc-close.title.oddsdesk.eth');
     const c = await get<ChampionsResponse>('/api/champions');
-    expect(c.champions[0]!.name).toMatch(/\.hall\.odds-zzcvgh\.eth$/);
-    const m = await get<MarksResponse>('/api/marks?name=leo.odds-zzcvgh.eth');
-    expect(m.marks.every((x) => x.on === 'leo.odds-zzcvgh.eth')).toBe(true);
+    expect(c.champions[0]!.name).toMatch(/\.hall\.oddsdesk\.eth$/);
+    const m = await get<MarksResponse>('/api/marks?name=leo.oddsdesk.eth');
+    expect(m.marks.every((x) => x.on === 'leo.oddsdesk.eth')).toBe(true);
   });
 });

@@ -8,10 +8,11 @@ import { DurableObject } from 'cloudflare:workers';
 import type { EventEnvelope, EventPayloads, EventType, NewEvent } from '../../core/events';
 import { LiveState, NotFound, type LiveDeps } from '../live/state';
 import { ROUTED, routeToMinds } from '../mind/router';
+import { stateName } from '../../core/chain';
 
 export const EVENT_LOG_NAME = 'main';
 /** DATA=live keeps its chain-indexed log in its own instance, apart from the fixtures log. */
-export const LIVE_LOG_NAME = 'live';
+export const LIVE_LOG_NAME = stateName('live');
 
 /** The log instance for the current DATA mode. */
 export function eventLogName(env: Env): string {

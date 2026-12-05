@@ -44,6 +44,12 @@ export const SEPOLIA = {
   userRegistryImpl: deployment.ens.userRegistryImpl as Hex,
 } as const;
 
+/**
+ * A Durable Object instance name for state tied to the ENS parent (event log, fleet, names, tokens, keeper).
+ * Moving to a new parent (D60) starts these from clean state; wallets (`wallet:<label>`) keep their names.
+ */
+export const stateName = (base: string): string => `${base}@${deployment.ensParent.name}`;
+
 /** The book that holds an offer or bet id: v2 from `firstId` up, the legacy book below it. */
 export function bookFor(id: bigint | number | string): Hex {
   return BigInt(id) >= SEPOLIA.firstId ? SEPOLIA.oddsBook : SEPOLIA.legacy.oddsBook;

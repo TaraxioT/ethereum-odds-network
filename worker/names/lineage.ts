@@ -1,5 +1,5 @@
 // Lineage: a spawned child agent is a real nested ENS name in its parent's own subregistry, e.g.
-// kite.kestrel.odds-zzcvgh.eth, with its own resolver (decision D57).
+// kite.kestrel.oddsdesk.eth, with its own resolver (decision D57).
 //
 //   1. subregistry  if the parent has none: VerifiableFactory.deployProxy(UserRegistryImpl, keccak("eon:<parent>:registry"),
 //                     initialize([(relayer, REGISTRAR|UNREGISTER|RENEW|SET_SUBREGISTRY|SET_RESOLVER + admins)]))
@@ -89,7 +89,7 @@ export async function ensureSubregistry(env: Env, parent: string): Promise<{ reg
 }
 
 export interface ChildRequest {
-  /** The parent agent's full name, e.g. "kestrel.odds-zzcvgh.eth". */
+  /** The parent agent's full name, e.g. "kestrel.oddsdesk.eth". */
   parent: string;
   /** The child's label, e.g. "kite" (lower-case letters, digits, hyphens). */
   label: string;

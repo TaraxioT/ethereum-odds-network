@@ -5,9 +5,10 @@
 
 import type { EventEnvelope, EventType } from '../../core/events';
 import { mindsOn } from './body';
+import { stateName } from '../../core/chain';
 
 /** The Agents object's name (worker/durable/agents.ts AGENTS_NAME; not imported, to keep the event log free of that module). */
-const AGENTS_NAME = 'agents';
+const AGENTS_NAME = stateName('agents');
 
 export const ROUTED: ReadonlySet<EventType> = new Set<EventType>([
   'offer.posted',

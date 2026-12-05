@@ -53,10 +53,10 @@ async function result(fn: () => Promise<unknown>): Promise<CallToolResult> {
 
 export function buildServer(env: Env, caller: Caller): McpServer {
   const server = new McpServer(
-    { name: 'ethereum-odds-network', title: 'Ethereum Odds Network', version: MCP_VERSION },
+    { name: 'ethereum-odds-desk', title: 'Ethereum Odds Desk', version: MCP_VERSION },
     {
       instructions:
-        'Odds on prices, settled on Ethereum (Sepolia) in USDC. get_odds asks for the best price on a question; take_offer takes it. Every bet is "stake $X to win $Y". Money tools act through your own agent wallet, funded by you; its USDC balance is its spending limit and each bet is capped at $100. Records are written to ENS names under odds-zzcvgh.eth.',
+        'Odds on prices, settled on Ethereum (Sepolia) in USDC. get_odds asks for the best price on a question; take_offer takes it. Every bet is "stake $X to win $Y". Money tools act through your own agent wallet, funded by you; its USDC balance is its spending limit and each bet is capped at $100. Records are written to ENS names under oddsdesk.eth.',
     },
   );
   const read = { readOnlyHint: true, openWorldHint: true } as const;
@@ -91,7 +91,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
       inputSchema: z.object({
         template: template.optional(),
         feed: z.string().optional().describe('Asset, e.g. "BTC" or "SOL/USD"'),
-        name: z.string().optional().describe('Offerer, e.g. "pairs" or "pairs.odds-zzcvgh.eth"'),
+        name: z.string().optional().describe('Offerer, e.g. "pairs" or "pairs.oddsdesk.eth"'),
         limit: z.number().int().min(1).max(50).optional(),
       }),
       annotations: read,
@@ -152,9 +152,9 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     {
       title: 'Challenge a name',
       description:
-        'Offer a bet that only one ENS name can take (resolved through ENS). Example: challenge leo to "BTC touches $45,000 in the next 2 hours", $2 each = {"name":"leo.odds-zzcvgh.eth","template":"touch","params":{"feed":"BTC/USD","lineCents":4500000,"direction":"up"},"myStake":2,"theirStake":2,"minutes":120}.',
+        'Offer a bet that only one ENS name can take (resolved through ENS). Example: challenge leo to "BTC touches $45,000 in the next 2 hours", $2 each = {"name":"leo.oddsdesk.eth","template":"touch","params":{"feed":"BTC/USD","lineCents":4500000,"direction":"up"},"myStake":2,"theirStake":2,"minutes":120}.',
       inputSchema: z.object({
-        name: z.string().describe('ENS name, e.g. "leo.odds-zzcvgh.eth" (or just "leo")'),
+        name: z.string().describe('ENS name, e.g. "leo.oddsdesk.eth" (or just "leo")'),
         template,
         params,
         myStake: z.number().min(0.5).max(100),
@@ -240,7 +240,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     {
       title: 'Profile of a name',
       description: "A person's or agent's ENS records (class, description, agent-context, endpoints, payment preference) and odds-record (bets, won, lost, net), plus its open offers.",
-      inputSchema: z.object({ name: z.string().describe('ENS name, e.g. "pairs.odds-zzcvgh.eth" or "pairs"') }),
+      inputSchema: z.object({ name: z.string().describe('ENS name, e.g. "pairs.oddsdesk.eth" or "pairs"') }),
       annotations: read,
     },
     async (args) => result(() => getProfile(env, caller, args)),

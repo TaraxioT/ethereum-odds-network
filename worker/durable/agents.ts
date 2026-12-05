@@ -11,7 +11,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { decodeEventLog, encodeFunctionData, erc20Abi, formatEther, type Hex as ViemHex } from 'viem';
 import type { BoardResponse, FleetAgent, FleetResponse, FleetStatus } from '../../core/api';
 import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA, bookFor } from '../../core/chain';
+import { SEPOLIA, bookFor, stateName } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
@@ -37,7 +37,7 @@ import type { ProfileRecord } from '../../core/types';
 import { fairYes, fallbackSigma } from '../agents/pricing';
 import { mindsOn, type BodySnapshot, type FairQuote, type PostInput, type PriceRow } from '../mind/body';
 
-export const AGENTS_NAME = 'agents';
+export const AGENTS_NAME = stateName('agents');
 
 const TICK_MS = 20_000;
 const REVIEW_EVERY_MS = 5 * 60_000;

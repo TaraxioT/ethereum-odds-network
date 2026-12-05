@@ -20,9 +20,9 @@ const future = () => Math.floor(Date.now() / 1000) + 3600;
 
 describe('session cookies', () => {
   it('round-trips a signed payload', () => {
-    const v = signSession(KEY, { v: 1, k: 'privy', sub: 'did:privy:abc', a: '0x1111111111111111111111111111111111111111', name: 'otter.odds-zzcvgh.eth', exp: future() });
+    const v = signSession(KEY, { v: 1, k: 'privy', sub: 'did:privy:abc', a: '0x1111111111111111111111111111111111111111', name: 'otter.oddsdesk.eth', exp: future() });
     const p = verifySession(KEY, v);
-    expect(p).toMatchObject({ k: 'privy', sub: 'did:privy:abc', name: 'otter.odds-zzcvgh.eth' });
+    expect(p).toMatchObject({ k: 'privy', sub: 'did:privy:abc', name: 'otter.oddsdesk.eth' });
   });
 
   it('rejects tampering, another key and expiry', () => {
@@ -49,9 +49,9 @@ describe('session cookies', () => {
   });
 
   it('a Privy session cookie signs in that person', async () => {
-    const v = signSession(KEY, { v: 1, k: 'privy', sub: 'did:privy:abc', a: '0x1111111111111111111111111111111111111111', name: 'otter.odds-zzcvgh.eth', exp: future() });
+    const v = signSession(KEY, { v: 1, k: 'privy', sub: 'did:privy:abc', a: '0x1111111111111111111111111111111111111111', name: 'otter.oddsdesk.eth', exp: future() });
     const me = (await (await fetchApi('/api/me', { headers: { cookie: `${SESSION_COOKIE}=${encodeURIComponent(v)}` } })).json()) as MeResponse;
-    expect(me.user).toEqual({ ensName: 'otter.odds-zzcvgh.eth', address: '0x1111111111111111111111111111111111111111', kind: 'person' });
+    expect(me.user).toEqual({ ensName: 'otter.oddsdesk.eth', address: '0x1111111111111111111111111111111111111111', kind: 'person' });
     expect(me.session).toBe('privy');
     expect(me.nameReady).toBe(false); // never issued in this test
   });
@@ -151,7 +151,7 @@ describe('labels', () => {
 describe('name issuance calldata', () => {
   it('grants the relayer every setter role and writes addr and class at deploy', () => {
     expect(RESOLVER_ROOT_ROLES.toString(16)).toBe('1111111100000000000000000000000011111111');
-    const data = resolverInitData('0x4444444444444444444444444444444444444444', 'otter.odds-zzcvgh.eth', '0x5555555555555555555555555555555555555555');
+    const data = resolverInitData('0x4444444444444444444444444444444444444444', 'otter.oddsdesk.eth', '0x5555555555555555555555555555555555555555');
     expect(data.slice(0, 10)).toBe(toFunctionSelector('initialize((address,uint256)[],bytes[])'));
     const [grants, calls] = decodeAbiParameters(
       [{ type: 'tuple[]', components: [{ type: 'address' }, { type: 'uint256' }] }, { type: 'bytes[]' }],
@@ -267,7 +267,7 @@ describe('config and dev routes', () => {
     const c = (await (await fetchApi('/api/config')).json()) as ConfigResponse;
     expect(c.chainId).toBe(11155111);
     expect(c.contracts.oddsBook).toBe(SEPOLIA.oddsBook);
-    expect(c.ensParent).toBe('odds-zzcvgh.eth');
+    expect(c.ensParent).toBe('oddsdesk.eth');
     expect(c.testLogin).toBe(true);
   });
 

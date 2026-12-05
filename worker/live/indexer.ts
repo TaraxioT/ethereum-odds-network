@@ -138,7 +138,7 @@ export class Indexer {
     setMeta(this.sql, 'v2_block', at.toString());
   }
 
-  /** "eth-touch.title.odds-zzcvgh.eth" for a title id (labelhash). */
+  /** "eth-touch.title.oddsdesk.eth" for a title id (labelhash). */
   private titleName(id: Hex): string {
     const row = this.sql.exec<{ label: string }>('SELECT label FROM titles WHERE id = ?', id.toLowerCase()).toArray()[0];
     const label = row?.label ?? KNOWN_TITLES.get(id.toLowerCase()) ?? id;

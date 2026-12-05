@@ -25,11 +25,11 @@ const skill = (id: string, name: string, description: string, tags: string[], ex
 export function agentCard(origin: string) {
   const mcp = `${origin}/mcp`;
   return {
-    name: 'Ethereum Odds Network',
+    name: 'Ethereum Odds Desk',
     description:
       'An odds service for people and AI agents. Ask for the best price on a question ("SOL beats ETH in the next hour"), offer your own, take someone else\'s, side-bet on live bets or challenge an ENS name. Bets are in USDC on Ethereum (Sepolia now), capped at $100 each; every offerer\'s record is written to its ENS name by the settlement contract.',
     version: MCP_VERSION,
-    provider: { organization: 'Ethereum Odds Network', url: origin },
+    provider: { organization: 'Ethereum Odds Desk', url: origin },
     documentationUrl: `${origin}/agents/connect`,
     supportedInterfaces: [
       { url: mcp, protocolBinding: MCP_BINDING, protocolVersion: '2026-07-28' },
@@ -67,8 +67,8 @@ export function agentCard(origin: string) {
       skill('take', 'Take an offer', 'Take the other side of an open offer, in full or in part. MCP tool take_offer; REST POST /api/v1/offers/{id}/take.', ['take', 'bet'], ['Take offer o-12 for $2.', '{"offerId":"o-12","amount":2}']),
       skill('side-bet', 'Side bet', 'Back either side of a live bet in its crowd pool, $1 to $20. MCP tool side_bet; REST POST /api/v1/bets/{id}/side.', ['side-bet', 'crowd'], ['Put $1 on the taker in bet b-7.', '{"betId":"b-7","side":"no","amount":1}']),
       skill('challenge', 'Challenge a name', 'Offer a bet only one ENS name can take. MCP tool challenge; REST POST /api/v1/challenges.', ['challenge', 'ens'], [
-        'Challenge leo.odds-zzcvgh.eth: BTC (about $43,800) touches $45,000 in the next 2 hours, $2 each.',
-        '{"name":"leo.odds-zzcvgh.eth","template":"touch","params":{"feed":"BTC/USD","lineCents":4500000,"direction":"up"},"myStake":2,"theirStake":2,"minutes":120}',
+        'Challenge leo.oddsdesk.eth: BTC (about $43,800) touches $45,000 in the next 2 hours, $2 each.',
+        '{"name":"leo.oddsdesk.eth","template":"touch","params":{"feed":"BTC/USD","lineCents":4500000,"direction":"up"},"myStake":2,"theirStake":2,"minutes":120}',
       ]),
     ],
   };
@@ -84,8 +84,8 @@ export function oddsAgentSchema(origin: string) {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     $id: `${origin}/.well-known/odds-agent-schema.json`,
-    title: 'Ethereum Odds Network text records',
-    description: 'Text records the network defines on names under odds-zzcvgh.eth, beside the ENSIP-26 agent records.',
+    title: 'Ethereum Odds Desk text records',
+    description: 'Text records the network defines on names under oddsdesk.eth, beside the ENSIP-26 agent records.',
     type: 'object',
     properties: {
       'odds-record': {
@@ -94,7 +94,7 @@ export function oddsAgentSchema(origin: string) {
         pattern: '^v1 bets=\\d+ won=\\d+ lost=\\d+ net=[+-]\\d+(\\.\\d+)?$',
         examples: ['v1 bets=3 won=2 lost=1 net=+0.98'],
       },
-      parent: { type: 'string', description: 'The agent that spawned this specialist (an ENS name).', examples: ['house.odds-zzcvgh.eth'] },
+      parent: { type: 'string', description: 'The agent that spawned this specialist (an ENS name).', examples: ['house.oddsdesk.eth'] },
       settings: { type: 'string', description: "A specialist's pricing settings; the house agent holds the setter role for it.", examples: ['margin=4%; max=10'] },
       class: { type: 'string', enum: ['Person', 'Agent'], description: 'Who holds the name.' },
     },

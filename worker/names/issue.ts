@@ -1,4 +1,4 @@
-// Issue a person's name <label>.odds-zzcvgh.eth on Sepolia ENSv2, signed by the relayer.
+// Issue a person's name <label>.oddsdesk.eth on Sepolia ENSv2, signed by the relayer.
 // The TypeScript twin of scripts/ens/create-agent.sh (same calls, same salts), with the
 // relayer as resolver admin and the odds-record setter role granted to EnsRecordHook:
 //
@@ -12,8 +12,8 @@
 //                (agent-context, agent-endpoint[*], payment-preference); nothing else on its name
 //   6. gas       nothing now: gas is sponsored by Privy (D50); kept so stored rows resume
 //
-// A stored label is the part before the parent: "quiet-otter" is quiet-otter.odds-zzcvgh.eth in the
-// parent's UserRegistry; "scout.agent" is scout.agent.odds-zzcvgh.eth in the nested agent registry,
+// A stored label is the part before the parent: "quiet-otter" is quiet-otter.oddsdesk.eth in the
+// parent's UserRegistry; "scout.agent" is scout.agent.oddsdesk.eth in the nested agent registry,
 // where the network (relayer) keeps the name token and the agent holds only record-edit roles.
 // Names for any wallet the Worker holds (`holder`: fleet agents, test users) also go to the
 // relayer: an EIP-7702 wallet reverted when it was sent a name token. addr(60), the hook link

@@ -47,7 +47,7 @@ export interface Callout {
 
 /** A title: an ENS name that expires unless its holder defends it. */
 export interface Title {
-  /** Full ENS name, e.g. "eth-touch.title.odds-zzcvgh.eth". */
+  /** Full ENS name, e.g. "eth-touch.title.oddsdesk.eth". */
   name: string;
   /** What it is for, in plain words ("Best on ETH touches"). */
   topic: string;

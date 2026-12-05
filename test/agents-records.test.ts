@@ -65,11 +65,11 @@ describe('ENSIP-28 consent', () => {
   });
 
   it('signs the same bytes as `cast wallet sign --data` (known vector)', async () => {
-    const td = consentTypedData('pairs.odds-zzcvgh.eth', 11155111, 11155111, TEST_ADDR, 1_830_000_000n);
+    const td = consentTypedData('pairs.oddsdesk.eth', 11155111, 11155111, TEST_ADDR, 1_830_000_000n);
     const sig = await privateKeyToAccount(TEST_KEY).signTypedData(td);
     // cast wallet sign --private-key <anvil key 0> --data --from-file consent.json (same domain and message)
     expect(sig).toBe(
-      '0xba3a82d6b5595f5eaeac7f7ffbabbc0b8345114303d399d5f7ea8ab2e598de760a1a4a90c115af6fa49a72882e6edae9e53414f17afbbb6043335cdd108a01ab1c',
+      '0x9287fb5ebca5f82eeb18be818fcfd045a975f0ab44a71b0da4359db0f76042f1468a55aa685a8b677ee9ca91a1a6debbf6bf211418f0a96933166289a5c43db11c',
     );
     expect(await recoverTypedDataAddress({ ...td, signature: sig })).toBe(TEST_ADDR);
   });
@@ -94,11 +94,11 @@ describe('settings and the record set', () => {
 
   it('lists every record with who writes it', () => {
     const recs = agentRecords({
-      name: 'pairs.odds-zzcvgh.eth',
+      name: 'pairs.oddsdesk.eth',
       address: TEST_ADDR,
       context: 'Pairs specialist.',
       settings: { family: 'head-to-head', margin: 0.04, maxPot: 20 },
-      parent: 'house.odds-zzcvgh.eth',
+      parent: 'house.oddsdesk.eth',
       registration: { chainId: 11155111, registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e', agentId: 7n },
       consent: { expiresAt: 1n, signature: '0x12' },
       usdc: { chainId: 11155111, token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238' },

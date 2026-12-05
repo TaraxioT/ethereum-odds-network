@@ -1,4 +1,4 @@
-// Issue a child agent as a nested ENS name, e.g. kite.touch.odds-zzcvgh.eth, through the same function the
+// Issue a child agent as a nested ENS name, e.g. kite.touch.oddsdesk.eth, through the same function the
 // agent mind calls (worker/names/lineage.ts issueChildName), then read it back through the Universal Resolver.
 //
 // Run: RELAYER_PRIVATE_KEY=$(cast wallet private-key --account sepolia-relayer --password '') \

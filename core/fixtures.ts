@@ -30,7 +30,7 @@ import type {
 } from './types';
 
 /** The real test parent registered on Sepolia (D44, deployments/sepolia.json). */
-export const FIXTURE_PARENT = 'odds-zzcvgh.eth';
+export const FIXTURE_PARENT = 'oddsdesk.eth';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -696,9 +696,9 @@ export function calloutSentAt(minds: FixtureMinds, c: Callout, now: number): num
 
 // ---- the Grid: titles, the Hall and marks, over the agents' minds ------------------------------
 
-/** A title's full ENS name: "<slug>.title.odds-zzcvgh.eth". */
+/** A title's full ENS name: "<slug>.title.oddsdesk.eth". */
 export const titleName = (slug: string) => `${slug}.title.${FIXTURE_PARENT}`;
-/** A Hall name: "<slug>.hall.odds-zzcvgh.eth". */
+/** A Hall name: "<slug>.hall.oddsdesk.eth". */
 export const hallName = (slug: string) => `${slug}.hall.${FIXTURE_PARENT}`;
 
 /**

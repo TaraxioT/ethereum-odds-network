@@ -89,7 +89,7 @@ export function decodeLog(log: RawLog, book: Hex = SEPOLIA.oddsBook, hook: Hex =
   }
 }
 
-/** DNS wire format ("\x05probe\x0bodds-zzcvgh\x03eth\x00") back to "probe.odds-zzcvgh.eth". */
+/** DNS wire format ("\x05probe\x08oddsdesk\x03eth\x00") back to "probe.oddsdesk.eth". */
 export function dnsDecode(wire: Hex): string {
   const hex = wire.slice(2);
   const bytes = new Uint8Array(hex.length / 2);

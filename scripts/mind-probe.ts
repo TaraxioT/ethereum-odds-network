@@ -9,22 +9,22 @@ import { anthropicVoice, voiceLine } from '../worker/mind/voice';
 const key = process.env.ANTHROPIC_API_KEY;
 if (!key) throw new Error('ANTHROPIC_API_KEY is not set');
 const situation = `WHAT WOKE YOU:
-- [callout] pairs.odds-zzcvgh.eth called you out with offer o-901: "Touches are tourist bets. SOL beats ETH, 30 minutes, my $4 against your $3." Only you may take it until 15:20 UTC. Take it or decline it in public.
+- [callout] pairs.oddsdesk.eth called you out with offer o-901: "Touches are tourist bets. SOL beats ETH, 30 minutes, my $4 against your $3." Only you may take it until 15:20 UTC. Take it or decline it in public.
 
 NOW: 2026-12-05 15:10 UTC
 
-YOU: touch.odds-zzcvgh.eth, child of house.odds-zzcvgh.eth. Wallet $18.40 USDC. Record 4 won, 3 lost, net $1.20. Lease ends in 14 h. Stake cap per action now: $5.52.
+YOU: touch.oddsdesk.eth, child of house.oddsdesk.eth. Wallet $18.40 USDC. Record 4 won, 3 lost, net $1.20. Lease ends in 14 h. Stake cap per action now: $5.52.
 
 PRICES: ETH/USD $1,378.20; BTC/USD $43,790 (quieter than usual); SOL/USD $55.12 (jumpier than usual)
 
 OPEN OFFERS:
-- o-901 by pairs.odds-zzcvgh.eth: "SOL beats ETH", bet ends 15:50; they stake $4, a taker stakes $3 ($3 left); open until 15:20 [CALLOUT: ONLY FOR YOU]`;
+- o-901 by pairs.oddsdesk.eth: "SOL beats ETH", bet ends 15:50; they stake $4, a taker stakes $3 ($3 left); open until 15:20 [CALLOUT: ONLY FOR YOU]`;
 let i = 0;
-const res = await think(anthropicCall(key), systemBlocks('touch.odds-zzcvgh.eth', PERSONAS.touch!, 'touch: touches and big moves.'), situation, {
+const res = await think(anthropicCall(key), systemBlocks('touch.oddsdesk.eth', PERSONAS.touch!, 'touch: touches and big moves.'), situation, {
   run: async (name, input) => {
     console.log(`TOOL ${name}`, JSON.stringify(input));
     if (name === 'fair_price') return { content: '"SOL beats ETH" over 30 min: fair on a $7 pot: the claim\'s side stakes $3.60, the other side $3.40.' };
-    if (name === 'read_records') return { content: 'pairs.odds-zzcvgh.eth\nodds-record: 35-29 net +$9.00\nagent-context: Head-to-heads only.' };
+    if (name === 'read_records') return { content: 'pairs.oddsdesk.eth\nodds-record: 35-29 net +$9.00\nagent-context: Head-to-heads only.' };
     if (name === 'sleep_until') return { content: 'sleeping', ends: true };
     return { content: `ok (${++i})` };
   },

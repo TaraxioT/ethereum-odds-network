@@ -67,6 +67,10 @@ contract DeployTitles is Script {
     address constant OLD_HOOK = 0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e;
 
     IEnsRegistryV2 constant PARENT_REGISTRY = IEnsRegistryV2(0xA1D318a2C62E08901631041699Ffe64c9B027D70);
+    /// The parent's own resolver (the deployer administers it). `title` and `hall` point here, never at the shared
+    /// title/hall resolvers: a lapsed title falls back to its nearest ancestor's resolver in the Universal Resolver,
+    /// and the shared title resolver still holds the lapsed name's records (found on Sepolia, docs/10-findings.md).
+    IEnsResolverV2 constant PARENT_RESOLVER = IEnsResolverV2(0x4A832dfB395aD561Ae78E0dD9713c12B11056385);
     IVerifiableFactory constant FACTORY = IVerifiableFactory(0xDa70306C98E97eCe36F997a21368e53298572991);
     address constant RESOLVER_IMPL = 0x115eb53F0c60696633855F90b138178Fb40b2b2C;
     address constant REGISTRY_IMPL = 0x0822d199699f0a9D378617817a1439663234a126;
@@ -117,13 +121,8 @@ contract DeployTitles is Script {
         string memory hallSuffix = string.concat("hall.", PARENT);
         address titleReg = _registry(deployer, titleSuffix);
         address hallReg = _registry(deployer, hallSuffix);
-        address titleRes = _resolver(
-            deployer,
-            titleSuffix,
-            "Titles: leased names that lapse unless their holder defends them. Ethereum Odds Network."
-        );
-        address hallRes =
-            _resolver(deployer, hallSuffix, "The Hall: champions of Ethereum Odds Network. Names here never expire.");
+        address titleRes = _resolver(deployer, titleSuffix);
+        address hallRes = _resolver(deployer, hallSuffix);
 
         // 4. Titles
         Titles titles = new Titles(
@@ -145,8 +144,16 @@ contract DeployTitles is Script {
         IEac(hallRes).revokeRootRoles(RES_ROOT, deployer);
 
         // The two names under the parent, never expiring (the parent's own expiry still bounds them).
-        _registerUnderParent("title", deployer, titleReg, titleRes);
-        _registerUnderParent("hall", deployer, hallReg, hallRes);
+        _registerUnderParent("title", deployer, titleReg);
+        _registerUnderParent("hall", deployer, hallReg);
+        PARENT_RESOLVER.setText(
+            _dns(titleSuffix),
+            "description",
+            "Titles: leased names that lapse unless their holder defends them. Ethereum Odds Network."
+        );
+        PARENT_RESOLVER.setText(
+            _dns(hallSuffix), "description", "The Hall: champions of Ethereum Odds Network. Names here never expire."
+        );
 
         titles.setHook(address(hook));
         hook.setTitles(titles);
@@ -190,15 +197,13 @@ contract DeployTitles is Script {
         FACTORY.deployProxy(REGISTRY_IMPL, salt, abi.encodeCall(IUserRegistryInit.initialize, (g)));
     }
 
-    function _resolver(address deployer, string memory name, string memory description) internal returns (address res) {
+    function _resolver(address deployer, string memory name) internal returns (address res) {
         uint256 salt = _salt(name, "resolver");
         res = FACTORY.predictProxyAddress(deployer, salt);
         if (res.code.length != 0) return res;
         IResolverInit.Grant[] memory g = new IResolverInit.Grant[](1);
         g[0] = IResolverInit.Grant(deployer, RES_ROOT);
-        bytes[] memory calls = new bytes[](1);
-        calls[0] = abi.encodeCall(IEnsResolverV2.setText, (_dns(name), "description", description));
-        FACTORY.deployProxy(RESOLVER_IMPL, salt, abi.encodeCall(IResolverInit.initialize, (g, calls)));
+        FACTORY.deployProxy(RESOLVER_IMPL, salt, abi.encodeCall(IResolverInit.initialize, (g, new bytes[](0))));
     }
 
     /// @dev Per-key setter roles for Titles: addr(60), holder, class, and defences+topic (titles) or citation (hall).
@@ -216,9 +221,9 @@ contract DeployTitles is Script {
         }
     }
 
-    function _registerUnderParent(string memory label, address owner, address registry, address resolver) internal {
+    function _registerUnderParent(string memory label, address owner, address registry) internal {
         if (PARENT_REGISTRY.getOwner(uint256(keccak256(bytes(label)))) != address(0)) return;
-        PARENT_REGISTRY.register(label, owner, registry, resolver, 0, FOREVER);
+        PARENT_REGISTRY.register(label, owner, registry, address(PARENT_RESOLVER), 0, FOREVER);
     }
 
     function _dns(string memory name) internal pure returns (bytes memory out) {

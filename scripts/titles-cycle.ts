@@ -185,7 +185,7 @@ async function main() {
     log('after lapse, before vacate:', await ensView(TITLE_NAME));
     await send('D lapsed: vacate', maya, SEPOLIA.titles, encodeFunctionData({ abi: titlesAbi, functionName: 'vacate', args: [TITLE_ID] }));
     const s2 = await pub.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
-    log(`${TITLE_NAME} after: holder ${s2[0]}, held ${s2[2]}`);
+    log(`${TITLE_NAME} after: holder ${s2[0]}, held ${s2[2]}; through the Universal Resolver:`, await ensView(TITLE_NAME));
   }
 
   const rec = await pub.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [maya.address] });

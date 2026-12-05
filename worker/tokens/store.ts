@@ -1,13 +1,13 @@
 // The tokens object: API tokens (stored as SHA-256 only) and people's own agents.
 // One instance ("main"). An owner is the signed-in person's address; each owner
 // has at most one agent, numbered by a counter that never reuses a number, and
-// the agent's wallet is the seed-derived key KEY_INDEX.userAgent(n).
+// the agent's wallet is the Privy server wallet `user-agent-<n>` (decision D50).
 
 import { DurableObject } from 'cloudflare:workers';
 import { getAddress } from 'viem';
-import { KEY_INDEX } from '../../core/chain';
 import type { Hex } from '../../core/types';
-import { derivedAddress, publicClient } from '../live/clients';
+import { publicClient } from '../live/clients';
+import { ensureWallet, userAgentLabel } from '../wallets';
 
 /** Has this address sent a transaction or holds ETH? (A wallet someone already uses.) */
 async function walletUsed(env: Env, address: Hex): Promise<boolean> {
@@ -46,7 +46,8 @@ export interface TokenOwner {
 /** A person's own agent (live mode): its name label, counter and wallet. */
 export interface UserAgentRow {
   n: number;
-  keyIndex: number;
+  /** Its Privy server wallet's label (worker/wallets). */
+  wallet: string;
   owner: string;
   ownerName: string;
   label: string;
@@ -71,7 +72,7 @@ const tokenInfo = (r: TokenRow): TokenInfo => ({ id: r.id, label: r.label, creat
 
 const agentInfo = (r: AgentRow): UserAgentRow => ({
   n: r.n,
-  keyIndex: KEY_INDEX.userAgent(r.n),
+  wallet: userAgentLabel(r.n),
   owner: r.owner,
   ownerName: r.owner_name,
   label: r.label,
@@ -172,8 +173,9 @@ export class Tokens extends DurableObject<Env> {
   }
 
   /**
-   * Give `owner` an agent called `label`: the next counter value and the wallet at
-   * KEY_INDEX.userAgent(n). Returns the existing agent if the owner has one.
+   * Give `owner` an agent called `label`: the next counter value and the Privy server wallet
+   * `user-agent-<n>`, whose policy lets USDC go back only to the owner. Returns the existing
+   * agent if the owner has one.
    */
   async claim(owner: string, ownerName: string, label: string): Promise<{ agent: UserAgentRow; created: boolean } | { error: string }> {
     const o = owner.toLowerCase();
@@ -190,7 +192,8 @@ export class Tokens extends DurableObject<Env> {
         .one();
       let address: Hex;
       try {
-        address = derivedAddress(this.env, KEY_INDEX.userAgent(row.n));
+        // A fresh Privy server wallet per number; its policy lets USDC go back only to the owner (D50).
+        address = (await ensureWallet(this.env, userAgentLabel(row.n), 'user-agent', { owner: getAddress(o) as Hex })).address;
       } catch (err) {
         this.ctx.storage.sql.exec('DELETE FROM agents WHERE n = ?', row.n);
         return { error: err instanceof Error ? err.message : String(err) };
@@ -203,6 +206,14 @@ export class Tokens extends DurableObject<Env> {
       return { agent: agentInfo({ ...row, address: address.toLowerCase() }), created: true };
     }
     return { error: 'no fresh agent wallet available; try again' };
+  }
+
+  /** Point agent n at a new wallet address (the D50 migration). Returns the old address. */
+  setAgentAddress(n: number, address: Hex): string | null {
+    const r = this.ctx.storage.sql.exec<AgentRow>('SELECT * FROM agents WHERE n = ?', n).toArray()[0];
+    if (!r) return null;
+    this.ctx.storage.sql.exec('UPDATE agents SET address = ? WHERE n = ?', address.toLowerCase(), n);
+    return r.address;
   }
 
   /** Undo a claim whose name could not be reserved (the counter value is not reused). */

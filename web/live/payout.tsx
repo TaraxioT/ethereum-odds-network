@@ -2,7 +2,7 @@
 // name prefers (ENSIP-31 payment-preference). OddsBook paid USDC at
 // settlement; when the name prefers ETH, POST /api/bets/:id/payout swaps the
 // payout USDC -> ETH on Uniswap (test users: the Worker sends; Privy: the
-// browser sends the steps, then reports the hashes).
+// browser sends the steps, sponsored and with no pop-up, then reports the hashes).
 
 import { useEffect, useState } from 'react';
 import type { PaymentPreferenceResponse, PayoutResponse } from '../../core/api';
@@ -10,7 +10,7 @@ import { formatUsd } from '../../core/money';
 import type { Hex } from '../../core/types';
 import { announce } from '../components/Announcer';
 import { ApiError, getJson, postJson } from '../lib/api';
-import { PaySteps } from './pay';
+import { TxStrip, buttonState, isRunning, useTxProgress } from './progress';
 import { useWallet } from './wallet';
 
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
@@ -26,8 +26,7 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
   const [pref, setPref] = useState<PaymentPreferenceResponse | null>(null);
   const [result, setResult] = useState<PayoutResponse | null>(null);
   const [busy, setBusy] = useState(false);
-  const [steps, setSteps] = useState<string[]>([]);
-  const [step, setStep] = useState(0);
+  const tx = useTxProgress();
 
   useEffect(() => {
     void getJson<PaymentPreferenceResponse>('/api/me/payment-preference')
@@ -39,24 +38,25 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
 
   async function claim() {
     setBusy(true);
+    const label = `Claim in ${token}`;
     try {
+      tx.onProgress({ phase: 'preparing', step: 1, total: 1, label });
       let r = await postJson<PayoutResponse>(`/api/bets/${betId}/payout`, {});
       if (r.steps && r.steps.length > 0) {
         if (!api) throw new Error('your wallet is not ready yet');
-        setSteps(r.steps.map((s) => s.label));
-        const hashes: Hex[] = await api.sendSteps(config?.chainId ?? 11155111, r.steps, (n, total, label) => {
-          setStep(n);
-          announce(`Step ${n} of ${total}: ${label}. Confirm in your wallet.`, 'info');
-        });
+        const hashes: Hex[] = await api.sendSteps(config?.chainId ?? 11155111, r.steps, tx.onProgress);
         r = await postJson<PayoutResponse>(`/api/bets/${betId}/payout`, { hashes, ...(r.ethOut ? { ethOut: r.ethOut } : {}) });
       }
+      const last = r.txHashes.at(-1);
+      tx.onProgress({ phase: 'confirmed', step: 1, total: 1, label, ...(last ? { txHash: last } : {}) });
       setResult(r);
       announce(paidWords(r));
     } catch (err) {
-      announce(`Not paid out: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, label);
+      announce(`Not paid out: ${why}`, 'error');
     } finally {
       setBusy(false);
-      setStep(0);
     }
   }
 
@@ -78,24 +78,24 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
   }
 
   return (
-    <div className="claim-payout panel" data-state={busy ? 'busy' : 'ready'}>
+    <div className="claim-payout panel" data-state={busy ? 'busy' : buttonState(tx.progress) === 'failed' ? 'failed' : 'ready'}>
       <p>
         You won. Your name <b>{name}</b> asks to be paid in <b>{token}</b>
         {pref?.source === 'default' ? ' (the default)' : ''}.
-        {token === 'ETH' ? ' Claiming swaps the USDC payout to ETH on Uniswap (testnet rate).' : ''}
       </p>
-      {steps.length > 0 && <PaySteps steps={steps} current={step} />}
       <button
         type="button"
         className="btn"
         data-action="claim-payout"
-        data-state={busy ? 'busy' : 'ready'}
-        disabled={busy || !pref}
+        data-state={tx.progress?.phase ?? (busy ? 'busy' : 'ready')}
+        disabled={busy || isRunning(tx.progress) || !pref}
+        aria-busy={busy || isRunning(tx.progress)}
         aria-label={`Claim your winnings from ${betId} in ${token}, the token your name prefers`}
         onClick={claim}
       >
         {busy ? 'Claiming…' : `Claim in ${token}`}
       </button>
+      <TxStrip progress={tx.progress} action="claim" />
     </div>
   );
 }
@@ -116,7 +116,7 @@ export function PaidIn({ name }: { name: string }) {
     try {
       const r = await postJson<PaymentPreferenceResponse & { txHash: Hex }>('/api/me/payment-preference', { token });
       setPref({ ...pref, token: r.token, source: r.source, raw: r.raw });
-      announce(`${name} now asks to be paid in ${r.token}: payment-preference written to ENS (${r.txHash.slice(0, 10)}…). Winnings you claim are swapped on Uniswap.`);
+      announce(`${name} now asks to be paid in ${r.token}: payment-preference written to ENS (${r.txHash.slice(0, 10)}…). Stakes and winnings follow it.`);
     } catch (err) {
       announce(`Not changed: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
     } finally {
@@ -128,7 +128,7 @@ export function PaidIn({ name }: { name: string }) {
     <section className="paid-in panel" aria-label="Paid in" data-state={pref ? (pref.canWrite ? 'writable' : 'read-only') : 'loading'}>
       <h3>Paid in</h3>
       <p className="muted small">
-        Your ENS name's <code>payment-preference</code> record (ENSIP-31). Bets settle in USDC; when you claim a win, it is swapped to this token on Uniswap.
+        Your ENS name's <code>payment-preference</code> record (ENSIP-31). Your stakes are paid in it when your wallet holds enough, and your winnings are paid out in it.
       </p>
       {pref && (
         <>

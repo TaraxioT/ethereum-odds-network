@@ -2,7 +2,7 @@
 // (/api/v1/*). Both transports call these with the same inputs and get the
 // same JSON back. Reads work for anyone; writes need an API token and act only
 // through the token owner's own agent wallet:
-//   DATA=live      the Worker sends from KEY_INDEX.userAgent(n) with sendAs()
+//   DATA=live      the Worker sends from the agent's Privy server wallet with sendFrom() (sponsored gas)
 //   DATA=fixtures  the fixtures handlers run with the agent as the acting party
 
 import { encodeFunctionData } from 'viem';
@@ -25,7 +25,8 @@ import { describeTx, friendly, chainMessage, FRIENDLY } from '../live/actions';
 import { publicClient } from '../live/clients';
 import { ensAddress, ensText } from '../live/ens';
 import { BadRequest, buildOfferInput, chainId, checkClaim, checkSide } from '../live/params';
-import { approvalCalls, sendAs, TxError, type Call } from '../live/tx';
+import { approvalCalls, TxError, type Call } from '../live/tx';
+import { sendFrom } from '../wallets';
 import { fullName } from '../names/issue';
 import { getProfile as fixturesProfile } from '../social';
 import type { TokenOwner } from '../tokens/store';
@@ -55,8 +56,8 @@ export interface Caller {
 /** The agent a token acts through. */
 export interface ActingAgent {
   party: Party;
-  /** Live only: the HD index of its wallet. */
-  keyIndex: number | null;
+  /** Live only: its Privy server wallet's label. */
+  wallet: string | null;
   owner: string;
   nameStatus?: 'pending' | 'ready' | 'failed';
 }
@@ -76,7 +77,6 @@ export function asServiceError(err: unknown): ServiceError | null {
   if (err instanceof TxError || (err instanceof Error && / failed: /.test(err.message))) {
     const reason = chainMessage(err);
     if (reason in FRIENDLY || /^[A-Z][A-Za-z0-9]+$/.test(reason)) return new ServiceError(409, friendly(reason));
-    if (/insufficient funds/i.test(reason)) return new ServiceError(409, 'your agent has no ETH for gas; send it a little Sepolia ETH');
     return new ServiceError(502, `the transaction did not go through: ${reason.slice(0, 200)}`);
   }
   return null;
@@ -92,14 +92,14 @@ export async function actingAgent(env: Env, owner: TokenOwner): Promise<ActingAg
     const name = await env.NAMES.getByName(NAMES_NAME).get(row.address);
     return {
       party: { ensName: fullName(row.label), address: row.address, kind: 'agent' },
-      keyIndex: row.keyIndex,
+      wallet: row.wallet,
       owner: owner.ownerName,
       ...(name ? { nameStatus: name.status } : {}),
     };
   }
   const state = await loadBook(env);
   const a = agentOf(state.social, owner.ownerName);
-  return a ? { party: { ensName: a.name, address: a.address, kind: 'agent' }, keyIndex: null, owner: owner.ownerName, nameStatus: 'ready' } : null;
+  return a ? { party: { ensName: a.name, address: a.address, kind: 'agent' }, wallet: null, owner: owner.ownerName, nameStatus: 'ready' } : null;
 }
 
 async function requireAgent(env: Env, caller: Caller): Promise<ActingAgent> {
@@ -378,7 +378,7 @@ export async function myAgent(env: Env, caller: Caller): Promise<MyAgent> {
       eth,
       spendingLimit: formatUsd(usdc),
     },
-    ...(usdc === 0n ? { next: `fund ${a.party.address} with USDC (and a little Sepolia ETH for gas)` } : {}),
+    ...(usdc === 0n ? { next: `fund ${a.party.address} with USDC` } : {}),
   };
 }
 
@@ -404,7 +404,7 @@ async function liveSend(env: Env, agent: ActingAgent, call: Call, spend: bigint,
     if (balance < spend) throw new ServiceError(409, `not enough USDC: your agent has ${formatUsd(balance)}, this needs ${formatUsd(spend)}. Fund ${from}`);
   }
   const approve = await approvalCalls(env, from, spend);
-  const sent = await sendAs(env, agent.keyIndex!, [...approve, call]);
+  const sent = await sendFrom(env, agent.wallet!, [...approve, call]);
   const described = await describeTx(env, sent.at(-1)!.hash);
   return {
     ok: true,

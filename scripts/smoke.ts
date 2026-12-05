@@ -1,4 +1,5 @@
-// The whole money loop on Sepolia with seed-derived test wallets, settled by the running keeper.
+// The whole money loop on Sepolia with the test users' Privy server wallets (test-1..3, gas
+// sponsored, decision D50), settled by the running keeper.
 //   maya (1001) offers, leo (1002) takes, priya (1003) side-bets.
 // Steps: post a 1 vs 1 USDC "ETH above <current price>" offer (deadline ~2.75 min, expiry ~2 min) ->
 // take -> side bet 0.5 -> wait -> the KEEPER settles (this script never calls settle) -> claim ->
@@ -6,29 +7,31 @@
 // USDC.balanceOf(OddsBook) equals what the open items should hold.
 //
 // Usage: pnpm smoke [--base-url http://localhost:8787]
-// Reads .env (AGENT_MNEMONIC, SEPOLIA_RPC_URL, PYTH_API_KEY, ADMIN_TOKEN). Exits non-zero on any mismatch.
+// Reads .env or ENV_FILE (PRIVY_APP_ID or APP_ID, PRIVY_APP_SECRET or APP_SECRECT, PRIVY_AUTHORIZATION_KEY,
+// SEPOLIA_RPC_URL, PYTH_API_KEY, ADMIN_TOKEN). The wallets must exist: sign in once with
+// /dev/login?as=1, 2 and 3. Exits non-zero on any mismatch.
 
 import { readFileSync } from 'node:fs';
 import {
   createPublicClient,
-  createWalletClient,
+  encodeFunctionData,
   formatUnits,
   http,
   parseEventLogs,
   type Hex,
   type PublicClient,
 } from 'viem';
-import { mnemonicToAccount, type HDAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { erc20Abi, oddsBookAbi } from '../core/abi';
 import { AtTimeKind, SEPOLIA, encodeAtTime } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import { linkedName, readText } from '../worker/keeper/ens';
 import { HermesClient } from '../worker/keeper/hermes';
+import { findByExternalId, sponsoredSend, type ServerWallet } from '../worker/wallets/send';
 
 // ------------------------------------------------------------------ setup
 
-function loadEnv(path = '.env'): Record<string, string> {
+function loadEnv(path = process.env.ENV_FILE ?? '.env'): Record<string, string> {
   const out: Record<string, string> = {};
   try {
     for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -44,7 +47,9 @@ function loadEnv(path = '.env'): Record<string, string> {
 const argv = process.argv.slice(2);
 const baseUrl = argv.includes('--base-url') ? argv[argv.indexOf('--base-url') + 1]! : 'http://localhost:8787';
 const env = loadEnv();
-for (const k of ['AGENT_MNEMONIC', 'SEPOLIA_RPC_URL', 'PYTH_API_KEY', 'ADMIN_TOKEN']) {
+env.PRIVY_APP_ID ??= env.APP_ID!;
+env.PRIVY_APP_SECRET ??= env.APP_SECRECT!;
+for (const k of ['PRIVY_APP_ID', 'PRIVY_APP_SECRET', 'PRIVY_AUTHORIZATION_KEY', 'SEPOLIA_RPC_URL', 'PYTH_API_KEY', 'ADMIN_TOKEN']) {
   if (!env[k]) throw new Error(`${k} missing from .env`);
 }
 
@@ -54,9 +59,15 @@ const STAKE = 1n * USDC;
 const SIDE = USDC / 2n;
 const transport = http(env.SEPOLIA_RPC_URL, { timeout: 20_000 });
 const pub = createPublicClient({ chain: sepolia, transport }) as PublicClient;
-const maya = mnemonicToAccount(env.AGENT_MNEMONIC!, { addressIndex: 1001 });
-const leo = mnemonicToAccount(env.AGENT_MNEMONIC!, { addressIndex: 1002 });
-const priya = mnemonicToAccount(env.AGENT_MNEMONIC!, { addressIndex: 1003 });
+const creds = { PRIVY_APP_ID: env.PRIVY_APP_ID!, PRIVY_APP_SECRET: env.PRIVY_APP_SECRET!, PRIVY_AUTHORIZATION_KEY: env.PRIVY_AUTHORIZATION_KEY! };
+// sponsoredSend reads only these (plus SEPOLIA_RPC_URL for its public client).
+const sendEnv = { ...creds, SEPOLIA_RPC_URL: env.SEPOLIA_RPC_URL! };
+async function testWallet(n: number): Promise<ServerWallet> {
+  const w = await findByExternalId(creds, `test-${n}`);
+  if (!w) throw new Error(`no Privy wallet test-${n}: open /dev/login?as=${n} once first`);
+  return { label: `test-${n}`, walletId: w.id, address: w.address, kind: 'test-user' };
+}
+const [maya, leo, priya] = await Promise.all([testWallet(1), testWallet(2), testWallet(3)]);
 const who = new Map<string, string>([
   [maya.address.toLowerCase(), 'maya'],
   [leo.address.toLowerCase(), 'leo'],
@@ -79,33 +90,25 @@ function die(msg: string): never {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const usd = (u: bigint) => `${formatUnits(u, 6)} USDC`;
 
+/** One sponsored send from a test user's Privy wallet; the receipt of the bundler's transaction. */
 async function send(
-  account: HDAccount,
+  account: ServerWallet,
   label: string,
   call: { address: Hex; abi: typeof oddsBookAbi | typeof erc20Abi; functionName: string; args: readonly unknown[] },
 ) {
-  const wallet = createWalletClient({ account, chain: sepolia, transport });
-  for (let attempt = 1; ; attempt++) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { request } = await pub.simulateContract({ ...(call as any), account });
-      const hash = await wallet.writeContract(request);
-      const receipt = await pub.waitForTransactionReceipt({ hash, timeout: 180_000 });
-      if (receipt.status !== 'success') die(`${label}: tx ${hash} reverted`);
-      log(`tx  ${label.padEnd(28)} ${ETHERSCAN}${hash}  gas ${receipt.gasUsed}`);
-      return receipt;
-    } catch (err) {
-      const msg = (err as { shortMessage?: string }).shortMessage ?? String(err);
-      if (attempt < 3 && /nonce|replacement|underpriced|already known/i.test(msg)) {
-        await sleep(3_000 * attempt);
-        continue;
-      }
-      die(`${label}: ${msg.split('\n')[0]}`);
-    }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const data = encodeFunctionData({ abi: call.abi as any, functionName: call.functionName, args: call.args as any });
+    const [sent] = await sponsoredSend(sendEnv, account, [{ to: call.address, data, label }]);
+    const receipt = await pub.getTransactionReceipt({ hash: sent!.hash });
+    log(`tx  ${label.padEnd(28)} ${ETHERSCAN}${sent!.hash}  gas ${receipt.gasUsed} (sponsored)`);
+    return receipt;
+  } catch (err) {
+    die(`${label}: ${String(err instanceof Error ? err.message : err).split('\n')[0]}`);
   }
 }
 
-async function ensureAllowance(account: HDAccount, name: string, amount: bigint): Promise<void> {
+async function ensureAllowance(account: ServerWallet, name: string, amount: bigint): Promise<void> {
   const allowance = await pub.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, SEPOLIA.oddsBook] });
   if (allowance >= amount) {
     log(`    ${name} allowance ${allowance > 2n ** 128n ? 'unlimited' : usd(allowance)} already covers ${usd(amount)}`);

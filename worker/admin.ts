@@ -3,36 +3,31 @@
 // offerer's `odds-record` read back through the Universal Resolver.
 
 import { formatEther, formatUnits, type Hex } from 'viem';
-import { mnemonicToAccount } from 'viem/accounts';
 import { erc20Abi } from '../core/abi';
-import { KEY_INDEX, SEPOLIA } from '../core/chain';
+import { SEPOLIA } from '../core/chain';
 import { AGENTS_NAME } from './durable/agents';
 import { KEEPER_NAME, type KeeperStatus, type PartyActivity } from './durable/keeper';
 import { errorReason, publicClientFor } from './keeper/chain';
+import { agentWalletLabel, findWallet, testUserLabel } from './wallets';
 
-/** Our agents (house 0, specialists 1-4) and the seed-derived test users 1000-1004. */
-export const STATUS_PARTIES: ReadonlyArray<{ label: string; index: number }> = [
-  { label: 'house', index: KEY_INDEX.house },
-  ...[1, 2, 3, 4].map((n) => ({ label: `specialist-${n}`, index: KEY_INDEX.specialist(n) })),
-  ...['user-0', 'maya', 'leo', 'priya', 'noor'].map((label, n) => ({ label, index: KEY_INDEX.testUser(n) })),
+/** Our core agents and the test users, by their Privy server wallet labels (D50). */
+export const STATUS_PARTIES: ReadonlyArray<{ label: string; wallet: string }> = [
+  ...['house', 'pairs', 'touch', 'moonshot'].map((a) => ({ label: a, wallet: agentWalletLabel(a) })),
+  ...['user-0', 'maya', 'leo', 'priya', 'noor'].map((label, n) => ({ label, wallet: testUserLabel(n) })),
 ];
 
 export interface PartyStatus extends PartyActivity {
   label: string;
-  index: number;
+  wallet: string;
+  address: Hex;
   eth: string | null;
   usdc: string | null;
 }
 
-let addressCache: { mnemonicHash: string; addresses: Hex[] } | null = null;
-
-async function partyAddresses(mnemonic: string): Promise<Hex[]> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(mnemonic)));
-  const mnemonicHash = [...digest].map((b) => b.toString(16).padStart(2, '0')).join('');
-  if (addressCache?.mnemonicHash !== mnemonicHash) {
-    addressCache = { mnemonicHash, addresses: STATUS_PARTIES.map((p) => mnemonicToAccount(mnemonic, { addressIndex: p.index }).address) };
-  }
-  return addressCache.addresses;
+/** Wallets that exist (never creates one). */
+async function partyAddresses(env: Env): Promise<Array<{ label: string; wallet: string; address: Hex }>> {
+  const found = await Promise.all(STATUS_PARTIES.map((p) => findWallet(env, p.wallet).catch(() => null)));
+  return STATUS_PARTIES.flatMap((p, i) => (found[i] ? [{ ...p, address: found[i]!.address }] : []));
 }
 
 async function balances(env: Env, addresses: Hex[]): Promise<Array<{ eth: string | null; usdc: string | null }>> {
@@ -56,21 +51,19 @@ export async function adminStatus(env: Env): Promise<unknown> {
   const keeper = (await keeperStub.status(50)) as KeeperStatus;
   const agents = await env.AGENTS.getByName(AGENTS_NAME).status();
 
-  let parties: PartyStatus[] | { error: string } = { error: 'AGENT_MNEMONIC is not set' };
-  if (env.AGENT_MNEMONIC) {
-    try {
-      const addresses = await partyAddresses(env.AGENT_MNEMONIC);
-      const [bal, activity] = await Promise.all([balances(env, addresses), keeperStub.activity(addresses)]);
-      parties = STATUS_PARTIES.map((p, i) => ({
-        label: p.label,
-        index: p.index,
-        ...(activity[i] as PartyActivity),
-        eth: bal[i]!.eth,
-        usdc: bal[i]!.usdc,
-      }));
-    } catch (err) {
-      parties = { error: errorReason(err) };
-    }
+  let parties: PartyStatus[] | { error: string };
+  try {
+    const list = await partyAddresses(env);
+    const addresses = list.map((p) => p.address);
+    const [bal, activity] = await Promise.all([balances(env, addresses), keeperStub.activity(addresses)]);
+    parties = list.map((p, i) => ({
+      ...p,
+      ...(activity[i] as PartyActivity),
+      eth: bal[i]!.eth,
+      usdc: bal[i]!.usdc,
+    }));
+  } catch (err) {
+    parties = { error: errorReason(err) };
   }
 
   const { settlements, attempts, pending, ...rest } = keeper;

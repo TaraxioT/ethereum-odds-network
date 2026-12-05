@@ -160,3 +160,89 @@
   opacity: 0.6;
   cursor: not-allowed;
 }
+
+/* ---- Money actions in progress: sponsored, no wallet pop-up (D50) ---- */
+
+.quote-button:is([data-state='preparing'], [data-state='signing'], [data-state='sponsoring'], [data-state='submitted'], [data-state='mining']),
+.btn:is([data-state='preparing'], [data-state='signing'], [data-state='sponsoring'], [data-state='submitted'], [data-state='mining']) {
+  opacity: 0.75;
+  cursor: progress;
+}
+
+.quote-button[data-state='failed'],
+.btn[data-state='failed'] {
+  border-color: var(--danger);
+}
+
+.tx-strip {
+  margin-top: 10px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-2);
+  min-width: 0;
+}
+
+.tx-phases {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+}
+
+.tx-phases li {
+  height: 3px;
+  background: var(--line-1);
+}
+
+.tx-phases li[data-state='done'] {
+  background: var(--offer);
+}
+
+.tx-phases li[data-state='active'] {
+  background: var(--offer);
+  box-shadow: var(--offer-glow);
+}
+
+.tx-phases li[data-state='failed'] {
+  background: var(--danger);
+}
+
+.tx-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.tx-step {
+  color: var(--text-3);
+  font-size: 11px;
+}
+
+.tx-label {
+  color: var(--text-1);
+}
+
+.tx-strip[data-state='failed'] .tx-phase {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.tx-strip[data-state='confirmed'] .tx-phase {
+  color: var(--offer);
+}
+
+.tx-link {
+  color: var(--offer);
+  font-size: 12px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tx-phases li[data-state='active'] {
+    animation: forge-pulse 1.2s ease-in-out infinite;
+  }
+}

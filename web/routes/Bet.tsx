@@ -19,6 +19,7 @@ import { Reactions, ShareToX, shareText } from '../components/Social';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
 import { ClaimPayout } from '../live/payout';
+import { TxStrip, isRunning, useTxProgress } from '../live/progress';
 import { betState, leanLine, usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -62,6 +63,7 @@ export function BetPage() {
   const actions = useActions();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
+  const sideTx = useTxProgress();
   const lastStatus = useRef<string | null>(null);
 
   useEffect(() => {
@@ -120,11 +122,13 @@ export function BetPage() {
     }
     setBusy(true);
     try {
-      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) });
+      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, sideTx.onProgress, 'Place the side bet');
       announce(`Side bet placed: $${dollars} on ${side} in ${bet!.id}, with ${side === 'yes' ? bet!.offer.offerer.ensName : bet!.taker.ensName}. The crowd now has ${leanLine(r.sidePool)}.`);
       res.reload();
     } catch (err) {
-      announce(`Side bet not placed: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      sideTx.fail(why, 'Place the side bet');
+      announce(`Side bet not placed: ${why}`, 'error');
     } finally {
       setBusy(false);
     }
@@ -188,6 +192,7 @@ export function BetPage() {
       </section>
 
       <div className="bet-grid">
+        <div className="side-col">
         <SidePool
           pool={sidePool}
           yesName={bet.offer.offerer.ensName}
@@ -195,9 +200,11 @@ export function BetPage() {
           closesAt={bet.sideCloseAt}
           now={now}
           blocked={blocked}
-          busy={busy}
+          busy={busy || isRunning(sideTx.progress)}
           onSideBet={sideBet}
         />
+        <TxStrip progress={sideTx.progress} action="side" />
+        </div>
         <section className="panel reactions" aria-label="Reactions and sharing">
           <h3>Reactions</h3>
           <Reactions betId={bet.id} counts={reactions} mine={res.value.myReactions ?? []} onChange={res.reload} />

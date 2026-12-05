@@ -1,0 +1,119 @@
+// One Privy policy per wallet kind (decision D50). Privy denies anything no rule
+// allows, so each policy lists only what that kind of wallet does, on Sepolia only:
+//
+//   every kind  OddsBook (offer, take, side bet, cancel, claim), with stake caps on take
+//               and side bet; USDC approve only to OddsBook or a Uniswap proxy / Permit2;
+//               Uniswap routers and proxies (pay with ETH, payouts in the preferred token);
+//               the wallet's own ENS resolver (records it may edit); EIP-712 consents to be
+//               listed on its ENS name (ENSIP-28; Privy matches typed data by domain chain only) and
+//               plain message signatures.
+//   house       may also fund agents it spawns (USDC transfer up to SPAWN_CAP) and
+//               register agents on ERC-8004.
+//   agent       specialists and spawned agents: USDC back to the house only; ERC-8004.
+//   user-agent  people's own agents: USDC only to their owner's embedded wallet.
+//   test-user   automation stand-ins for people: USDC transfers up to the per-bet cap
+//               (funding their own agent).
+//
+// The template is per kind; each wallet gets its own copy so its own resolver, owner
+// and house address can be pinned. OddsBook keeps its own per-bet cap; Privy's checks
+// are a second fence, not the only one.
+
+import { parseAbi } from 'viem';
+import { SEPOLIA } from '../../core/chain';
+import type { Hex } from '../../core/types';
+import deployment from '../../deployments/sepolia.json';
+import { PERMIT2, SWAP_PROXIES } from '../uniswap/constants';
+
+export type PolicyKind = 'house' | 'agent' | 'user-agent' | 'test-user';
+
+export interface PolicyOptions {
+  /** The wallet's own ENS resolver (records it may write). */
+  resolver?: Hex | null;
+  /** user-agent: the owner's embedded wallet (the only USDC recipient). */
+  owner?: Hex | null;
+  /** agent: the house wallet (the only USDC recipient). */
+  house?: Hex | null;
+}
+
+export const CAIP2 = `eip155:${SEPOLIA.chainId}`;
+/** Largest single take or side bet a policy allows (USDC base units): $100, the network's per-bet cap. */
+export const STAKE_CAP = 100_000_000n;
+/** Largest USDC transfer the house may make in one go (funding a spawned agent). */
+export const SPAWN_CAP = 25_000_000n;
+
+/** Universal Routers the Trading API targets on Sepolia (see worker/uniswap/constants.ts). */
+const UNIVERSAL_ROUTERS: Hex[] = ['0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b', '0x7E4f6c5e954Da5c61B3423D81E2277431Ac043f3'];
+const IDENTITY_REGISTRY = deployment.erc8004.identityRegistry as Hex;
+
+const abiJson = (sig: string) => {
+  const [item] = parseAbi([sig] as readonly string[]) as unknown as Array<Record<string, unknown>>;
+  return [item];
+};
+const TAKE_ABI = abiJson('function take(uint256 offerId, uint256 takerAmount)');
+const SIDE_ABI = abiJson('function sideBet(uint256 betId, bool onYes, uint256 amount)');
+const APPROVE_ABI = abiJson('function approve(address spender, uint256 amount) returns (bool)');
+const TRANSFER_ABI = abiJson('function transfer(address to, uint256 amount) returns (bool)');
+
+type Condition = Record<string, unknown>;
+export interface Rule {
+  name: string;
+  method: string;
+  action: 'ALLOW' | 'DENY';
+  conditions: Condition[];
+}
+
+const tx = (field: string, operator: string, value: string | string[]): Condition => ({ field_source: 'ethereum_transaction', field, operator, value });
+const call = (abi: unknown, field: string, operator: string, value: string | string[]): Condition => ({ field_source: 'ethereum_calldata', abi, field, operator, value });
+const onChain = tx('chain_id', 'eq', String(SEPOLIA.chainId));
+
+/** The same rule for single sends and for batched calls (wallet_sendCalls checks each call). */
+function both(name: string, action: Rule['action'], conditions: Condition[]): Rule[] {
+  return [
+    { name, method: 'eth_sendTransaction', action, conditions: [onChain, ...conditions] },
+    { name: `${name} (batch)`, method: 'wallet_sendCalls', action, conditions: [onChain, ...conditions] },
+  ];
+}
+
+/** The rules for one wallet. Pure: the same inputs give the same rules (compared to decide on an update). */
+export function policyRules(kind: PolicyKind, opts: PolicyOptions = {}): Rule[] {
+  const rules: Rule[] = [
+    ...both('odds book', 'ALLOW', [tx('to', 'eq', SEPOLIA.oddsBook)]),
+    ...both('take over the cap', 'DENY', [tx('to', 'eq', SEPOLIA.oddsBook), call(TAKE_ABI, 'take.takerAmount', 'gt', STAKE_CAP.toString())]),
+    ...both('side bet over the cap', 'DENY', [tx('to', 'eq', SEPOLIA.oddsBook), call(SIDE_ABI, 'sideBet.amount', 'gt', STAKE_CAP.toString())]),
+    ...both('approve USDC to the odds book or Uniswap', 'ALLOW', [
+      tx('to', 'eq', SEPOLIA.usdc),
+      call(APPROVE_ABI, 'approve.spender', 'in', [SEPOLIA.oddsBook, ...SWAP_PROXIES, PERMIT2]),
+    ]),
+    ...both('Uniswap swaps', 'ALLOW', [tx('to', 'in', [...UNIVERSAL_ROUTERS, ...SWAP_PROXIES])]),
+  ];
+  if (opts.resolver) rules.push(...both('own ENS records', 'ALLOW', [tx('to', 'eq', opts.resolver)]));
+  if (kind === 'house' || kind === 'agent') rules.push(...both('ERC-8004 registration', 'ALLOW', [tx('to', 'eq', IDENTITY_REGISTRY)]));
+  if (kind === 'house') {
+    rules.push(...both('fund spawned agents', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.amount', 'lte', SPAWN_CAP.toString())]));
+  }
+  if (kind === 'agent' && opts.house) {
+    rules.push(...both('return USDC to the house', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'eq', opts.house)]));
+  }
+  if (kind === 'user-agent' && opts.owner) {
+    rules.push(...both("USDC back to the owner's wallet", 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'eq', opts.owner)]));
+  }
+  if (kind === 'test-user') {
+    rules.push(...both('fund own agent', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.amount', 'lte', STAKE_CAP.toString())]));
+  }
+  rules.push(
+    {
+      name: 'ENSIP-28 consent',
+      method: 'eth_signTypedData_v4',
+      action: 'ALLOW',
+      conditions: [{ field_source: 'ethereum_typed_data_domain', field: 'chainId', operator: 'eq', value: String(SEPOLIA.chainId) }],
+    },
+    { name: 'messages', method: 'personal_sign', action: 'ALLOW', conditions: [] },
+  );
+  return rules;
+}
+
+/** Stable short fingerprint of a rule list, to tell whether a stored policy needs an update. */
+export async function rulesKey(rules: Rule[]): Promise<string> {
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rules))));
+  return [...bytes.slice(0, 12)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}

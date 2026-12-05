@@ -7,12 +7,12 @@ import { createContext, lazy, Suspense, useContext, useEffect, useState, type Re
 import type { ConfigResponse, LiveAction, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { getJson } from '../lib/api';
+import type { OnProgress } from './progress';
 import './live.css';
 
 export type LoginMethod = 'passkey' | 'google' | 'twitter' | 'wallet';
 
-/** Progress of a multi-step send: step n of total, in plain words. */
-export type OnStep = (n: number, total: number, label: string) => void;
+export type { OnProgress } from './progress';
 
 /** The last step of each live write, as the UI names it. */
 export const ACTION_STEP: Record<LiveAction, string> = {
@@ -29,13 +29,13 @@ export interface WalletApi {
   login: (method: LoginMethod) => void;
   logout: () => Promise<void>;
   /**
-   * Sign and send with the embedded wallet, one transaction after another: the
-   * steps (a Uniswap swap for pay=eth), the approval (if any), then the call.
-   * Returns the call's hash and the steps' hashes.
+   * Send with the embedded wallet, gas sponsored and with no wallet pop-up, one
+   * transaction after another: the steps (a Uniswap swap when the route is ETH),
+   * the approval (if any), then the call. Returns the call's hash and the steps' hashes.
    */
-  send: (req: SignRequest, onStep?: OnStep) => Promise<{ hash: Hex; stepHashes: Hex[] }>;
+  send: (req: SignRequest, onProgress?: OnProgress) => Promise<{ hash: Hex; stepHashes: Hex[] }>;
   /** Send transactions in order, waiting for each (payouts: approve, then the swap). */
-  sendSteps: (chainId: number, steps: SignStep[], onStep?: OnStep) => Promise<Hex[]>;
+  sendSteps: (chainId: number, steps: SignStep[], onProgress?: OnProgress) => Promise<Hex[]>;
   /** Signing in (Privy done, waiting for the wallet or the Worker session). */
   busy: boolean;
 }

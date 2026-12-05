@@ -22,9 +22,10 @@ import { formatSettings, parseSettings, registrationFile, type AgentSettings, ty
 import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, agentContext, familyOf, fullName } from '../agents/roster';
 import { decideSide, decideTake, marketsOpen, OFFER_EXPIRY_S, priceOffer, proposeOffer, shouldReplace, START_DELAY_S, type OwnOffer, type Proposal } from '../agents/strategy';
 import { labelTakenOnChain } from '../names/issue';
-import { derivedAccount, publicClient, relayerAccount } from '../live/clients';
+import { publicClient, relayerAccount } from '../live/clients';
 import { encodeOfferParams } from '../live/params';
-import { approvalCalls, revertReason, sendAs, type Call } from '../live/tx';
+import { approvalCalls, revertReason, type Call } from '../live/tx';
+import { agentWallet, agentWalletLabel, sendFrom } from '../wallets';
 import { payoutForAgent, preferenceCall, winnerOf } from '../agents/payout';
 import { eventLogName } from './event-log';
 import { checkOfferParams } from '../live/params';
@@ -168,8 +169,25 @@ export class Agents extends DurableObject<Env> {
   private row(label: string): AgentRow | undefined {
     return this.sql.exec<AgentRow>('SELECT * FROM agents WHERE label = ?', label).toArray()[0];
   }
-  private address(r: { idx: number }): Hex {
-    return derivedAccount(this.env, r.idx).address;
+  /** Agents' wallet addresses (Privy server wallets, D50), loaded by loadWallets() before use. */
+  private addrs = new Map<string, Hex>();
+  private address(r: { label: string }): Hex {
+    const a = this.addrs.get(r.label);
+    if (!a) throw new Error(`no wallet loaded for ${r.label}`);
+    return a;
+  }
+  /** Make sure every agent row (or just `rows`) has its wallet; addresses are cached after the first call. */
+  private async loadWallets(rows: Array<{ label: string; resolver?: string | null }> = this.rows()): Promise<void> {
+    if (this.env.DATA !== 'live') return;
+    for (const r of rows) {
+      if (this.addrs.has(r.label)) continue;
+      const w = await agentWallet(this.env, r.label, (r.resolver as Hex | null | undefined) ?? null);
+      this.addrs.set(r.label, w.address);
+    }
+  }
+  /** Send from an agent's wallet, sponsored (one batch for several calls). */
+  private send(r: { label: string }, calls: Call[]) {
+    return sendFrom(this.env, agentWalletLabel(r.label), calls);
   }
 
   private async emit<T extends 'agent.action' | 'agent.spawned' | 'agent.pruned'>(type: T, data: EventPayloads[T]): Promise<void> {
@@ -232,6 +250,7 @@ export class Agents extends DurableObject<Env> {
         this.setMeta('feeBps', String(fee));
       }
       this.feeBps = Number(this.meta('feeBps') ?? 100);
+      await this.loadWallets();
       const board = await this.board();
       await Promise.all([this.trade(board), this.provision(PROVISION_BUDGET_MS)]);
       await this.review(board);
@@ -370,7 +389,7 @@ export class Agents extends DurableObject<Env> {
 
   /** Send calls from an agent's key, then read the new offer id (OfferPosted by this agent) from the receipt. */
   private async sendOffer(r: AgentRow, calls: Call[]): Promise<{ offerId: number; hash: Hex }> {
-    const sent = await sendAs(this.env, r.idx, calls);
+    const sent = await this.send(r, calls);
     await this.noteApproval(r);
     const last = sent[sent.length - 1]!;
     const receipt = await publicClient(this.env).getTransactionReceipt({ hash: last.hash });
@@ -414,7 +433,7 @@ export class Agents extends DurableObject<Env> {
     // 1. Winnings the contract couldn't push.
     if (claimable > 0n) {
       try {
-        await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), label: 'claim' }]);
+        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), label: 'claim' }]);
         await this.act(r.label, 'claim', `Claimed ${formatUsd(claimable)} of winnings the contract held for it.`);
       } catch (err) {
         await this.fail(r.label, 'claim', err);
@@ -424,7 +443,7 @@ export class Agents extends DurableObject<Env> {
     // 2. Quotes asked for over MCP that expired untaken: take the stake back.
     for (const o of this.ownOffers(r.label).filter((o) => o.slot < 0 && o.expires_at * 1000 < t)) {
       try {
-        await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
+        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
         this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', o.offer_id);
         await this.act(r.label, 'cancel', `Took back the stake on its expired quote o-${o.offer_id}; nobody took it.`);
       } catch (err) {
@@ -494,7 +513,7 @@ export class Agents extends DurableObject<Env> {
     if (take) {
       try {
         const id = BigInt(take.offerId.replace(/^o-/, ''));
-        await sendAs(this.env, r.idx, [
+        await this.send(r, [
           ...(await this.approvals(r, take.amount)),
           { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, take.amount] }), label: 'take' },
         ]);
@@ -509,7 +528,7 @@ export class Agents extends DurableObject<Env> {
     if (side) {
       try {
         const id = BigInt(side.betId.replace(/^b-/, ''));
-        await sendAs(this.env, r.idx, [
+        await this.send(r, [
           ...(await this.approvals(r, side.amount)),
           { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, side.onYes, side.amount] }), label: 'sideBet' },
         ]);
@@ -534,7 +553,7 @@ export class Agents extends DurableObject<Env> {
           continue;
         }
         try {
-          await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [BigInt(sb.bet_id)] }), label: 'claimSide' }]);
+          await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [BigInt(sb.bet_id)] }), label: 'claimSide' }]);
           await this.act(r.label, 'claim', `Collected its side bet on b-${sb.bet_id} (${b.status === 'refunded' ? 'refunded' : 'won'}).`);
         } catch (err) {
           await this.fail(r.label, `claim side bet b-${sb.bet_id}`, err);
@@ -559,7 +578,8 @@ export class Agents extends DurableObject<Env> {
     const id = Number(betId.replace(/^b-/, ''));
     this.sql.exec('INSERT OR IGNORE INTO payouts (bet_id, label, token, at) VALUES (?, ?, ?, ?)', id, r.label, 'pending', now());
     try {
-      const res = await payoutForAgent(this.env, r.idx, fullName(r.label), this.address(r), betId);
+      await this.loadWallets([r]);
+      const res = await payoutForAgent(this.env, agentWalletLabel(r.label), fullName(r.label), this.address(r), betId);
       this.sql.exec('UPDATE payouts SET token = ? WHERE bet_id = ?', res.token, id);
       if (res.token !== 'USDC') await this.act(r.label, 'payout', res.reason);
       return res;
@@ -571,22 +591,21 @@ export class Agents extends DurableObject<Env> {
   }
 
   /**
-   * Admin: set an agent's payment-preference (its own key writes it on its own resolver).
-   * `idx` names the key when this object has no row for the label (e.g. a local dev copy).
+   * Admin: set an agent's payment-preference (its own wallet writes it on its own resolver).
    */
-  async setPreference(label: string, token: 'USDC' | 'ETH', idx?: number): Promise<{ txHash: Hex } | null> {
-    const keyIndex = this.row(label)?.idx ?? idx;
-    if (keyIndex === undefined) return null;
+  async setPreference(label: string, token: 'USDC' | 'ETH'): Promise<{ txHash: Hex } | null> {
+    if (!this.row(label)) return null;
     const reg = await registryState(this.env, label);
     if (!reg.live || /^0x0{40}$/i.test(reg.resolver)) return null;
-    const [sent] = await sendAs(this.env, keyIndex, [preferenceCall(reg.resolver, fullName(label), token)]);
+    await agentWallet(this.env, label, reg.resolver);
+    const [sent] = await this.send({ label }, [preferenceCall(reg.resolver, fullName(label), token)]);
     await this.act(label, 'preference', `Set its ENS payment-preference to ${token} on Sepolia; winnings it gets from now on are paid in ${token}.`);
     return { txHash: sent!.hash };
   }
 
-  /** Admin: run the payout step now for one bet the agent won (`idx` as for setPreference). */
-  async payoutNow(label: string, betId: string, idx?: number) {
-    const r = this.row(label) ?? (idx === undefined ? undefined : ({ label, idx } as AgentRow));
+  /** Admin: run the payout step now for one bet the agent won. */
+  async payoutNow(label: string, betId: string) {
+    const r = this.row(label);
     if (!r) return null;
     const res = await this.payOut(r, betId);
     return { ...res, payout: res.payout.toString() };
@@ -599,6 +618,7 @@ export class Agents extends DurableObject<Env> {
    * Returns null when no agent will quote it (closed market, no price, no budget).
    */
   async quote(params: OfferParams, durationS = 30 * 60): Promise<QuoteResult | null> {
+    await this.loadWallets();
     if (this.env.DATA !== 'live') return null;
     const t = now();
     if (this.history.latest('ETH/USD') === null || t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
@@ -683,6 +703,22 @@ export class Agents extends DurableObject<Env> {
     );
   }
 
+  /**
+   * Admin (D50 wallet migration): the agent's wallet address for the migration script, and its
+   * name steps rewound to `link` so the Worker re-links the hook, rewrites addr and the ENSIP-28
+   * consent, regrants record roles and rewrites the agent's own records for its new wallet.
+   */
+  async rewallet(label: string): Promise<{ label: string; address: Hex; resolver: string | null; status: string } | null> {
+    const r = this.row(label);
+    if (!r) return null;
+    this.addrs.delete(label);
+    await this.loadWallets([r]);
+    if (r.status !== 'pruned' && (r.step === 'done' || PROVISION_STEPS.indexOf(r.step as ProvisionStep) > PROVISION_STEPS.indexOf('link'))) {
+      this.sql.exec("UPDATE agents SET step = 'link', attempts = 0, retry_at = 0, error = NULL WHERE label = ?", label);
+    }
+    return { label, address: this.address(r), resolver: r.resolver, status: r.status };
+  }
+
   /** Re-read one agent's records and roles now (admin). */
   async verify(label: string): Promise<VerifyReport | null> {
     const r = this.row(label);
@@ -717,6 +753,7 @@ export class Agents extends DurableObject<Env> {
   }
 
   private async members(): Promise<Array<MemberView & { registry: RegistryState | null; row: AgentRow }>> {
+    await this.loadWallets();
     const rows = this.rows();
     const pc = publicClient(this.env);
     const recs = await pc.multicall({
@@ -819,13 +856,14 @@ export class Agents extends DurableObject<Env> {
   private async prune(label: string, reason: string, m: MemberView): Promise<{ swept: bigint; unregTx: string }> {
     const r = this.row(label)!;
     // Its USDC goes back to its parent (the house for the starting specialists).
+    await this.loadWallets();
     const parentRow = r.parent ? this.row(r.parent) : undefined;
-    const house = parentRow ? this.address(parentRow) : derivedAccount(this.env, 0).address;
+    const house = parentRow ? this.address(parentRow) : this.address({ label: HOUSE_LABEL });
     const backTo = parentRow ? fullName(parentRow.label) : HOUSE_NAME;
     // Stop it: cancel its open offers.
     for (const o of this.ownOffers(label)) {
       try {
-        await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
+        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(o.offer_id)] }), label: 'cancel' }]);
       } catch {
         /* already taken or closed */
       }
@@ -838,7 +876,7 @@ export class Agents extends DurableObject<Env> {
     try {
       const bal = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
       if (bal > 0n) {
-        await sendAs(this.env, r.idx, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [house, bal] }), label: 'sweep' }]);
+        await this.send(r, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [house, bal] }), label: 'sweep' }]);
         swept = bal;
       }
     } catch (err) {
@@ -1165,6 +1203,7 @@ export class Agents extends DurableObject<Env> {
 
   /** GET /api/fleet (DATA=live): the same shape as fixtures, with status checked against the registry. */
   async fleet(): Promise<FleetResponse> {
+    await this.loadWallets();
     if (this.fleetCache && now() - this.fleetCache.at < 8_000) return this.fleetCache.body;
     await this.start();
     const members = await this.members();
@@ -1239,6 +1278,7 @@ export class Agents extends DurableObject<Env> {
   }
 
   async status(): Promise<AgentStatus[]> {
+    await this.loadWallets();
     if (this.env.DATA !== 'live') return [];
     const rows = this.rows().filter((r) => r.status !== 'pruned');
     const pc = publicClient(this.env);

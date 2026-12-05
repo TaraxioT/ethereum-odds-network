@@ -1,5 +1,5 @@
 // The house agent and its starting specialists, and what each family quotes.
-// Spawned agents (HD index 5 and up) are added at run time by the fleet loop.
+// Spawned agents (index 5 and up) are added at run time by the fleet loop.
 
 import { SEPOLIA } from '../../core/chain';
 import type { TemplateId } from '../../core/types';
@@ -18,7 +18,7 @@ export const SPAWN_FUNDING = 5_000_000n;
 
 export interface AgentDef {
   label: string;
-  /** HD index of its key in AGENT_MNEMONIC (house 0, specialists 1..99). */
+  /** Order in the fleet (house 0, specialists 1..). Its wallet is the Privy server wallet agent-<label> (D50). */
   index: number;
   settings: AgentSettings;
   /** Parent agent's label; null for the house agent. */

@@ -10,6 +10,7 @@ import type { Hex, PartyKind } from '../../core/types';
 import { EVENT_LOG_NAME } from './event-log';
 import { pickLabel } from '../names/label';
 import { STEPS, fullName, labelTakenOnChain, runStep, type IssueStep } from '../names/issue';
+import { relayerAccount } from '../live/clients';
 
 export const NAMES_NAME = 'main';
 const MAX_ATTEMPTS = 6;
@@ -27,9 +28,8 @@ export interface EnsureInput {
   /** X handle, if the person signed in with X. */
   handle?: string | null;
   privyId?: string | null;
-  keyIndex?: number | null;
-  /** Skip the 0.01 ETH gas drip. */
-  noDrip?: boolean;
+  /** A wallet the Worker holds (people's agents, test users): the relayer holds the name token. */
+  held?: boolean;
   /** A label chosen by the caller (people's agents); refused when taken. Default: picked here. */
   label?: string;
   /** "agent" issues class=Agent (people's agents). Default: person. */
@@ -144,6 +144,13 @@ export class Names extends DurableObject<Env> {
     return r ? info(r) : null;
   }
 
+  /** Move a reserved name to a new wallet address (the D50 wallet migration). */
+  rekey(from: Hex, to: Hex): boolean {
+    if (this.row(to) || !this.row(from)) return false;
+    this.ctx.storage.sql.exec('UPDATE names SET address = ? WHERE address = ?', to.toLowerCase(), from.toLowerCase());
+    return true;
+  }
+
   byLabel(label: string): NameInfo | null {
     const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
     return r ? info(r) : null;
@@ -199,9 +206,9 @@ export class Names extends DurableObject<Env> {
       label,
       input.kind ?? 'person',
       input.privyId ?? null,
-      input.keyIndex ?? null,
+      input.held ? 1 : null, // key_index: non-null marks a wallet the Worker holds (was the HD index before D50)
       STEPS[0],
-      input.noDrip ? 1 : 0,
+      1,
       now,
       now,
       input.texts ? JSON.stringify(input.texts) : null,
@@ -242,6 +249,7 @@ export class Names extends DurableObject<Env> {
           resolver: (r.resolver as Hex | null) ?? null,
           dripTx: (r.drip_tx as Hex | null) ?? null,
           noDrip: r.no_drip === 1,
+          ...(r.key_index !== null ? { holder: relayerAccount(this.env).address } : {}),
           kind: r.kind === 'agent' ? 'agent' : 'person',
           ...(r.texts ? { texts: JSON.parse(r.texts) as Record<string, string> } : {}),
           ...(r.data ? { data: JSON.parse(r.data) as Record<string, Hex> } : {}),

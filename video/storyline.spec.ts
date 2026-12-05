@@ -29,11 +29,9 @@ test('storyline', async ({ page }) => {
   await page.mouse.wheel(0, -2000);
   await beat(page, 800);
 
-  // 3. Take an agent's head-to-head offer, paying in ETH through Uniswap.
+  // 3. Take an agent's head-to-head offer (paid the way the taker's ENS name says).
   await page.locator('.lane[data-id="o-1001"] .quote-button[data-action="open-offer"]').click();
   await beat(page, 2000);
-  await page.locator('[data-action="pay-with"][data-pay="eth"]').click();
-  await beat(page);
   await page.locator('[data-action="take"]').click();
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await beat(page, 3000);

@@ -14,6 +14,7 @@ import {
   takeOffer,
 } from './api';
 import { adminStatus } from './admin';
+import { migrateWallets } from './wallets/migrate';
 import { ensureSeeded } from './book';
 import { eventLogName } from './durable/event-log';
 import { KEEPER_NAME } from './durable/keeper';
@@ -42,7 +43,7 @@ export { AgentMind } from './durable/mind';
 export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';
 export { Names } from './durable/names';
-export { TxSender } from './live/tx';
+export { TxSender } from './wallets/sender';
 export { Tokens } from './tokens/store';
 
 type Handler = (request: Request, env: Env, ctx: ExecutionContext, params: Record<string, string>) => Response | Promise<Response>;
@@ -117,6 +118,11 @@ const routes: Route[] = [
   route('GET', '/agents/:label/registration.json', (_req, env, _ctx, p) => registrationDoc(env, decodeURIComponent(p.label!))),
   route('GET', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
   route('POST', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
+  route('POST', '/admin/wallets', async (req, env) => {
+    if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
+    if (env.DATA !== 'live') return error(409, 'wallets are only for DATA=live');
+    return json({ ok: true, parties: await migrateWallets(env) });
+  }),
   route('GET', '/admin/status', async (req, env) => {
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
     return json(await adminStatus(env));

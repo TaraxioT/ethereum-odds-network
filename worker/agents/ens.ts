@@ -1,19 +1,21 @@
 // An agent's ENS name and records on Sepolia, step by step, signed by the
 // relayer (registry operator, hook owner, resolver admin) and by the agent's
-// own key for the records it is allowed to edit. The subname itself is issued
-// with the same steps as people's names (worker/names/issue.ts), with class
-// "Agent" and a short lease. Every step reads the chain first, so a retry resumes.
+// own Privy server wallet (sponsored gas, D50) for the records it is allowed to
+// edit. The subname itself is issued with the same steps as people's names
+// (worker/names/issue.ts), with class "Agent" and a short lease; the relayer
+// holds the name token, the agent's wallet holds only record roles. Every step
+// reads the chain first, so a retry resumes.
 //
-//   gas        0.01 ETH from the relayer if the agent has none
+//   gas        nothing: gas is sponsored (kept so stored rows resume)
 //   fund       spawned agents: USDC from the house agent
-//   erc8004    IdentityRegistry.register(agentURI) from the agent's key (ERC-8004)
+//   erc8004    IdentityRegistry.register(agentURI) from the agent's wallet (ERC-8004)
 //   resolver   its own PermissionedResolver (issue.ts)
 //   role       odds-record setter role for EnsRecordHook (issue.ts)
 //   register   the subname, leased to the agent (issue.ts)
 //   link       EnsRecordHook.link(agent, resolver, dnsName) (issue.ts)
 //   records    the network's records, in one resolver multicall
 //   grants     setter roles: the agent's own keys to the agent; `settings` to the house agent
-//   agent      the agent's key writes its context, endpoints and payment preference
+//   agent      the agent's wallet writes its context, endpoints and payment preference
 //   sync       EnsRecordHook.sync(agent) writes the first odds-record
 //   verify     read back every record through the Universal Resolver, plus role checks by eth_call
 
@@ -26,7 +28,6 @@ import {
   keccak256,
   namehash,
   parseAbi,
-  parseEther,
   recoverTypedDataAddress,
   toBytes,
   type Hex as ViemHex,
@@ -35,8 +36,9 @@ import { ensRecordHookAbi } from '../../core/abi';
 import { SEPOLIA, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import deployment from '../../deployments/sepolia.json';
-import { derivedAccount, publicClient, relayerAccount } from '../live/clients';
-import { sendAs, sendCalls, type Call } from '../live/tx';
+import { publicClient, relayerAccount } from '../live/clients';
+import { sendCalls, type Call } from '../live/tx';
+import { agentWallet, sendFrom, signTypedData, type ServerWallet } from '../wallets';
 import { labelHash, registryAbi as issueRegistryAbi, resolverAbi as issueResolverAbi, runStep } from '../names/issue';
 import {
   AGENT_DATA_KEYS,
@@ -116,8 +118,7 @@ export interface ProvisionResult {
   report?: VerifyReport;
 }
 
-export function identityOf(env: Env, s: ProvisionState, consent?: { expiresAt: bigint; signature: Hex }): AgentIdentity {
-  const address = derivedAccount(env, s.index).address;
+export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresAt: bigint; signature: Hex }): AgentIdentity {
   return {
     name: fullName(s.label),
     address,
@@ -130,11 +131,13 @@ export function identityOf(env: Env, s: ProvisionState, consent?: { expiresAt: b
   };
 }
 
-/** The agent's EIP-712 consent (ENSIP-28) to being listed on its own name, signed locally with its key. */
-export async function signConsent(env: Env, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
-  const account = derivedAccount(env, s.index);
+/** The agent's EIP-712 consent (ENSIP-28) to being listed on its own name, signed by its Privy server wallet. */
+export async function signConsent(env: Env, wallet: ServerWallet, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
   const expiresAt = nowS + CONSENT_FOR;
-  const signature = await account.signTypedData(consentTypedData(fullName(s.label), CHAIN_ID, CHAIN_ID, account.address, expiresAt));
+  const typed = consentTypedData(fullName(s.label), CHAIN_ID, CHAIN_ID, wallet.address, expiresAt);
+  const signature = await signTypedData(env, wallet, typed);
+  const signer = await recoverTypedDataAddress({ ...typed, signature });
+  if (!same(signer, wallet.address)) throw new Error(`consent signature recovers to ${signer}, not ${wallet.address}`);
   return { expiresAt, signature };
 }
 
@@ -214,32 +217,40 @@ export async function unregisterName(env: Env, label: string): Promise<Hex> {
 export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionState): Promise<ProvisionResult> {
   const pc = publicClient(env);
   const relayer = relayerAccount(env);
-  const agent = derivedAccount(env, s.index);
   const name = fullName(s.label);
   const dns = dnsEncode(name);
   const isHouse = s.label === HOUSE_LABEL;
   const relay = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
-  const asAgent = async (calls: Call[]) => (await sendAs(env, s.index, calls)).map((t) => t.hash);
   // An agent registered earlier keeps its resolver (the house's was deployed by the deployer).
   let resolver = s.resolver;
   if (!resolver) {
     const current = await pc.readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [s.label] });
     if (!same(current, ZERO)) resolver = current;
   }
-  const issue = { label: s.label, address: agent.address, resolver, noDrip: true, className: 'Agent', leaseSeconds: isHouse ? 365n * 24n * 3600n : SPECIALIST_LEASE_S };
+  // The agent's Privy server wallet; its policy pins its own resolver once there is one.
+  const agent = await agentWallet(env, s.label, resolver);
+  const asAgent = async (calls: Call[]) => (await sendFrom(env, agent, calls)).map((t) => t.hash);
+  const issue = {
+    label: s.label,
+    address: agent.address,
+    holder: relayer.address,
+    adopt: true,
+    resolver,
+    noDrip: true,
+    className: 'Agent',
+    leaseSeconds: isHouse ? 365n * 24n * 3600n : SPECIALIST_LEASE_S,
+  };
 
   switch (step) {
-    case 'gas': {
-      const bal = await pc.getBalance({ address: agent.address });
-      if (bal >= parseEther('0.003')) return { txs: [] };
-      return { txs: await relay([{ to: agent.address, data: '0x', value: parseEther('0.01').toString(), label: `${s.label}:gas` }]) };
-    }
+    case 'gas':
+      return { txs: [] }; // sponsored by Privy (D50)
     case 'fund': {
       if (!s.spawned) return { txs: [] };
       const bal = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [agent.address] });
       if (bal >= SPAWN_FUNDING / 2n) return { txs: [] };
+      const house = await agentWallet(env, HOUSE_LABEL);
       const txs = (
-        await sendAs(env, 0, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [agent.address, SPAWN_FUNDING] }), label: `${s.label}:fund` }])
+        await sendFrom(env, house, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [agent.address, SPAWN_FUNDING] }), label: `${s.label}:fund` }])
       ).map((t) => t.hash);
       return { txs };
     }
@@ -272,8 +283,8 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       if (!resolver) throw new Error('no resolver yet');
       const nowS = BigInt(Math.floor(Date.now() / 1000));
       // Keep a still-valid consent rather than re-signing on every retry.
-      const consent = await currentConsent(env, s, nowS);
-      const wanted = agentRecords(identityOf(env, s, consent)).filter((r) => r.writer === (step === 'records' ? 'network' : 'agent'));
+      const consent = await currentConsent(env, agent, s, nowS);
+      const wanted = agentRecords(identityOf(agent.address, s, consent)).filter((r) => r.writer === (step === 'records' ? 'network' : 'agent'));
       const reads = await Promise.all(wanted.map((r) => readRecord(env, name, r)));
       const missing = wanted.filter((r, i) => !matches(r, reads[i]!));
       if (missing.length === 0) return { txs: [], resolver };
@@ -292,7 +303,7 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       ];
       if (!isHouse) {
         // Agents share rights: the house agent may edit each specialist's settings.
-        const house = derivedAccount(env, 0).address;
+        const house = (await agentWallet(env, HOUSE_LABEL)).address;
         want.push({ key: 'settings', bit: ROLE_SET_TEXT, account: house, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'settings', ''] }) });
       }
       const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver!, abi: resolverAbi, functionName: 'roles', args: [resource(w.key), w.account] })));
@@ -319,14 +330,14 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       return { txs: await relay([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [agent.address] }), label: `${s.label}:sync` }]) };
     }
     case 'verify': {
-      return { txs: [], report: await verifyAgent(env, s) };
+      return { txs: [], report: await verifyAgent(env, s, agent) };
     }
   }
 }
 
 /** The consent already on the name if it is still good for 30 days, else a fresh one. */
-async function currentConsent(env: Env, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
-  const agent = derivedAccount(env, s.index).address;
+async function currentConsent(env: Env, wallet: ServerWallet, s: ProvisionState, nowS: bigint): Promise<{ expiresAt: bigint; signature: Hex }> {
+  const agent = wallet.address;
   const raw = await readRecord(env, fullName(s.label), { kind: 'data', key: `accounts[${CHAIN_ID}][${agent.toLowerCase()}]` });
   if (raw && raw !== '0x') {
     try {
@@ -337,7 +348,7 @@ async function currentConsent(env: Env, s: ProvisionState, nowS: bigint): Promis
       /* re-sign */
     }
   }
-  return signConsent(env, s, nowS);
+  return signConsent(env, wallet, s, nowS);
 }
 
 // ---- verification ---------------------------------------------------------------------------------
@@ -364,19 +375,20 @@ async function canWrite(env: Env, resolver: Hex, from: Hex, dns: Hex, key: strin
   }
 }
 
-export async function verifyAgent(env: Env, s: ProvisionState): Promise<VerifyReport> {
+export async function verifyAgent(env: Env, s: ProvisionState, wallet?: ServerWallet): Promise<VerifyReport> {
   const name = fullName(s.label);
   const dns = dnsEncode(name);
-  const agent = derivedAccount(env, s.index).address;
+  const w = wallet ?? (await agentWallet(env, s.label));
+  const agent = w.address;
   const registry = await registryState(env, s.label);
   const nowS = BigInt(Math.floor(Date.now() / 1000));
-  const consent = await currentConsent(env, s, nowS);
-  const wanted = agentRecords(identityOf(env, s, consent));
+  const consent = await currentConsent(env, w, s, nowS);
+  const wanted = agentRecords(identityOf(agent, s, consent));
   const reads = await Promise.all(wanted.map((r) => readRecord(env, name, r)));
   const records = wanted.map((r, i) => ({ key: r.kind === 'addr' ? 'addr(60)' : r.key, writer: r.writer, ok: matches(r, reads[i]!), value: reads[i]! }));
   const consentOk = same(await recoverTypedDataAddress({ ...consentTypedData(name, CHAIN_ID, CHAIN_ID, agent, consent.expiresAt), signature: consent.signature }), agent);
   const resolver = registry.resolver;
-  const house = derivedAccount(env, 0).address;
+  const house = (await agentWallet(env, HOUSE_LABEL)).address;
   const checks: Array<{ who: string; from: Hex; key: string; expected: boolean }> = [
     { who: 'agent', from: agent, key: 'agent-context', expected: true },
     { who: 'agent', from: agent, key: 'agent-endpoint[mcp]', expected: true },

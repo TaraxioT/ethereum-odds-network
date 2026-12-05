@@ -66,11 +66,3 @@ export function dnsEncode(name: string): Hex {
   bytes.push(0);
   return `0x${bytes.map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
-
-/** HD index ranges for keys derived from AGENT_MNEMONIC (decision D41). */
-export const KEY_INDEX = {
-  house: 0,
-  specialist: (n: number) => n, // 1..99
-  testUser: (n: number) => 1000 + n,
-  userAgent: (n: number) => 100000 + n,
-} as const;

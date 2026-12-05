@@ -1,15 +1,18 @@
 // Uniswap in the live product (DATA=live):
-//   - pay with ETH: the ETH -> exactly-the-stake USDC swap that goes before a
-//     take or a post (test users: the Worker sends it; Privy: the browser does);
+//   - the payment route for a stake (payRoute): the person's ENSIP-31 preference if
+//     set and payable, else USDC if it covers the stake, else ETH swapped to exactly
+//     the stake through Uniswap before the take or post (test users: the Worker
+//     sends it from their Privy server wallet; Privy: the browser does, sponsored);
 //   - POST /api/bets/:id/payout: a won bet's winnings in the token the winner's
 //     ENS name prefers (ENSIP-31 `payment-preference`), swapped USDC -> ETH;
 //   - GET/POST /api/me/payment-preference: read and set that record ("Paid in").
 // Swap amounts on Sepolia are a testnet rate, never a price.
 
-import { encodeFunctionData, parseAbi } from 'viem';
+import { encodeFunctionData, parseAbi, parseEventLogs } from 'viem';
+import { isUserOpTx, sentBy } from '../../core/userop';
 import type { Balances, EthSwap, PaymentPreferenceResponse, PayoutResponse, SignStep } from '../../core/api';
 import { erc20Abi, oddsBookAbi } from '../../core/abi';
-import { KEY_INDEX, SEPOLIA, dnsEncode } from '../../core/chain';
+import { SEPOLIA, dnsEncode } from '../../core/chain';
 import { formatEth, formatUsd } from '../../core/money';
 import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
@@ -34,10 +37,11 @@ import {
 } from '../uniswap';
 import { publicClient, relayerAccount } from './clients';
 import { BadRequest, betKey, chainId } from './params';
-import { revertReason, sendAs, sendCalls, type Call } from './tx';
+import { revertReason, sendCalls, type Call } from './tx';
+import { sendFrom, testUserLabel } from '../wallets';
 
-/** Leave this much ETH for gas after the swap's value (Sepolia gas is cheap; the drip is 0.01 ETH). */
-const GAS_MARGIN_WEI = 200_000_000_000_000n; // 0.0002 ETH
+/** Gas is sponsored by Privy (D50), so a swap may use the wallet's whole ETH balance. */
+const GAS_MARGIN_WEI = 0n;
 
 let apiCache: { key: string; api: TradingApi } | null = null;
 
@@ -102,10 +106,39 @@ export async function planEthSwap(env: Env, owner: Hex, usdc: bigint): Promise<E
   const { call, quote } = planned;
   const eth = await publicClient(env).getBalance({ address: owner });
   if (eth < call.value + GAS_MARGIN_WEI) {
-    throw new BadRequest(409, `not enough ETH: you have ${formatEth(eth)} ETH, the swap needs up to ${formatEth(call.value)} ETH (${rateLabel(api)}) plus gas`);
+    throw new BadRequest(409, `not enough ETH: you have ${formatEth(eth)} ETH, the swap needs up to ${formatEth(call.value)} ETH (${rateLabel(api)})`);
   }
   const info: EthSwap = { ethIn: formatEth(quote.amountIn), usdcOut: usdc.toString(), rateLabel: rateLabel(api) };
   return { call: toCall(call), step: toStep(call, 'Swap ETH → USDC on Uniswap'), info };
+}
+
+/**
+ * How `user` pays a stake of `usdc` (D52): null means in USDC; a plan means swap ETH to
+ * exactly the stake through Uniswap first. The person's ENSIP-31 payment-preference
+ * decides when it is set and payable (ETH preferred and the ETH covers the swap); else
+ * USDC when the balance covers it; else ETH. Nothing about this is chosen in the UI.
+ */
+export async function payRoute(env: Env, user: Party, usdc: bigint): Promise<EthSwapPlan | null> {
+  const pc = publicClient(env);
+  const [pref, balance] = await Promise.all([
+    preferenceOf(env, user.ensName).catch(() => null),
+    pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] }),
+  ]);
+  const short = () => new BadRequest(409, `not enough USDC: you have ${formatUsd(balance)}, this needs ${formatUsd(usdc)}, and there is not enough ETH to swap for it`);
+  if (pref && tokenWord(pref) === 'ETH') {
+    try {
+      return await planEthSwap(env, user.address, usdc);
+    } catch (err) {
+      if (!(err instanceof BadRequest) || balance < usdc) throw balance < usdc && err instanceof BadRequest && err.status === 409 ? short() : err;
+    }
+  }
+  if (balance >= usdc) return null;
+  try {
+    return await planEthSwap(env, user.address, usdc);
+  } catch (err) {
+    if (err instanceof BadRequest && err.status === 409) throw short();
+    throw err;
+  }
 }
 
 /** A swap a Privy session says it sent: from them, to a known Uniswap router or proxy, and mined. */
@@ -113,8 +146,12 @@ export async function checkSwapTx(env: Env, hash: unknown, owner: Hex, quoted?: 
   if (typeof hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(hash)) throw new BadRequest(400, 'swapHash must be a transaction hash');
   const pc = publicClient(env);
   const receipt = await pc.waitForTransactionReceipt({ hash: hash as Hex, timeout: 90_000, pollingInterval: 2_000 });
-  if (receipt.from.toLowerCase() !== owner.toLowerCase()) throw new BadRequest(403, 'that swap was not sent by you');
-  if (!receipt.to || !isAllowedSwapTarget(SEPOLIA.chainId, receipt.to)) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
+  if (!sentBy(receipt, owner)) throw new BadRequest(403, 'that swap was not sent by you');
+  // A sponsored swap goes to the EntryPoint; the router call is inside the user operation, so
+  // check the USDC moved to or from the owner instead of the transaction's `to`.
+  const sponsored = isUserOpTx(receipt);
+  if (!sponsored && (!receipt.to || !isAllowedSwapTarget(SEPOLIA.chainId, receipt.to))) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
+  if (sponsored && !usdcMovedFor(receipt.logs, owner)) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
   if (receipt.status !== 'success') throw new BadRequest(409, `swap ${hash} reverted`);
   const q = (quoted && typeof quoted === 'object' ? quoted : {}) as Partial<EthSwap>;
   return {
@@ -137,6 +174,16 @@ export async function balancesOf(env: Env, address: Hex): Promise<Balances | und
   } catch {
     return undefined;
   }
+}
+
+const transferAbi = parseAbi(['event Transfer(address indexed from, address indexed to, uint256 value)']);
+
+/** Did USDC move to or from `owner` in these logs? */
+function usdcMovedFor(logs: Parameters<typeof parseEventLogs>[0]['logs'], owner: Hex): boolean {
+  const o = owner.toLowerCase();
+  return parseEventLogs({ abi: transferAbi, logs: logs.filter((l) => l.address.toLowerCase() === SEPOLIA.usdc.toLowerCase()) }).some(
+    (l) => l.args.from.toLowerCase() === o || l.args.to.toLowerCase() === o,
+  );
 }
 
 // ---- payment preference ------------------------------------------------------------------
@@ -327,7 +374,7 @@ export async function betPayout(request: Request, env: Env, id: string): Promise
     if (session.k === 'test') {
       if (!(await notes.claimNote(key))) return json({ ...base, txHashes: [], done: true });
       try {
-        const sent = await sendAs(env, KEY_INDEX.testUser(session.n), planned.calls.map(toCall));
+        const sent = await sendFrom(env, testUserLabel(session.n), planned.calls.map(toCall));
         const result = { txHashes: sent.map((s) => s.hash), ...extra };
         await notes.setNote(key, JSON.stringify(result));
         return json({ ...base, ...result } satisfies PayoutResponse);

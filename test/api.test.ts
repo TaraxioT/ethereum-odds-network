@@ -41,7 +41,11 @@ describe('/admin/status', () => {
       headers: { authorization: 'Bearer test-admin-token' },
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ keeper: { attempts: [], pending: [] }, agents: [], settlements: [] });
+    const body = (await res.json()) as Record<string, unknown> & { keeper: Record<string, unknown> };
+    expect(body).toMatchObject({ data: 'fixtures', agents: [], settlements: [] });
+    // In fixtures mode the keeper never runs: no alarm, no attempts.
+    expect(body.keeper).toMatchObject({ enabled: false, attempts: [], pending: [], poke: { enabled: false, alarmAt: null } });
+    expect(body).toHaveProperty('parties');
   });
 });
 

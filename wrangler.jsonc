@@ -29,6 +29,8 @@
     { "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] },
     { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] }
   ],
+  // Pokes the keeper every minute so its alarm is always scheduled after a deploy (DATA=live only).
+  "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "DATA": "fixtures",
     "NETWORK": "sepolia",

@@ -143,14 +143,37 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 - **Cloudflare:** the Cloudflare MCP and `cf`/`wrangler` are available. Load the `cloudflare`, `workers-best-practices`, `durable-objects`, `agents-sdk` and `wrangler` skills before Worker code. Load `viem-integration` before chain code.
 - **Docs:** use Context7 for every library API before writing code. Use the Crawl4AI MCP for web pages (load the `crawl4ai-mcp` skill first).
 
-## Inputs only the owner can give
+## Keys and owner inputs (checked 5 December, 07:20 IST)
 
-Ask for these together in Stage 0 with `request_secret`. Never paste them into files.
-- Privy app id and app secret.
-- Pyth Hermes API key.
-- Uniswap Trading API key.
+**Already in `.env` at the repo root.** Git ignores it and doesn't track it. Never print or commit the values. Load them with `set -a; . ./.env; set +a`, and copy them into Worker secrets with `wrangler secret put`.
 
-Until each arrives, keep building against the simulated driver.
+| Variable | What it is | Live check result |
+|---|---|---|
+| `APP_ID` | Privy app id | `GET api.privy.io/v1/users` returned 200. App name: "Ethereum Odds Network". |
+| `APP_SECRECT` (spelled this way) | Privy app secret | Same check. |
+| `PYTH_API_KEY` | Pyth Hermes key: a 7-day free trial with no card, ending about 12 December | `hermes.pyth.network/v2/updates/price/latest` and `/v2/updates/price/<time>` return 200 with `Authorization: Bearer`, and 401 without it. |
+
+**Pyth on Sepolia (verified).** Contract `0xDd24F84d36BF92C65F92307595335bdFab5Bbd21`. `getUpdateFee` returns 1 wei. A Hermes update verifies on-chain through both `parsePriceFeedUpdates` and `parsePriceFeedUpdatesUnique`. "Unique" means the update's previous publish time is earlier than `minPublishTime`, so call it with `minPublishTime = deadline` and pass the first update published at or after the deadline. A window that starts before that update's previous publish time reverts with `PriceFeedNotFoundWithinRange()`. ETH was $1,371 on 5 December, so use live prices in every example, never the $3,000 placeholder in the old docs.
+
+**Still needed from the owner.** Ask once in Stage 0 with `request_secret`, and keep building on the simulation until each arrives.
+- **Uniswap Trading API key** (from developers.uniswap.org/dashboard). It's missing.
+- **Privy dashboard settings.** The app currently has Google, X and passkey sign-in turned **off**, embedded wallets set to **not** be created on login, and no allowed domains. Ask the owner to:
+  - turn on passkey, Google and X;
+  - set "create embedded wallet on login" for users without a wallet (Ethereum);
+  - add the allowed domains (`localhost` dev ports and the Worker's `*.workers.dev` domain once known);
+  - add Sepolia, and Hedera testnet (296) as a custom chain;
+  - turn on gas sponsorship for Sepolia, if offered.
+
+  Check the result again with `GET api.privy.io/v1/apps/<APP_ID>`, using basic auth plus the `privy-app-id` header.
+- **Sepolia USDC.** Both wallets hold 0 Circle USDC (`0x1c7D…7238`). The Circle faucet (faucet.circle.com) needs a person. Ask the owner to send faucet USDC to `sepolia-deployer` and `sepolia-relayer`. ENS registration on Sepolia uses ENS's MockUSDC instead.
+
+**Environment (verified).**
+- `gh` is logged in with admin rights on `TaraxioT/ethereum-odds-network`.
+- `wrangler` is logged in with OAuth.
+- Chainstack works (organisation `rpc1`) and offers `ethereum-sepolia-testnet`, but **no Hedera**. For Hedera, use hashio and the mirror node.
+- The relayer has about 0.35 Sepolia ETH, and the deployer about 202.
+- Workers Builds needs the GitHub repo connected in the Cloudflare dashboard. That's an owner step; until then, deploy from `main` with `wrangler deploy` after each merge.
+- **After the hackathon:** the Pyth trial ends around 12 December. After that, settlement needs a paid key or another source.
 
 ## How to work
 

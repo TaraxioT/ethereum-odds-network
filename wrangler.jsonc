@@ -1,0 +1,34 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "odds-network",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "traces": { "enabled": true }
+  },
+  // The Vite client build lands in dist/client; the Cloudflare Vite plugin
+  // rewrites this for the deployed config in dist/odds-network/wrangler.json.
+  "assets": {
+    "directory": "./dist/client",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/admin/*", "/mcp*", "/ws", "/.well-known/*", "/dev/*"]
+  },
+  "durable_objects": {
+    "bindings": [
+      { "name": "EVENT_LOG", "class_name": "EventLog" },
+      { "name": "AGENTS", "class_name": "Agents" },
+      { "name": "KEEPER", "class_name": "Keeper" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] }],
+  "vars": {
+    "DATA": "fixtures",
+    "NETWORK": "sepolia",
+    "CHAIN_ID": "11155111",
+    "ENABLE_TEST_LOGIN": "false"
+  }
+  // Secrets (set with `wrangler secret put`, locally in .dev.vars):
+  // see .dev.vars.example for the names.
+}

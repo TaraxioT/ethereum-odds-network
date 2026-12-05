@@ -1,0 +1,10 @@
+# Copy to .dev.vars for local dev (never commit .dev.vars).
+# In production these are Worker secrets set with `wrangler secret put <NAME>`.
+PRIVY_APP_ID=
+PRIVY_APP_SECRET=
+PYTH_API_KEY=
+UNISWAP_API_KEY=
+SEPOLIA_RPC_URL=
+AGENT_MNEMONIC=
+ADMIN_TOKEN=
+RELAYER_PRIVATE_KEY=

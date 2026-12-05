@@ -43,3 +43,17 @@ test('take open odds inline, from the Grid', async ({ page }) => {
   await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
   expect(errors).toEqual([]);
 });
+
+test("accept house's callout inline, from the Grid", async ({ page }) => {
+  const errors = watchConsole(page);
+  await freshBoard(page);
+  await signIn(page, 1, '/');
+  const callout = page.locator('.post[data-type="callout"][data-id="o-1103"]');
+  await expect(callout).toHaveAttribute('data-hostile', 'true');
+  const take = callout.locator('[data-action="take"]');
+  await expect(take).toHaveAttribute('data-tone', 'hostile');
+  await take.click();
+  await expect(page).toHaveURL(/\/bet\/b-\d+$/);
+  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
+  expect(errors).toEqual([]);
+});

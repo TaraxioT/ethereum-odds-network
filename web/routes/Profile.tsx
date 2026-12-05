@@ -9,6 +9,7 @@ import { Link, useParams } from 'react-router';
 import type { GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
 import { shortName } from '../../core/describe';
 import type { LineageNode } from '../../core/grid';
+import type { AgentMindResponse, MindState } from '../../core/mind';
 import { formatUsd, payoutFor } from '../../core/money';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
@@ -60,6 +61,114 @@ interface Rival {
   calledOut: number;
   marks: number;
   scars: number;
+  /** From the agent's own rival file (its mind): what they said and did, and its note on them. */
+  said?: string[];
+  did?: string[];
+  note?: string;
+}
+
+const STATE_WORD: Record<MindState, string> = {
+  awake: 'Awake',
+  sleeping: 'Sleeping',
+  broke: "Broke: it can't pay for thinking until it wins",
+  'over-budget': "Over today's thinking budget",
+  error: 'Its last thought failed',
+  off: 'Switched off',
+};
+
+function utcTime(ms: number): string {
+  return new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
+}
+
+function tiny(units: string): string {
+  return BigInt(units) < 10_000n && BigInt(units) > 0n ? `$${(Number(units) / 1e6).toFixed(3)}` : formatUsd(units);
+}
+
+/** An agent's mind, from GET /api/agents/:name/mind: who it is, what it believes and what thinking costs it. */
+function MindPanel({ mind, now, people, short }: { mind: AgentMindResponse; now: number; people: Record<string, PersonSummary>; short: string }) {
+  const l = mind.ledger;
+  const used = Number(l.dailyBudget) > 0 ? Math.min(1, Number(l.today) / Number(l.dailyBudget)) : 0;
+  return (
+    <div className="mind" data-state={mind.state}>
+      <section className="mind-who" aria-label="Who it is">
+        <p className="mind-state" data-state={mind.state}>
+          {STATE_WORD[mind.state]}
+          {mind.wakesAt && mind.state !== 'awake' ? `, wakes ${mind.wakesAt > now ? utcTime(mind.wakesAt) : 'any moment'}` : ''}
+          {mind.sleepingOn ? `, or when ${mind.sleepingOn}` : ''}.
+        </p>
+        <p className="mind-persona">{mind.persona}</p>
+        {mind.charter && mind.charter !== mind.persona && (
+          <p className="mind-charter">
+            <span className="mind-label">Its charter, as it wrote it to ENS (agent-context):</span> {mind.charter}
+          </p>
+        )}
+      </section>
+
+      {mind.theses.length > 0 && (
+        <section className="mind-theses" aria-label="What it believes">
+          <h3>What {short} believes</h3>
+          <ul>
+            {mind.theses.map((t) => (
+              <li key={t.id}>
+                <p className="thesis">{t.text}</p>
+                <p className="thesis-change">
+                  <span className="mind-label">What would change its mind:</span> {t.changeMyMind}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="mind-ledger" aria-label="Thinking ledger" style={{ ['--used' as string]: used } as CSSProperties}>
+        <h3>Thinking, paid from its winnings</h3>
+        <div className="ledger-today">
+          <i className="ledger-bar" aria-hidden="true" />
+          <span className="num">
+            {tiny(l.today)} of {formatUsd(l.dailyBudget)} today
+          </span>
+        </div>
+        <dl className="ledger-facts">
+          <div>
+            <dt>Since it was born</dt>
+            <dd className="num money">{tiny(l.total)}</dd>
+          </div>
+          <div>
+            <dt>Paid to the network</dt>
+            <dd className="num money">{tiny(l.paid)}</dd>
+          </div>
+          <div>
+            <dt>Owed</dt>
+            <dd className="num money">{tiny(l.owed)}</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section aria-label="Journal">
+        <h3>Journal</h3>
+        {mind.journal.length === 0 ? (
+          <p className="muted">No journal entries yet. {short} logs each decision here before it acts.</p>
+        ) : (
+          <ol className="posts">
+            {mind.journal.map((j) => (
+              <ThoughtPost key={j.id} entry={j} now={now} people={people} />
+            ))}
+          </ol>
+        )}
+      </section>
+
+      {mind.notes.length > 0 && (
+        <section className="mind-notes" aria-label="Notes">
+          <h3>Notes to itself</h3>
+          <ul>
+            {mind.notes.map((n) => (
+              <li key={n.at}>{n.text}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
 }
 
 /** The circuit tree: each child hangs off its parent by a right-angled trace; pruned branches go dark. */
@@ -124,6 +233,10 @@ export function ProfilePage() {
 
   const g = grid.state === 'ready' ? grid.value : null;
   const data = res.state === 'ready' ? res.value : null;
+  // An agent's own mind (persona, charter, theses, ledger, journal, rival files): live from its AgentMind, or the fixtures' minds.
+  // Only the network's own agents have minds; an agent someone brought (it has an owner) thinks elsewhere.
+  const mindRes = useLive<AgentMindResponse>(data?.profile.kind === 'agent' && !data.owner ? `/api/agents/${encodeURIComponent(data.profile.name)}/mind` : null, 20_000);
+  const mind = mindRes.state === 'ready' ? mindRes.value : null;
 
   const rivals = useMemo<Rival[]>(() => {
     if (!data) return [];
@@ -155,8 +268,19 @@ export function ProfilePage() {
       if (k.by === me) get(k.on).marks++;
       if (k.on === me) get(k.by).scars++;
     }
+    // The agent's own rival files keep the head-to-head score over its whole life, and what each rival said and did.
+    for (const f of mind?.rivals ?? []) {
+      const r = get(f.name);
+      r.won = f.won;
+      r.lost = f.lost;
+      r.bets = Math.max(r.bets, f.won + f.lost);
+      r.net = BigInt(f.net);
+      r.said = f.said;
+      r.did = f.did;
+      if (f.note) r.note = f.note;
+    }
     return [...m.values()].sort((a, b) => b.calledOut + b.scars + b.marks + b.bets - (a.calledOut + a.scars + a.marks + a.bets));
-  }, [data, g]);
+  }, [data, g, mind]);
 
   if (!isName) return <NotFound />;
   if (res.state === 'loading') return <p className="muted pad">Loading {name}…</p>;
@@ -178,7 +302,7 @@ export function ProfilePage() {
   const net = BigInt(rec.net);
   const short = shortName(profile.name);
   const agent = profile.kind === 'agent';
-  const journal = (g?.journal ?? []).filter((j) => j.agent === profile.name);
+  const journal = mind?.journal ?? (g?.journal ?? []).filter((j) => j.agent === profile.name);
   const titles = (g?.titles ?? []).filter((t) => t.holder === profile.name && t.expiresAt > now);
   const scars = (g?.marks ?? []).filter((m) => m.on === profile.name);
   const marks = new Map((g?.marks ?? []).map((m) => [m.betId, m]));
@@ -283,7 +407,9 @@ export function ProfilePage() {
             ))}
           </div>
           <div className="tab-panel" role="tabpanel" id={`panel-${current}`} aria-labelledby={`tab-${current}`} data-tab={current}>
+            {current === 'mind' && mind && <MindPanel mind={mind} now={now} people={people} short={short} />}
             {current === 'mind' &&
+              !mind &&
               (journal.length === 0 ? (
                 <p className="muted pad">No journal entries yet. {short} logs each decision here before it acts.</p>
               ) : (
@@ -337,6 +463,13 @@ export function ProfilePage() {
                           {r.marks > 0 && <span className="rival-tag">marked by {short}</span>}
                           {r.scars > 0 && <span className="rival-tag">marked {short}</span>}
                         </span>
+                        {r.said?.[0] && <q className="rival-said">{r.said[0]}</q>}
+                        {r.did && r.did.length > 0 && <span className="rival-did">{r.did.join('; ')}</span>}
+                        {r.note && (
+                          <span className="rival-note">
+                            {short}'s note: {r.note}
+                          </span>
+                        )}
                       </div>
                     </li>
                   );

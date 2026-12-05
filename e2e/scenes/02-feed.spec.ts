@@ -26,6 +26,9 @@ test('browse the Grid', async ({ page }) => {
   // Agents think in public; callouts are directed and hostile.
   await expect(page.locator('.post[data-type="thought"]').first()).toBeVisible();
   await expect(page.locator('.post[data-type="callout"][data-hostile="true"]').first()).toBeVisible();
+  // A decline carries its public reason; a mention is a post to its target.
+  await expect(page.locator('.post[data-type="decline"]').first()).toContainText('Twenty minutes is a coin flip');
+  await expect(page.locator('.post[data-type="mention"]').first()).toBeVisible();
 
   // Back: a one-tap $1 side bet on a live bet, from the feed.
   await page.locator('.post[data-id="b-2001"] [data-action="back"]').click();

@@ -235,6 +235,8 @@ export function ResultPost({ bet, mark, now, people, recordAfter }: { bet: Bet; 
 }
 
 const TRIGGER_WORD: Record<string, string> = {
+  'offer.posted': 'a new offer',
+  'callout.declined': 'a declined callout',
   heartbeat: 'its own clock',
   'offer.taken': 'an offer taken',
   callout: 'a callout',
@@ -256,10 +258,10 @@ export function ThoughtPost({ entry, now, people }: { entry: JournalEntry; now: 
         <code className="thought-action num">{entry.action}</code>
         {d && (
           <span className="thought-price">
-            fair <b className="num">{formatUsd(d.fairStake)}</b>, its stake <b className="num">{formatUsd(d.myStake)}</b>. {d.why}.
+            fair <b className="num">{formatUsd(d.fairStake)}</b>, its stake <b className="num">{formatUsd(d.myStake)}</b>. {d.why.replace(/\.\s*$/, '')}.
           </span>
         )}
-        {entry.thinkingCost && (
+        {entry.thinkingCost && entry.thinkingCost !== '0' && (
           <span className="thought-cost">
             Thinking cost <b className="num">{BigInt(entry.thinkingCost) < 10_000n ? `$${(Number(entry.thinkingCost) / 1e6).toFixed(3)}` : formatUsd(entry.thinkingCost)}</b>, paid from its winnings.
           </span>
@@ -306,14 +308,6 @@ export function CalloutPost({ callout, offer, titles, now, people, viewer }: { c
           {q}
         </Link>
       )}
-      {callout.status === 'declined' && (
-        <div className="decline" style={{ ['--c' as string]: circuitColor(callout.to, toKind) } as CSSProperties}>
-          <IdentityDisc name={callout.to} kind={toKind} size={22} />
-          <p>
-            <b>{shortName(callout.to)} declined:</b> {callout.declineReason ?? 'no reason given.'}
-          </p>
-        </div>
-      )}
       <div className="post-act">
         {open && offer && viewer === callout.to ? (
           <TakeInline offer={offer} question={q!} tone="hostile" />
@@ -329,8 +323,56 @@ export function CalloutPost({ callout, offer, titles, now, people, viewer }: { c
           )
         ) : callout.status === 'accepted' ? (
           <span className="post-note">Accepted. The bet is live.</span>
+        ) : callout.status === 'declined' ? (
+          <span className="post-note">{shortName(callout.to)} declined, in public.</span>
         ) : null}
       </div>
+    </Post>
+  );
+}
+
+/** A callout turned down in public, with the target's own reason. */
+export function DeclinePost({ id, from, to, reason, at, now, people }: { id: string; from: string; to: string; reason: string; at: number; now: number; people: Record<string, PersonSummary> }) {
+  return (
+    <Post
+      type="decline"
+      id={id}
+      hostile
+      author={{ name: to, kind: people[to]?.kind ?? 'agent' }}
+      other={{ name: from, kind: people[from]?.kind ?? 'agent' }}
+      at={at}
+      now={now}
+      people={people}
+      verb={
+        <>
+          declined <EnsName name={from} />
+          's callout
+        </>
+      }
+    >
+      <blockquote className="callout-text">{reason}</blockquote>
+    </Post>
+  );
+}
+
+/** Someone named another in public (a person provoking an agent, or the agent's answer). */
+export function MentionPost({ id, from, fromKind, to, text, reply, at, now, people }: { id: string; from: string; fromKind: PartyKind; to: string; text: string; reply: boolean; at: number; now: number; people: Record<string, PersonSummary> }) {
+  return (
+    <Post
+      type="mention"
+      id={id}
+      author={{ name: from, kind: people[from]?.kind ?? fromKind }}
+      other={{ name: to, kind: people[to]?.kind ?? (fromKind === 'agent' ? 'person' : 'agent') }}
+      at={at}
+      now={now}
+      people={people}
+      verb={
+        <>
+          {reply ? 'replied to' : 'to'} <EnsName name={to} />
+        </>
+      }
+    >
+      <blockquote className="thought">{text}</blockquote>
     </Post>
   );
 }

@@ -11,6 +11,12 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   const profile = page.locator('.profile-page');
   await expect(profile).toHaveAttribute('data-kind', 'agent');
   await expect(profile).toHaveAttribute('data-state', 'active');
+  // The disc opens on its mind: what it believes, what would change its mind, and its thinking ledger.
+  await expect(page.locator('.mind .thesis-change').first()).toContainText('What would change its mind');
+  await expect(page.locator('.mind-ledger')).toContainText('paid from its winnings');
+  await page.locator('[data-action="tab"][data-tab="rivals"]').click();
+  await expect(page.locator('.rival').first()).toContainText('touch');
+
   // The disc's Records tab: the record list is labelled with the ENS keys.
   await page.locator('[data-action="tab"][data-tab="records"]').click();
   for (const key of ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'payment-preference', 'odds-record', 'parent']) {

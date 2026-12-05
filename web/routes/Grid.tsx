@@ -7,7 +7,8 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { BoardResponse, FeedResponse, GridResponse, PersonSummary } from '../../core/api';
+import type { BoardResponse, FeedResponse, GridCallout, GridResponse, PersonSummary } from '../../core/api';
+import type { JournalEntry } from '../../core/grid';
 import { describeQuestion, shortName, TEMPLATES } from '../../core/describe';
 import { formatUsd, payoutFor } from '../../core/money';
 import { isPublicEvent } from '../../core/public-events';
@@ -16,7 +17,7 @@ import { announce, recognise } from '../components/Announcer';
 import { Countdown } from '../components/Countdown';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
-import { BetPost, CalloutPost, ChampionPost, OfferPost, PrunePost, ResultPost, SmallPost, SpawnPost, ThoughtPost, TitleBelt, TitlePost } from '../components/Posts';
+import { BetPost, CalloutPost, ChampionPost, DeclinePost, MentionPost, OfferPost, PrunePost, ResultPost, SmallPost, SpawnPost, ThoughtPost, TitleBelt, TitlePost } from '../components/Posts';
 import { useLive } from '../lib/api';
 import { circuitColor } from '../lib/circuit';
 import { useFreshEvents, useLiveStatus } from '../lib/live';
@@ -44,7 +45,7 @@ interface Item {
 
 export function GridPage() {
   const board = useLive<BoardResponse>('/api/offers');
-  const feed = useLive<FeedResponse>('/api/feed?limit=80');
+  const feed = useLive<FeedResponse>('/api/feed?limit=150');
   const grid = useLive<GridResponse>('/api/grid', 30_000);
   const status = useLiveStatus();
   const fresh = useFreshEvents(20);
@@ -79,15 +80,40 @@ export function GridPage() {
     const { offers, bets, sidePools } = board.value;
     const pools = new Map(sidePools.map((p) => [p.betId, p]));
     const out: Item[] = [];
-    const callouts = new Map((g?.callouts ?? []).map((c) => [c.offerId, c]));
     const marks = new Map((g?.marks ?? []).map((m) => [m.betId, m]));
     const offerById = new Map(offers.map((o) => [o.id, o]));
+    const betFromOffer = new Set(bets.map((b) => b.offer.id));
+    const events = feed.state === 'ready' ? feed.value.events.filter(isPublicEvent) : [];
+
+    // One sample world, two routes in: /api/grid (the minds' state, with callout
+    // status) and the event log (agent.thought, callout.sent, callout.declined,
+    // mention as they happen). Merge them by id so nothing shows twice.
+    const journal = new Map<string, JournalEntry>();
+    for (const j of g?.journal ?? []) journal.set(j.id, j);
+    const callouts = new Map<string, GridCallout>();
+    for (const c of g?.callouts ?? []) callouts.set(c.offerId, c);
+    const declines = new Map<string, { at: number; from: string; to: string; reason: string }>();
+    for (const e of events) {
+      if (e.type === 'agent.thought' && !journal.has(e.data.id)) journal.set(e.data.id, e.data);
+      if (e.type === 'callout.sent' && !callouts.has(e.data.offerId)) callouts.set(e.data.offerId, { ...e.data, at: e.ts });
+      if (e.type === 'challenge.sent' && !callouts.has(e.data.offerId)) {
+        const o = offerById.get(e.data.offerId);
+        if (o) callouts.set(o.id, { at: e.ts, offerId: o.id, from: e.data.from, to: e.data.to, text: `${describeQuestion(o.params, o.deadline, now)}?`, exclusiveUntil: o.expiresAt, status: 'open' });
+      }
+      if (e.type === 'callout.declined') declines.set(e.data.offerId, { at: e.ts, from: e.data.from, to: e.data.to, reason: e.data.reason });
+    }
+    for (const c of callouts.values()) {
+      const d = declines.get(c.offerId);
+      if (d) callouts.set(c.offerId, { ...c, status: 'declined', declineReason: d.reason });
+      else if (c.status === 'declined' && c.declineReason) declines.set(c.offerId, { at: c.at + 2 * 60_000, from: c.from, to: c.to, reason: c.declineReason });
+      else if (c.status === 'open' && betFromOffer.has(c.offerId)) callouts.set(c.offerId, { ...c, status: 'accepted' });
+    }
 
     for (const o of offers) {
       if (callouts.has(o.id)) continue;
       out.push({ key: o.id, at: o.createdAt, show: 'open', template: o.template, names: [o.offerer.ensName], node: <OfferPost offer={o} now={now} people={people} viewer={viewer} /> });
     }
-    for (const c of g?.callouts ?? []) {
+    for (const c of callouts.values()) {
       const o = offerById.get(c.offerId) ?? null;
       out.push({
         key: `callout:${c.offerId}`,
@@ -98,23 +124,49 @@ export function GridPage() {
         node: <CalloutPost callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} />,
       });
     }
+    for (const [offerId, d] of declines) {
+      out.push({ key: `decline:${offerId}`, at: d.at, show: 'minds', names: [d.to, d.from], node: <DeclinePost id={`decline:${offerId}`} from={d.from} to={d.to} reason={d.reason} at={d.at} now={now} people={people} /> });
+    }
     for (const b of bets) {
       const names = [b.offer.offerer.ensName, b.taker.ensName];
       if (b.status === 'live') out.push({ key: b.id, at: b.startAt, show: 'live', template: b.offer.template, names, node: <BetPost bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} /> });
       else out.push({ key: b.id, at: b.deadline, show: 'results', template: b.offer.template, names, node: <ResultPost bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} /> });
     }
-    for (const j of g?.journal ?? []) out.push({ key: j.id, at: j.at, show: 'minds', names: [j.agent], node: <ThoughtPost entry={j} now={now} people={people} /> });
+    for (const j of journal.values()) {
+      if (j.action === 'model-error') continue;
+      out.push({ key: j.id, at: j.at, show: 'minds', names: [j.agent], node: <ThoughtPost entry={j} now={now} people={people} /> });
+    }
     for (const m of g?.titleMoments ?? []) {
       const t = g?.titles.find((x) => x.name === m.title) ?? null;
       out.push({ key: `t:${m.title}:${m.at}`, at: m.at, show: 'titles', names: [m.holder, m.from].filter((x): x is string => !!x), node: <TitlePost moment={m} title={t} now={now} people={people} /> });
     }
     for (const c of g?.champions ?? []) out.push({ key: c.name, at: c.at, show: 'titles', names: [c.holder], node: <ChampionPost champion={c} now={now} people={people} /> });
 
-    const events = feed.state === 'ready' ? feed.value.events.filter(isPublicEvent) : [];
-    const challengeSeen = new Set((g?.callouts ?? []).map((c) => c.offerId));
     for (const e of events) {
       const k = `e${e.seq}`;
       switch (e.type) {
+        case 'mention':
+          out.push({
+            key: k,
+            at: e.ts,
+            show: 'minds',
+            names: [e.data.from, e.data.to],
+            node: <MentionPost id={k} from={e.data.from} fromKind={e.data.kind === 'program' ? 'agent' : 'person'} to={e.data.to} text={e.data.text} reply={!!e.data.inReplyTo} at={e.ts} now={now} people={people} />,
+          });
+          break;
+        case 'agent.paid':
+          out.push({
+            key: k,
+            at: e.ts,
+            show: 'minds',
+            names: [e.data.agent],
+            node: (
+              <SmallPost type="paid" id={k} who={e.data.agent} kind="agent" at={e.ts} now={now} people={people}>
+                paid <b className="num money">{formatUsd(e.data.amount)}</b> for its thinking, from its winnings
+              </SmallPost>
+            ),
+          });
+          break;
         case 'agent.spawned':
           out.push({ key: k, at: e.ts, show: 'minds', names: [e.data.parent, e.data.agent], node: <SpawnPost id={k} parent={e.data.parent} child={e.data.agent} topic={e.data.topic} {...(e.data.settings ? { settings: e.data.settings } : {})} at={e.ts} now={now} people={people} /> });
           break;
@@ -161,18 +213,6 @@ export function GridPage() {
               </SmallPost>
             ),
           });
-          break;
-        case 'challenge.sent':
-          if (challengeSeen.has(e.data.offerId)) break;
-          challengeSeen.add(e.data.offerId);
-          {
-            const o = offerById.get(e.data.offerId);
-            if (!o) break;
-            const call = { at: e.ts, offerId: o.id, from: e.data.from, to: e.data.to, text: describeQuestion(o.params, o.deadline, now) + '?', exclusiveUntil: o.expiresAt, status: 'open' as const };
-            const i = out.findIndex((x) => x.key === o.id);
-            if (i >= 0) out.splice(i, 1);
-            out.push({ key: `callout:${o.id}`, at: e.ts, show: 'open', template: o.template, names: [e.data.from, e.data.to], node: <CalloutPost callout={call} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} /> });
-          }
           break;
       }
     }

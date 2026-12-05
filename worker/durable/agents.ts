@@ -1190,6 +1190,12 @@ export class Agents extends DurableObject<Env> {
     }));
   }
 
+  /** Callouts with the time each was sent, newest first (the Grid orders its posts by time). */
+  calloutsAt(limit = 50): Array<Callout & { at: number }> {
+    const sent = new Map(this.sql.exec<{ offer_id: string; at: number }>('SELECT offer_id, at FROM callouts ORDER BY at DESC LIMIT ?', limit).toArray().map((r) => [r.offer_id, r.at]));
+    return this.callouts(limit).map((c) => ({ ...c, at: sent.get(c.offerId) ?? 0 }));
+  }
+
   /** The family tree, parents first; children are named by their parents. */
   async lineage(): Promise<LineageNode[]> {
     const members = await this.members();

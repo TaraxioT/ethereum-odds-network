@@ -16,7 +16,7 @@ export function schemaDoc(): Response {
 
 /** GET /agents/:label/registration.json: the ERC-8004 agentURI document. */
 export async function registrationDoc(env: Env, label: string): Promise<Response> {
-  if (!/^[a-z0-9-]{1,40}$/.test(label)) return error(404, 'not found');
+  if (!/^[a-z0-9.-]{1,80}$/.test(label)) return error(404, 'not found');
   const doc = await agents(env).registration(label);
   if (!doc) return error(404, `no agent ${label}`);
   return json(doc, { headers: { 'cache-control': 'public, max-age=60', 'access-control-allow-origin': '*' } });
@@ -53,7 +53,7 @@ export async function adminFleet(req: Request, env: Env, what: string): Promise<
     case 'actions':
       return json(await a.actions(Number(url.searchParams.get('limit') ?? 50) || 50));
     case 'verify': {
-      const label = url.searchParams.get('label') ?? 'house';
+      const label = url.searchParams.get('label') ?? 'agent';
       const rep = await a.verify(label);
       return rep ? json(rep) : error(404, `no agent ${label}`);
     }
@@ -70,6 +70,16 @@ export async function adminFleet(req: Request, env: Env, what: string): Promise<
       if (token !== 'USDC' && token !== 'ETH') return error(400, 'token must be USDC or ETH');
       const res = await a.setPreference(label, token);
       return res ? json(res) : error(404, `no agent ${label} with a resolver`);
+    }
+    case 'handover': {
+      if (req.method !== 'POST') return error(405, 'POST');
+      return json(await a.handoverAll());
+    }
+    case 'sync': {
+      if (req.method !== 'POST') return error(405, 'POST');
+      const label = url.searchParams.get('label') ?? '';
+      const res = await a.syncRecord(label);
+      return res ? json(res) : error(404, `no agent ${label}`);
     }
     case 'payout': {
       const label = url.searchParams.get('label') ?? '';

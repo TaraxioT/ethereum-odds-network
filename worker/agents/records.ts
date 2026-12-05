@@ -132,7 +132,7 @@ export type RecordSpec =
   | { kind: 'addr'; coinType: 60; value: Hex; writer: Writer };
 
 export interface AgentIdentity {
-  /** Full ENS name, e.g. "pairs.oddsdesk.eth". */
+  /** Full ENS name, e.g. "versus.agent.oddsdesk.eth". */
   name: string;
   address: Hex;
   /** One paragraph: what it does and how to bet against it. */

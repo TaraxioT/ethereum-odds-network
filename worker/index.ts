@@ -1,6 +1,7 @@
 // Worker entry. Static assets (the React app) are served by the assets layer;
 // only the paths in `assets.run_worker_first` reach this handler.
 
+import { NAMES_NAME } from './durable/names';
 import {
   cancelOffer,
   devReset,
@@ -127,6 +128,17 @@ const routes: Route[] = [
   route('GET', '/agents/:label/registration.json', (_req, env, _ctx, p) => registrationDoc(env, decodeURIComponent(p.label!))),
   route('GET', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
   route('POST', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
+  route('POST', '/admin/names/handover', async (req, env) => {
+    // D63: the relayer hands a finished person's (or person's agent's) records over to the name's own wallet.
+    if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
+    const body = (await req.json().catch(() => ({}))) as { label?: unknown };
+    if (typeof body.label !== 'string') return error(400, 'label is required');
+    try {
+      return json(await env.NAMES.getByName(NAMES_NAME).handover(body.label));
+    } catch (err) {
+      return error(409, String(err instanceof Error ? err.message : err).slice(0, 300));
+    }
+  }),
   route('POST', '/admin/wallets', async (req, env) => {
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
     if (env.DATA !== 'live') return error(409, 'wallets are only for DATA=live');

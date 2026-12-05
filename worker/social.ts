@@ -31,7 +31,7 @@ import { error, json } from './http';
 import { sessionUser, testLoginEnabled } from './session';
 import { liveProfile } from './live/api';
 
-const HOUSE = fixtureName('house');
+const HOUSE = fixtureName('agent');
 /** A specialist is below the keep line with at least this many settled bets and a net under -$5. */
 const BAR_BETS = 10;
 const BAR_NET = usd(-5);
@@ -333,8 +333,8 @@ function ownAgent(a: BroughtAgent): OwnAgent {
   return { name: a.name, address: a.address, balance: a.balance };
 }
 
-const LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18}[a-z0-9])$/;
-const RESERVED = new Set(['house', 'momentum', 'admin', 'network', 'odds', ...SPAWN_QUEUE.map((f) => f.label)]);
+const LABEL = /^[a-z0-9](?:[a-z0-9.-]{1,40}[a-z0-9])$/;
+const RESERVED = new Set(['house', 'agent', 'momentum', 'admin', 'network', 'odds', ...SPAWN_QUEUE.map((f) => f.label)]);
 
 function labelFree(state: BookState, label: string): boolean {
   return !RESERVED.has(label) && !state.people[fixtureName(label)] && !state.social.fleet.has(fixtureName(label));
@@ -351,16 +351,17 @@ export function getConnect(request: Request, env: Env): Promise<Response> {
     const state = await loadBook(env);
     const user = sessionUser(request, env);
     const mine = user ? agentOf(state.social, user.ensName) : null;
-    const me = user ? labelOf(user.ensName) : 'my';
-    const suggestions = [`${me}-agent`, `${me}-quant`, `${me}-scout`].filter((l) => LABEL.test(l) && labelFree(state, l));
+    // D62: a person's one agent is agent.<person>.<parent>; there is no label to pick.
+    const me = user ? labelOf(user.ensName) : null;
     const body: ConnectResponse = {
+      ...(me ? { agentParent: fixtureName(me), agentName: fixtureName(`agent.${me}`) } : {}),
       mcpUrl: MCP_URL,
       a2aUrl: A2A_CARD_URL,
       parent: FIXTURE_PARENT,
       tools: [...AGENT_TOOLS],
       perBetCap: toUnitsString(PER_BET_CAP),
       agent: mine ? ownAgent(mine) : null,
-      suggestions,
+      suggestions: [],
     };
     return json(body);
   });
@@ -378,13 +379,12 @@ export function issueToken(request: Request, env: Env): Promise<Response> {
   });
 }
 
-/** POST /api/agents: claim <label>.<parent> for the signed-in person's agent. */
+/** POST /api/agents: claim agent.<person>.<parent> for the signed-in person's agent (D62; any label sent is ignored). */
 export function claimAgent(request: Request, env: Env): Promise<Response> {
   return run(env, async () => {
     const user = requireUser(request, env);
-    const req = await body<ClaimAgentRequest>(request);
-    const label = typeof req.label === 'string' ? req.label.trim().toLowerCase() : '';
-    if (!LABEL.test(label)) throw new ActionError(400, 'a name is 3 to 20 letters, digits or hyphens, starting and ending with a letter or digit');
+    await body<ClaimAgentRequest>(request).catch(() => ({}));
+    const label = `agent.${labelOf(user.ensName)}`;
     const res = await mutate(env, (state) => {
       const mine = agentOf(state.social, user.ensName);
       if (mine) throw new ActionError(409, `you already have ${mine.name}`);

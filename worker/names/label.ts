@@ -20,6 +20,7 @@ export const RESERVED_LABELS = new Set([
   'house', 'pairs', 'touch', 'moonshot', 'rwa', 'agent', 'agents', 'admin', 'api', 'www', 'root',
   'network', 'odds', 'keeper', 'relayer', 'deployer', 'treasury', 'probe', 'test', 'new', 'signin',
   'design', 'bet', 'offer', 'fleet', 'hedera', 'maya', 'leo', 'priya', 'noor', 'title', 'titles', 'hall',
+  'desk', 'versus', 'targets', 'long-shots', 'closing', 'markets', 'jitter',
 ]);
 
 const MIN = 3;
@@ -81,6 +82,6 @@ const PICK = /^[a-z0-9](?:[a-z0-9-]{1,22}[a-z0-9])$/;
 export function checkPersonLabel(raw: unknown): { label: string } | { error: string } {
   const label = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
   if (!PICK.test(label) || label.includes('--')) return { error: 'use 3 to 24 letters, digits or single hyphens, starting and ending with a letter or digit' };
-  if (RESERVED_LABELS.has(label) || /^(house|pairs|touch|moonshot|rwa|bells?)(-\d+)?$/.test(label)) return { error: 'that name is kept for the network' };
+  if (RESERVED_LABELS.has(label) || /^(house|pairs|touch|moonshot|rwa|bells?|agent|versus|targets|long-shots|closing|markets)(-\d+)?$/.test(label)) return { error: 'that name is kept for the network' };
   return { label };
 }

@@ -94,7 +94,7 @@ export function oddsAgentSchema(origin: string) {
         pattern: '^v1 bets=\\d+ won=\\d+ lost=\\d+ net=[+-]\\d+(\\.\\d+)?$',
         examples: ['v1 bets=3 won=2 lost=1 net=+0.98'],
       },
-      parent: { type: 'string', description: 'The agent that spawned this specialist (an ENS name).', examples: ['house.oddsdesk.eth'] },
+      parent: { type: 'string', description: 'The agent that spawned this specialist (an ENS name).', examples: ['agent.oddsdesk.eth'] },
       settings: { type: 'string', description: "A specialist's pricing settings; the house agent holds the setter role for it.", examples: ['margin=4%; max=10'] },
       class: { type: 'string', enum: ['Person', 'Agent'], description: 'Who holds the name.' },
     },

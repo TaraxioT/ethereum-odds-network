@@ -153,10 +153,10 @@ describe('remote MCP (fixtures)', () => {
     expect((await fetchApi('/dev/reset', { method: 'POST' })).status).toBe(200);
     const cookie = await login(1);
     token = ((await (await post('/api/tokens', { cookie })).json()) as TokenResponse).token;
-    const claimed = await post('/api/agents', { cookie }, { label: 'maya-bot' });
+    const claimed = await post('/api/agents', { cookie }, {});
     expect(claimed.status).toBe(201);
-    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('maya-bot.oddsdesk.eth');
-    expect((await post('/api/agents/maya-bot.oddsdesk.eth/fund', { cookie }, { amount: '10000000' })).status).toBe(201);
+    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('agent.maya.oddsdesk.eth');
+    expect((await post('/api/agents/agent.maya.oddsdesk.eth/fund', { cookie }, { amount: '10000000' })).status).toBe(201);
   });
 
   it('initializes and lists the ten tools with a template enum', async () => {
@@ -227,10 +227,10 @@ describe('remote MCP (fixtures)', () => {
     expect(again.structuredContent.best.offerId).toBe(best.offerId);
     const took = await call('take_offer', { offerId: best.offerId, amount: 2 }, token);
     expect(took.isError, took.content[0]!.text).toBeFalsy();
-    expect(took.structuredContent.agent).toBe('maya-bot.oddsdesk.eth');
-    expect(took.structuredContent.bet.taker.ensName).toBe('maya-bot.oddsdesk.eth');
+    expect(took.structuredContent.agent).toBe('agent.maya.oddsdesk.eth');
+    expect(took.structuredContent.bet.taker.ensName).toBe('agent.maya.oddsdesk.eth');
     const me = await call('my_agent', {}, token);
-    expect(me.structuredContent.agent.name).toBe('maya-bot.oddsdesk.eth');
+    expect(me.structuredContent.agent.name).toBe('agent.maya.oddsdesk.eth');
     expect(me.structuredContent.agent.usdc).toBe('$10');
   });
 

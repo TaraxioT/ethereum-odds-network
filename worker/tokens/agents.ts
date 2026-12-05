@@ -1,13 +1,15 @@
 // People's own agents in DATA=live (same routes and shapes as the fixtures ones in worker/social.ts):
 //   GET  /api/agents/connect      -> ConnectResponse (agent: name, address, USDC and ETH balances, name progress)
-//   GET  /api/agents/check?label= -> NameCheckResponse for <label>.agent.oddsdesk.eth
-//   POST /api/agents { label }    -> AgentResponse: Privy server wallet user-agent-<n> (sponsored gas, D50) and
-//                                    <label>.agent.oddsdesk.eth issued by the Names object in the nested agent
-//                                    registry: its own resolver with class=Agent, ENSIP-26 agent-context and
+//   GET  /api/agents/check        -> NameCheckResponse for the signed-in person's agent, agent.<person>.oddsdesk.eth
+//   POST /api/agents              -> AgentResponse: Privy server wallet user-agent-<n> (sponsored gas, D50) and
+//                                    agent.<person>.oddsdesk.eth (D62: one agent per person, no label to pick),
+//                                    issued by the Names object in the person's own subregistry (created on first
+//                                    mint): its own resolver with class=Agent, ENSIP-26 agent-context and
 //                                    agent-endpoint[mcp|a2a|web], ENSIP-28 accounts + the consent signed by the
 //                                    agent's Privy wallet, ENSIP-31 payment preference (USDC), the odds-record
 //                                    role for the hook, the hook link, and record-edit roles for the agent's
-//                                    wallet (the network keeps the name token). No ETH drip: gas is sponsored.
+//                                    wallet (the network keeps the name token); then the relayer gives up its
+//                                    roles on the resolver (D63). No ETH drip: gas is sponsored.
 //   POST /api/agents/:name/fund   -> test sessions: USDC from the person's key to the agent's wallet.
 //                                    Privy sessions send it from their own wallet (the address is shown).
 
@@ -15,7 +17,6 @@ import { encodeFunctionData } from 'viem';
 import type { AgentResponse, ConnectResponse, NameCheckResponse, OwnAgent } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
 import { SEPOLIA } from '../../core/chain';
-import { SPAWN_QUEUE } from '../../core/fixtures';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import type { Hex } from '../../core/types';
 import { readSession } from '../auth/cookie';
@@ -23,7 +24,7 @@ import { NAMES_NAME, type NameInfo } from '../durable/names';
 import { error, json } from '../http';
 import { publicClient } from '../live/clients';
 import { accountsKey, accountsValue, consentKey, consentTypedData, consentValue, CONSENT_FOR, paymentPreference, webUrl } from '../agents/records';
-import { agentLabel, fullName, placeOf } from '../names/issue';
+import { fullName, personAgentLabel } from '../names/issue';
 import { sendFrom, signTypedData, testUserLabel } from '../wallets';
 import { sessionUser } from '../session';
 import { fixtureAgentLabelFree } from '../social';
@@ -31,7 +32,6 @@ import { mcpUrlFor, tokens } from './routes';
 import type { UserAgentRow } from './store';
 
 const LABEL = /^[a-z0-9](?:[a-z0-9-]{1,18}[a-z0-9])$/;
-const RESERVED = new Set(['house', 'momentum', 'admin', 'network', 'odds', 'pairs', 'touch', 'moonshot', 'rwa', ...SPAWN_QUEUE.map((f) => f.label)]);
 const PER_BET_CAP = '100000000';
 
 const names = (env: Env) => env.NAMES.getByName(NAMES_NAME);
@@ -64,35 +64,37 @@ export async function agentData(env: Env, wallet: string, address: Hex, name: st
   };
 }
 
-/** A label a person may claim for their agent (the leaf of <leaf>.agent.<parent>), or an error message. */
-export function checkAgentLabel(raw: unknown): { label: string } | { error: string } {
-  const label = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  if (!LABEL.test(label) || label.includes('--')) return { error: 'use 3 to 20 letters, digits or single hyphens, starting and ending with a letter or digit' };
-  if (RESERVED.has(label) || /^(house|pairs|touch|moonshot|rwa)-\d+$/.test(label)) return { error: `${fullName(agentLabel(label))} is kept for the network` };
-  return { label };
+/** A person's own label below the parent ("leo" for leo.oddsdesk.eth), or null for any other name. */
+export function personLabelOf(ensName: string): string | null {
+  const suffix = `.${SEPOLIA.ensParent}`;
+  if (!ensName.endsWith(suffix)) return null;
+  const label = ensName.slice(0, -suffix.length);
+  return label && !label.includes('.') ? label : null;
 }
 
-/** Is the leaf free in the agent namespace (our tables and the chain)? Fixtures: the sample book. */
-async function agentLabelFree(env: Env, leaf: string): Promise<boolean> {
-  if (env.DATA !== 'live') return fixtureAgentLabelFree(env, leaf);
-  const stored = agentLabel(leaf);
+/** Is the stored label free (our tables and the chain)? Fixtures: the sample book. */
+async function agentLabelFree(env: Env, stored: string): Promise<boolean> {
+  if (env.DATA !== 'live') return fixtureAgentLabelFree(env, stored);
   return !(await tokens(env).agentByLabel(stored)) && (await names(env).available(stored));
 }
 
-/** GET /api/agents/check?label= */
+/** GET /api/agents/check: the signed-in person's agent name (agent.<person>.<parent>) and whether it is free. */
 export async function checkAgentName(request: Request, env: Env): Promise<Response> {
-  const raw = new URL(request.url).searchParams.get('label') ?? '';
-  const checked = checkAgentLabel(raw);
-  const leaf = 'label' in checked ? checked.label : raw.trim().toLowerCase();
-  const name = env.DATA === 'live' ? fullName(agentLabel(leaf)) : fullName(leaf);
-  const body: NameCheckResponse =
-    'error' in checked
-      ? { label: leaf, name, available: false, reason: checked.error }
-      : (await agentLabelFree(env, leaf))
-        ? { label: leaf, name, available: true }
-        : { label: leaf, name, available: false, reason: `${name} is taken` };
+  const user = sessionUser(request, env);
+  const person = user ? personLabelOf(user.ensName) : null;
+  if (!person) {
+    const body: NameCheckResponse = { label: AGENT_LEAF, name: `${AGENT_LEAF}.<your name>.${SEPOLIA.ensParent}`, available: false, reason: 'sign in with a name first: your agent is named under it' };
+    return json(body, { headers: { 'cache-control': 'no-store' } });
+  }
+  const stored = personAgentLabel(person);
+  const name = fullName(stored);
+  const body: NameCheckResponse = (await agentLabelFree(env, stored))
+    ? { label: AGENT_LEAF, name, available: true }
+    : { label: AGENT_LEAF, name, available: false, reason: `${name} is taken` };
   return json(body, { headers: { 'cache-control': 'no-store' } });
 }
+
+const AGENT_LEAF = 'agent';
 
 async function balances(env: Env, address: Hex): Promise<{ usdc: bigint; eth: bigint }> {
   const pc = publicClient(env);
@@ -128,20 +130,18 @@ export async function liveOwnAgentOf(env: Env, owner: string): Promise<LiveOwnAg
 export async function liveGetConnect(request: Request, env: Env): Promise<Response> {
   const user = sessionUser(request, env);
   const row = user ? await tokens(env).agentOf(user.address) : null;
-  const me = user ? user.ensName.split('.')[0]! : 'my';
-  const candidates = [me, `${me}-quant`, `${me}-scout`].filter((l) => 'label' in checkAgentLabel(l));
-  const free = await Promise.all(candidates.map(async (l) => !(await tokens(env).agentByLabel(agentLabel(l))) && !(await names(env).byLabel(agentLabel(l)))));
+  const person = user ? personLabelOf(user.ensName) : null;
   const mcpUrl = mcpUrlFor(request);
   const body: ConnectResponse = {
     mcpUrl,
-    agentParent: SEPOLIA.agentNamespace,
+    ...(person ? { agentParent: fullName(person), agentName: fullName(personAgentLabel(person)) } : {}),
     commands: { claude: oauthClaudeCommand(mcpUrl), codex: codexMcpCommands(mcpUrl) },
     a2aUrl: A2A_CARD_URL,
     parent: SEPOLIA.ensParent,
     tools: [...AGENT_TOOLS],
     perBetCap: PER_BET_CAP,
     agent: row ? await ownAgent(env, row) : null,
-    suggestions: candidates.filter((_, i) => free[i]),
+    suggestions: [],
   };
   return json(body);
 }
@@ -150,25 +150,19 @@ export async function liveGetConnect(request: Request, env: Env): Promise<Respon
 export async function liveClaimAgent(request: Request, env: Env): Promise<Response> {
   const user = sessionUser(request, env);
   if (!user) return error(401, 'sign in first');
-  let raw: unknown;
-  try {
-    raw = ((await request.json()) as { label?: unknown }).label;
-  } catch {
-    return error(400, 'expected a JSON body');
-  }
-  const checked = checkAgentLabel(raw);
-  if ('error' in checked) return error(400, checked.error);
+  // D62: one agent per person, always agent.<person>.<parent>; a label in the body is ignored.
+  const person = personLabelOf(user.ensName);
+  if (!person) return error(409, 'your agent is named under your own name: pick your name first');
   const existing = await tokens(env).agentOf(user.address);
   if (existing) return error(409, `you already have ${fullName(existing.label)}`);
-  const stored = agentLabel(checked.label);
-  if (!(await agentLabelFree(env, checked.label))) return error(409, `${fullName(stored)} is taken`);
+  const stored = personAgentLabel(person);
+  if (!(await agentLabelFree(env, stored))) return error(409, `${fullName(stored)} is taken`);
 
   const claimed = await tokens(env).claim(user.address, user.ensName, stored);
   if ('error' in claimed) return error(409, claimed.error);
   const row = claimed.agent;
   try {
     const name = fullName(row.label);
-    if (!placeOf(row.label).namespaced) throw new Error('agent names live under the agent namespace');
     await names(env).ensure({
       address: row.address,
       label: row.label,

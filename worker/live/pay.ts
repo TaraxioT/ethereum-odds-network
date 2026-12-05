@@ -38,7 +38,8 @@ import {
 import { publicClient, relayerAccount } from './clients';
 import { BadRequest, betKey, chainId } from './params';
 import { revertReason, sendCalls, type Call } from './tx';
-import { sendFrom, testUserLabel } from '../wallets';
+import { ensureWallet, sendFrom, testUserLabel } from '../wallets';
+import { registryState } from '../agents/ens';
 
 /** Gas is sponsored by Privy (D50), so a swap may use the wallet's whole ETH balance. */
 const GAS_MARGIN_WEI = 0n;
@@ -202,29 +203,34 @@ export function preferenceOf(env: Env, name: string): Promise<PaymentPreference>
   return readPaymentPreference(publicClient(env), name, { universalResolver: SEPOLIA.universalResolver, chainId: SEPOLIA.chainId, usdc: SEPOLIA.usdc });
 }
 
-const registryAbi = parseAbi(['function getResolver(string label) view returns (address)']);
 const setDataAbi = parseAbi(['function setData(bytes name, string key, bytes value)']);
 
 /** The setData call for `name`'s own resolver, or why there is none. */
 async function preferenceWrite(env: Env, name: string, value: Hex): Promise<{ call: Call | null; why?: string }> {
   const suffix = `.${SEPOLIA.ensParent}`;
   if (!name.endsWith(suffix)) return { call: null, why: 'only names under the network can be set here' };
-  const label = name.slice(0, -suffix.length);
-  if (label.includes('.')) return { call: null, why: 'only direct names under the network can be set here' };
-  const resolver = await publicClient(env).readContract({ address: SEPOLIA.userRegistry, abi: registryAbi, functionName: 'getResolver', args: [label] });
-  if (/^0x0{40}$/i.test(resolver)) return { call: null, why: 'your name has no resolver yet' };
+  const reg = await registryState(env, name.slice(0, -suffix.length));
+  if (/^0x0{40}$/i.test(reg.resolver)) return { call: null, why: 'your name has no resolver yet' };
   const data = encodeFunctionData({ abi: setDataAbi, functionName: 'setData', args: [dnsEncode(name), PAYMENT_PREFERENCE_KEY, value] });
-  return { call: { to: resolver, data, label: 'payment-preference' } };
+  return { call: { to: reg.resolver, data, label: 'payment-preference' } };
 }
 
-/** Can the network's relayer write the record? Checked by eth_call, so it follows whatever roles the resolver holds now. */
-async function relayerCanWrite(env: Env, call: Call): Promise<string | null> {
-  try {
-    await publicClient(env).call({ account: relayerAccount(env).address, to: call.to, data: call.data });
-    return null;
-  } catch (err) {
-    return `the network does not hold the role to write payment-preference on this name's resolver (${revertReason(err)}), so only the resolver's admin can change it`;
-  }
+/**
+ * Who can write the record now, checked by eth_call so it follows whatever roles the resolver holds: the
+ * person's own wallet (D63: the relayer gives its record rights up once a name is issued), else the relayer
+ * (names issued before D63, until they are handed over).
+ */
+async function writerOf(env: Env, call: Call, owner: Hex): Promise<{ who: 'owner' | 'relayer' } | { why: string }> {
+  const pc = publicClient(env);
+  const can = async (from: Hex) =>
+    pc.call({ account: from, to: call.to, data: call.data }).then(
+      () => null,
+      (err: unknown) => revertReason(err),
+    );
+  const ownErr = await can(owner);
+  if (ownErr === null) return { who: 'owner' };
+  if ((await can(relayerAccount(env).address)) === null) return { who: 'relayer' };
+  return { why: `your wallet does not hold the role to write payment-preference on this name's resolver (${ownErr})` };
 }
 
 const entryFor = (token: 'USDC' | 'ETH'): Hex => (token === 'ETH' ? encodePaymentEntry(SEPOLIA.chainId) : encodePaymentEntry(SEPOLIA.chainId, SEPOLIA.usdc));
@@ -235,7 +241,8 @@ export async function getPaymentPreference(request: Request, env: Env): Promise<
     const { user } = signedIn(request, env);
     const pref = await preferenceOf(env, user.ensName);
     const write = await preferenceWrite(env, user.ensName, entryFor('ETH'));
-    const why = write.call ? await relayerCanWrite(env, write.call) : (write.why ?? 'not writable');
+    const w = write.call ? await writerOf(env, write.call, user.address) : { why: write.why ?? 'not writable' };
+    const why = 'why' in w ? w.why : null;
     const body: PaymentPreferenceResponse = {
       name: user.ensName,
       token: tokenWord(pref),
@@ -253,7 +260,7 @@ export async function getPaymentPreference(request: Request, env: Env): Promise<
 /** POST /api/me/payment-preference { token: "USDC" | "ETH" }: the relayer writes the record on the person's resolver. */
 export async function setPaymentPreference(request: Request, env: Env): Promise<Response> {
   try {
-    const { user } = signedIn(request, env);
+    const { session, user } = signedIn(request, env);
     let body: { token?: unknown };
     try {
       body = (await request.json()) as typeof body;
@@ -264,11 +271,22 @@ export async function setPaymentPreference(request: Request, env: Env): Promise<
     if (token !== 'USDC' && token !== 'ETH') throw new BadRequest(400, 'token must be USDC or ETH');
     const write = await preferenceWrite(env, user.ensName, entryFor(token));
     if (!write.call) throw new BadRequest(409, write.why ?? 'not writable');
-    const why = await relayerCanWrite(env, write.call);
-    if (why) throw new BadRequest(409, why);
-    const [sent] = await sendCalls(env, relayerAccount(env), [write.call]);
+    const w = await writerOf(env, write.call, user.address);
+    if ('why' in w) throw new BadRequest(409, w.why);
+    let hash: Hex;
+    if (w.who === 'relayer') {
+      hash = (await sendCalls(env, relayerAccount(env), [write.call]))[0]!.hash;
+    } else if (session.k === 'test') {
+      // A test person's Privy server wallet writes its own record (its policy allows its own resolver).
+      await ensureWallet(env, testUserLabel(session.n), 'test-user', { resolver: write.call.to });
+      hash = (await sendFrom(env, testUserLabel(session.n), [write.call]))[0]!.hash;
+    } else {
+      // A Privy person's embedded wallet writes it: the browser sends this step (sponsored, no pop-up).
+      const steps: SignStep[] = [{ kind: 'transfer', to: write.call.to, data: write.call.data, label: `Write payment-preference = ${token} on ${user.ensName}` }];
+      return json({ ok: true, name: user.ensName, token, steps });
+    }
     const pref = await preferenceOf(env, user.ensName);
-    return json({ ok: true, name: user.ensName, token: tokenWord(pref), source: pref.source, raw: pref.raw, txHash: sent!.hash });
+    return json({ ok: true, name: user.ensName, token: tokenWord(pref), source: pref.source, raw: pref.raw, txHash: hash });
   } catch (err) {
     return refusal(request, err);
   }

@@ -5,8 +5,10 @@
 //   pnpm exec tsx scripts/check.ts accounts          every demo party: ENS addr = Privy wallet, balances, lease
 //   pnpm exec tsx scripts/check.ts bet [id|latest]   one bet end to end: stakes, side pool, settlement math,
 //                                                    every tx (sponsored? sent by whom?), the ENS record it wrote
-//   pnpm exec tsx scripts/check.ts agent <label>     one agent: ENS records, Privy wallet, thinking ledger,
-//                                                    its journal's transactions checked on chain
+//   pnpm exec tsx scripts/check.ts agent <label>     one agent: ENS records, who may write each key, Privy wallet,
+//                                                    thinking ledger, its journal's transactions checked on chain
+//   pnpm exec tsx scripts/check.ts tree <name>       the names under <name>, walked through each subregistry, with
+//                                                    who may write each record key (fails if the relayer still can)
 //   pnpm exec tsx scripts/check.ts titles            titles and the Hall: API vs ENS (holder, expiry, defences)
 //   pnpm exec tsx scripts/check.ts tx <hash>         decode one transaction in plain words
 //   pnpm exec tsx scripts/check.ts watch             follow the live event log, one line per event, with links
@@ -16,6 +18,8 @@
 
 import { readFileSync } from 'node:fs';
 import {
+  keccak256,
+  toBytes,
   createPublicClient,
   decodeEventLog,
   decodeFunctionResult,
@@ -36,6 +40,7 @@ import { ensRecordHookAbi, erc20Abi, oddsBookAbi, titlesAbi } from '../core/abi'
 import { SEPOLIA, bookFor, dnsEncode } from '../core/chain';
 import deployment from '../deployments/sepolia.json';
 import { findByExternalId } from '../worker/wallets/send';
+import { agentWalletLabel } from '../worker/wallets/labels';
 
 // ---- env, clients, links ----------------------------------------------------------------
 
@@ -89,7 +94,14 @@ const readAbi = parseAbi([
   'function data(bytes32 node, string key) view returns (bytes)',
   'function addr(bytes32 node) view returns (address)',
 ]);
-const registryAbi = parseAbi(['function getExpiry(uint256 anyId) view returns (uint64)', 'function getResolver(string label) view returns (address)']);
+const registryAbi = parseAbi([
+  'function getExpiry(uint256 anyId) view returns (uint64)',
+  'function getResolver(string label) view returns (address)',
+  'function getSubregistry(string label) view returns (address)',
+]);
+const rolesAbi = parseAbi(['function roles(uint256 resource, address account) view returns (uint256)']);
+const RELAYER = '0x09a6f8C0194246c365bB42122E872626460F8a71' as Hex;
+const ZERO_RE = /^0x0{40}$/i;
 
 async function ur(name: string, data: Hex): Promise<Hex | null> {
   try {
@@ -112,15 +124,74 @@ async function ensData(name: string, key: string): Promise<Hex | null> {
   const raw = await ur(name, encodeFunctionData({ abi: readAbi, functionName: 'data', args: [namehash(name), key] }));
   return raw ? (decodeFunctionResult({ abi: readAbi, functionName: 'data', data: raw }) as Hex) : null;
 }
-/** Lease end of a name, from the registry that holds it (unix seconds; 0 = not registered there). */
+/**
+ * The registry that holds `name` and its leaf, walking getSubregistry() down from the network's registry
+ * (D57, D62: nested names live in their parent's own registry). Null when a level above it is missing.
+ */
+async function placeOf(name: string): Promise<{ registry: Hex; leaf: string } | null> {
+  const suffix = `.${SEPOLIA.ensParent}`;
+  if (!name.endsWith(suffix)) return null;
+  const labels = name.slice(0, -suffix.length).split('.').reverse();
+  let registry: Hex = SEPOLIA.userRegistry;
+  for (const l of labels.slice(0, -1)) {
+    const sub = await pc.readContract({ address: registry, abi: registryAbi, functionName: 'getSubregistry', args: [l] });
+    if (ZERO_RE.test(sub)) {
+      // Titles and the Hall keep their own registries (D54, D55).
+      if (labels.length === 2 && l === 'title') registry = SEPOLIA.titleRegistry;
+      else if (labels.length === 2 && l === 'hall') registry = SEPOLIA.hallRegistry;
+      else return null;
+    } else registry = sub;
+  }
+  return { registry, leaf: labels.at(-1)! };
+}
+/** Lease end of a name, from the registry that holds it (unix seconds; 0 = not registered there; null = no registry). */
 async function expiryOf(name: string): Promise<number | null> {
-  const parent = SEPOLIA.ensParent;
-  const label = name.split('.')[0]!;
-  const rest = name.slice(label.length + 1);
-  const registry =
-    rest === parent ? SEPOLIA.userRegistry : rest === `agent.${parent}` ? SEPOLIA.agentRegistry : rest === SEPOLIA.titleParent ? SEPOLIA.titleRegistry : rest === SEPOLIA.hallParent ? SEPOLIA.hallRegistry : null;
-  if (!registry) return null;
-  return Number(await pc.readContract({ address: registry, abi: registryAbi, functionName: 'getExpiry', args: [BigInt(labelhash(label))] }));
+  const place = await placeOf(name);
+  if (!place) return null;
+  return Number(await pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getExpiry', args: [BigInt(labelhash(place.leaf))] }));
+}
+async function resolverOf(name: string): Promise<Hex | null> {
+  const place = await placeOf(name);
+  if (!place) return null;
+  const r = await pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getResolver', args: [place.leaf] });
+  return ZERO_RE.test(r) ? null : r;
+}
+
+/** Record keys an agent's name carries, and the setter bit each needs (PermissionedResolver: text 1<<4, data 1<<24, addr 1<<0). */
+const KEYS: Array<{ key: string; bit: bigint }> = [
+  ...['odds-record', 'marked-by', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]', 'settings', 'thesis', 'parent', 'class'].map((key) => ({ key, bit: 1n << 4n })),
+  { key: 'payment-preference', bit: 1n << 24n },
+];
+
+/**
+ * For each record key on `name`'s resolver, who may write it now (root roles count for every key): the relayer,
+ * the record hook, the name's own wallet, its parent agent's wallet. Checks that the relayer holds nothing.
+ */
+async function printWriters(name: string, indent = '  '): Promise<void> {
+  const resolver = await resolverOf(name);
+  if (!resolver) return console.log(`${indent}no resolver`);
+  const own = await ensAddr(name);
+  const parentName = name.slice(name.indexOf('.') + 1);
+  const parentAddr = parentName.includes('.') && parentName !== SEPOLIA.ensParent ? await ensAddr(parentName) : null;
+  const who: Array<{ who: string; addr: Hex }> = [
+    { who: 'relayer', addr: RELAYER },
+    { who: 'hook', addr: SEPOLIA.ensRecordHook },
+    ...(own ? [{ who: 'own wallet', addr: own }] : []),
+    ...(parentAddr ? [{ who: `parent (${parentName})`, addr: parentAddr }] : []),
+  ];
+  const resources = [0n, ...KEYS.map((k) => BigInt(keccak256(toBytes(k.key))))];
+  const reads = await pc.multicall({
+    contracts: who.flatMap((w) => resources.map((r) => ({ address: resolver, abi: rolesAbi, functionName: 'roles', args: [r, w.addr] }) as const)),
+    allowFailure: false,
+  });
+  const roleOf = (wi: number, ri: number) => reads[wi * resources.length + ri] as bigint;
+  console.log(`${indent}resolver ${resolver}  ${ADDR(resolver)}`);
+  for (const [ki, k] of KEYS.entries()) {
+    const writers = who.filter((_, wi) => ((roleOf(wi, 0) | roleOf(wi, ki + 1)) & k.bit) !== 0n).map((w) => w.who);
+    console.log(`${indent}  ${k.key.padEnd(22)} ${writers.length ? writers.join(', ') : 'nobody (fixed)'}`);
+  }
+  const relayerRoles = resources.reduce((acc, _, ri) => acc | roleOf(0, ri), 0n);
+  check(relayerRoles === 0n, `the relayer holds no roles on ${name}'s resolver${relayerRoles ? ` (holds 0x${relayerRoles.toString(16)})` : ''}`);
 }
 
 // ---- who is who --------------------------------------------------------------------------
@@ -295,14 +366,18 @@ const FROM_V1 = BigInt(deployment.deployBlock);
 async function cmdAccounts(): Promise<void> {
   await loadNames();
   const parties: Party[] = [...PEOPLE];
-  for (const a of await fleet()) parties.push({ name: a.name, kind: 'agent', privyLabel: `agent-${agentLabel(a.name)}` });
+  const listed = await fleet();
+  for (const a of listed) parties.push({ name: a.name, kind: 'agent', privyLabel: agentWalletLabel(agentLabel(a.name)) });
+  const active = new Set(listed.filter((a) => a.status !== 'pruned').map((a) => a.name));
   console.log(`Accounts on Sepolia. USDC ${ADDR(SEPOLIA.usdc)}, OddsBook ${ADDR(SEPOLIA.oddsBook)}\n`);
   for (const p of parties) {
     const [addr, exp] = await Promise.all([ensAddr(p.name), expiryOf(p.name)]);
     const w = privyCreds && p.privyLabel ? await findByExternalId(privyCreds, p.privyLabel).catch(() => null) : null;
     console.log(`${p.name}  (${p.kind})  ${ENSAPP(p.name)}`);
     if (!addr) {
-      console.log(`  ---- does not resolve (pruned, lapsed or never issued)${exp ? `; lease ended ${when(exp)}` : ''}\n`);
+      if (active.has(p.name) || p.kind === 'person') check(false, `${p.name} is listed as active but does not resolve${exp ? `; lease ended ${when(exp)}` : ''}`);
+      else console.log(`  ---- does not resolve (pruned, lapsed or never issued)${exp ? `; lease ended ${when(exp)}` : ''}`);
+      console.log('');
       continue;
     }
     console.log(`  address ${addr}  ${ADDR(addr)}`);
@@ -411,9 +486,9 @@ interface Mind {
   journal: Array<{ at: number; action: string; thought: string; txHash?: Hex; thinkingCost?: string }>;
 }
 async function cmdAgent(label?: string): Promise<void> {
-  if (!label) throw new Error('usage: check.ts agent <label>, e.g. house');
+  if (!label) throw new Error('usage: check.ts agent <label>, e.g. targets.agent');
   await loadNames();
-  const name = label.includes('.') ? label : `${label}.${SEPOLIA.ensParent}`;
+  const name = label.endsWith('.eth') ? label : `${label}.${SEPOLIA.ensParent}`;
   const addr = await ensAddr(name);
   console.log(`${name}  ${ENSAPP(name)}  page ${PAGE(`/${name}`)}`);
   if (!addr) return console.log('  does not resolve (pruned or lapsed)');
@@ -421,9 +496,12 @@ async function cmdAgent(label?: string): Promise<void> {
   const exp = await expiryOf(name);
   if (exp !== null) check(exp * 1000 - Date.now() > 6 * 3_600_000, `lease ends ${when(exp)}`);
   if (privyCreds) {
-    const w = await findByExternalId(privyCreds, `agent-${agentLabel(name)}`).catch(() => null);
-    check(!!w && same(w.address, addr), `ENS addr = Privy wallet agent-${agentLabel(name)}${w ? ` (${w.id})` : ''}`);
+    const wl = agentWalletLabel(agentLabel(name));
+    const w = await findByExternalId(privyCreds, wl).catch(() => null);
+    check(!!w && same(w.address, addr), `ENS addr = Privy wallet ${wl}${w ? ` (${w.id})` : ''}`);
   }
+  console.log('\nWho may write each record key (roles read from the resolver)');
+  await printWriters(name);
   console.log('\nENS records (through the Universal Resolver)');
   for (const key of ['odds-record', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'marked-by', 'thesis', 'parent']) {
     const v = await ensText(name, key);
@@ -436,10 +514,21 @@ async function cmdAgent(label?: string): Promise<void> {
   const consent = await ensData(name, `accounts[11155111][${addr.toLowerCase()}]`);
   check(!!accts && accts.toLowerCase().includes(addr.slice(2).toLowerCase()), `accounts[11155111] lists the agent wallet (ENSIP-28)`);
   check(!!consent && consent.length > 2 + 65 * 2, `signed consent from that wallet is on the name (${consent ? (consent.length - 2) / 2 : 0} bytes)`);
-  const agentId = (deployment.agents as Record<string, { erc8004AgentId?: number }>)[agentLabel(name)]?.erc8004AgentId;
+  // ERC-8004, both ways: the name's agent-registration[<registry>][<id>] record (ENSIP-25) -> the entry, and the
+  // registration file the entry points to -> the name.
+  const prof = await api<{ erc8004?: { agentId: string } }>(`/api/profiles/${encodeURIComponent(name)}`).catch(() => null);
+  const agentId = prof?.erc8004?.agentId ?? (deployment.agents as Record<string, { erc8004AgentId?: number }>)[agentLabel(name)]?.erc8004AgentId;
   if (agentId !== undefined) {
-    const owner = await pc.readContract({ address: deployment.erc8004.identityRegistry as Hex, abi: parseAbi(['function ownerOf(uint256) view returns (address)']), functionName: 'ownerOf', args: [BigInt(agentId)] });
-    check(same(owner, addr), `ERC-8004 identity #${agentId} is owned by the agent wallet ${ADDR(deployment.erc8004.identityRegistry)}`);
+    const idReg = deployment.erc8004.identityRegistry as Hex;
+    const regKey = `agent-registration[0x0001000003aa36a714${idReg.slice(2).toLowerCase()}][${agentId}]`;
+    check((await ensText(name, regKey)) === '1', `name -> ERC-8004 agent #${agentId} (text ${regKey})`);
+    const [owner, uri] = await Promise.all([
+      pc.readContract({ address: idReg, abi: parseAbi(['function ownerOf(uint256) view returns (address)']), functionName: 'ownerOf', args: [BigInt(agentId)] }),
+      pc.readContract({ address: idReg, abi: parseAbi(['function tokenURI(uint256) view returns (string)']), functionName: 'tokenURI', args: [BigInt(agentId)] }),
+    ]);
+    check(same(owner, addr), `ERC-8004 identity #${agentId} is owned by the agent wallet ${ADDR(idReg)}`);
+    const file = await fetch(uri, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : null)).catch(() => null);
+    check(file?.name === name, `registration file -> ${file?.name ?? '(unreadable)'} (${uri})`);
   }
   const usdc = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] });
   console.log(`\nWallet: USDC ${usd(usdc)}`);
@@ -454,6 +543,42 @@ async function cmdAgent(label?: string): Promise<void> {
     const t = await printTx('     tx', j.txHash!, addr);
     const block = await pc.getBlock({ blockNumber: t.block });
     check(j.at <= Number(block.timestamp) * 1000 + 1_000, 'the thought was logged before the transaction landed');
+  }
+}
+
+// ---- the tree under a name -----------------------------------------------------------------
+
+async function cmdTree(root?: string): Promise<void> {
+  if (!root) throw new Error('usage: check.ts tree <name>, e.g. agent.oddsdesk.eth');
+  await loadNames();
+  const top = root.endsWith('.eth') ? root : `${root}.${SEPOLIA.ensParent}`;
+  // Names we know of (the fleet, people, lineage), each confirmed on chain by walking its registries.
+  const known = new Set<string>([top]);
+  for (const a of await fleet().catch(() => [])) known.add(a.name);
+  const people = await api<{ people: Array<{ name: string }> }>('/api/people').catch(() => ({ people: [] }));
+  for (const p of people.people) known.add(p.name);
+  const lineage = await api<{ nodes?: Array<{ name: string }> } | Array<{ name: string }>>('/api/lineage').catch(() => []);
+  for (const n of Array.isArray(lineage) ? lineage : (lineage.nodes ?? [])) known.add(n.name);
+  const under = [...known].filter((n) => n === top || n.endsWith(`.${top}`)).sort((a, b) => a.split('.').reverse().join('.').localeCompare(b.split('.').reverse().join('.')));
+  console.log(`The tree under ${top}  ${ENSAPP(top)}\n`);
+  const topPlace = await placeOf(top);
+  if (topPlace) {
+    const sub = await pc.readContract({ address: topPlace.registry, abi: registryAbi, functionName: 'getSubregistry', args: [topPlace.leaf] });
+    console.log(`${top} is in registry ${topPlace.registry}; its own subregistry is ${ZERO_RE.test(sub) ? 'none' : `${sub}  ${ADDR(sub)}`}\n`);
+  }
+  for (const n of under) {
+    const depth = n.split('.').length - top.split('.').length;
+    const pad = '  '.repeat(depth);
+    const [addr, exp, place] = await Promise.all([ensAddr(n), expiryOf(n), placeOf(n)]);
+    const live = !!addr && !!exp && exp * 1000 > Date.now();
+    console.log(`${pad}${n}  ${live ? `resolves to ${nameOf(addr)} ${addr}` : 'does not resolve'}${exp ? `, lease ${when(exp)}` : ''}${place ? `, in registry ${short(place.registry)}` : ''}`);
+    if (!live) continue;
+    const up = n.slice(n.indexOf('.') + 1);
+    if (n !== top && up !== SEPOLIA.ensParent) {
+      const upExp = await expiryOf(up);
+      check(!!upExp && exp! <= upExp, `${pad}lease within its parent's (${up}, ${when(upExp ?? 0)})`);
+    }
+    await printWriters(n, `${pad}  `);
   }
 }
 
@@ -487,7 +612,7 @@ async function cmdTitles(): Promise<void> {
 async function cmdWho(name?: string): Promise<void> {
   if (!name) throw new Error('usage: check.ts who <ens name>');
   await loadNames();
-  const full = name.includes('.') ? name : `${name}.${SEPOLIA.ensParent}`;
+  const full = name.endsWith('.eth') ? name : `${name}.${SEPOLIA.ensParent}`;
   const [addr, exp] = await Promise.all([ensAddr(full), expiryOf(full)]);
   console.log(`${full}  ${ENSAPP(full)}  page ${PAGE(`/${full}`)}`);
   if (!addr) return console.log('  does not resolve');
@@ -581,10 +706,10 @@ async function cmdWatch(): Promise<void> {
 // ---- main --------------------------------------------------------------------------------
 
 const [cmd, arg] = process.argv.slice(2);
-const commands: Record<string, (a?: string) => Promise<void>> = { who: cmdWho, accounts: cmdAccounts, bet: cmdBet, agent: cmdAgent, titles: cmdTitles, tx: cmdTx, watch: cmdWatch };
+const commands: Record<string, (a?: string) => Promise<void>> = { who: cmdWho, accounts: cmdAccounts, bet: cmdBet, agent: cmdAgent, tree: cmdTree, titles: cmdTitles, tx: cmdTx, watch: cmdWatch };
 const fn = cmd ? commands[cmd] : undefined;
 if (!fn) {
-  console.log('usage: pnpm exec tsx scripts/check.ts <who <name> | accounts | bet [id|latest] | agent <label> | titles | tx <hash> | watch>');
+  console.log('usage: pnpm exec tsx scripts/check.ts <who <name> | accounts | bet [id|latest] | agent <label> | tree <name> | titles | tx <hash> | watch>');
   process.exit(1);
 }
 await fn(arg);

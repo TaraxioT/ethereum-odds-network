@@ -5,7 +5,7 @@
 
 import { formatUsd } from '../../core/money';
 import type { AgentSettings, Family } from './records';
-import { FAMILY_LABEL } from './roster';
+import { FAMILY_LABEL, HOUSE_LABEL } from './roster';
 
 /** Keep line: a specialist with at least BAR_BETS settled bets and a net under BAR_NET is pruned. */
 export const BAR_BETS = 10;
@@ -84,7 +84,7 @@ export function planSpawn(members: MemberView[], demand: Map<Family, number>, fo
     kind: 'spawn',
     family,
     settings: { family, margin: DEFAULT_MARGIN[family], maxPot: 10 },
-    parent: 'house',
+    parent: HOUSE_LABEL,
     reason: `${n} ${n === 1 ? 'take' : 'takes'} on ${family} questions in the last 30 minutes and no specialist for them.`,
   };
 }
@@ -103,8 +103,8 @@ export function planPrune(members: MemberView[], forced: boolean, now: number): 
   const settled = pick.won + pick.lost;
   const hours = Math.max(1, Math.round((now - pick.spawnedAt) / 3_600_000));
   const reason = below
-    ? `Net ${formatUsd(pick.net)} over ${settled} settled bets, below the keep line. Its name is not renewed and its funds go back to the house.`
-    : `Weakest specialist at review: net ${formatUsd(pick.net)} over ${settled} settled ${settled === 1 ? 'bet' : 'bets'} in about ${hours} ${hours === 1 ? 'hour' : 'hours'}${settled === 0 && pick.activity !== undefined ? `, ${pick.activity} ${pick.activity === 1 ? 'action' : 'actions'} in the last hour` : ''}. Its name is not renewed and its funds go back to the house.`;
+    ? `Net ${formatUsd(pick.net)} over ${settled} settled bets, below the keep line. Its name is not renewed and its funds go back to the desk agent.`
+    : `Weakest specialist at review: net ${formatUsd(pick.net)} over ${settled} settled ${settled === 1 ? 'bet' : 'bets'} in about ${hours} ${hours === 1 ? 'hour' : 'hours'}${settled === 0 && pick.activity !== undefined ? `, ${pick.activity} ${pick.activity === 1 ? 'action' : 'actions'} in the last hour` : ''}. Its name is not renewed and its funds go back to the desk agent.`;
   return { kind: 'prune', label: pick.label, reason };
 }
 
@@ -148,5 +148,5 @@ export function nextForcedStep(plan: Plan | null, step: number): number {
 
 /** Label stem for a spawn or a copy. */
 export function stemFor(plan: SpawnPlan | CopyPlan): string {
-  return plan.kind === 'spawn' ? FAMILY_LABEL[plan.family] : plan.from.replace(/-\d+$/, '');
+  return plan.kind === 'spawn' ? FAMILY_LABEL[plan.family] : plan.from.split('.')[0]!.replace(/-\d+$/, '');
 }

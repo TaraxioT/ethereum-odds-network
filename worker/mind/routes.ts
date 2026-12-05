@@ -21,8 +21,9 @@ import { lineageWithRecords, loadBook } from '../book';
 import { liveSnapshot, snapshot } from '../snapshot';
 
 const isLive = (env: Env) => env.DATA === 'live';
-const qualify = (n: string) => (n.includes('.') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
-const label = (name: string) => name.split('.')[0]!;
+const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
+/** The stored label: the name below the parent ("targets.agent" for targets.agent.oddsdesk.eth). */
+const label = (name: string) => (name.endsWith(`.${SEPOLIA.ensParent}`) ? name.slice(0, -`.${SEPOLIA.ensParent}`.length) : name);
 
 async function isAgent(env: Env, name: string): Promise<boolean> {
   if (!isLive(env)) return !!buildFixtureMinds(Date.now()).minds[label(name)];

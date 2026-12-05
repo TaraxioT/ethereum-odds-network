@@ -285,8 +285,10 @@ export interface ConnectResponse {
   agent: OwnAgent | null;
   /** Suggested labels for a new agent name. */
   suggestions: string[];
-  /** Where agent names go, e.g. "agent.oddsdesk.eth". */
+  /** Where the person's agent name goes: their own name, e.g. "leo.oddsdesk.eth" (D62). */
   agentParent?: string;
+  /** The exact name the person's one agent gets, e.g. "agent.leo.oddsdesk.eth" (D62). */
+  agentName?: string;
   /** Connect commands that sign in through the browser (OAuth), no token to paste. */
   commands?: { claude: string; codex: string[] };
 }
@@ -319,7 +321,8 @@ export interface TokenResponse {
 
 /** POST /api/agents */
 export interface ClaimAgentRequest {
-  label: string;
+  /** Ignored since D62: a person's one agent is always agent.<person>.<parent>. */
+  label?: string;
 }
 
 /** POST /api/agents/:name/fund */

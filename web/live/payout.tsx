@@ -5,7 +5,7 @@
 // browser sends the steps, sponsored and with no pop-up, then reports the hashes).
 
 import { useEffect, useState } from 'react';
-import type { PaymentPreferenceResponse, PayoutResponse } from '../../core/api';
+import type { PaymentPreferenceResponse, PayoutResponse, SignStep } from '../../core/api';
 import { formatUsd } from '../../core/money';
 import type { Hex } from '../../core/types';
 import { announce } from '../components/Announcer';
@@ -102,6 +102,7 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
 
 /** "Paid in": the signed-in person's ENSIP-31 payment-preference on their own name, USDC or ETH on Sepolia. */
 export function PaidIn({ name }: { name: string }) {
+  const { api, config } = useWallet();
   const [pref, setPref] = useState<PaymentPreferenceResponse | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -114,9 +115,15 @@ export function PaidIn({ name }: { name: string }) {
     if (!pref || pref.token === token) return;
     setBusy(true);
     try {
-      const r = await postJson<PaymentPreferenceResponse & { txHash: Hex }>('/api/me/payment-preference', { token });
-      setPref({ ...pref, token: r.token, source: r.source, raw: r.raw });
-      announce(`${name} now asks to be paid in ${r.token}: payment-preference written to ENS (${r.txHash.slice(0, 10)}…). Stakes and winnings follow it.`);
+      const r = await postJson<PaymentPreferenceResponse & { txHash?: Hex; steps?: SignStep[] }>('/api/me/payment-preference', { token });
+      let hash = r.txHash;
+      // D63: the network no longer holds record rights on your name; your own wallet writes it (sponsored, no pop-up).
+      if (r.steps?.length) {
+        if (!api) throw new Error('your wallet is not ready yet');
+        hash = (await api.sendSteps(config?.chainId ?? 11155111, r.steps)).at(-1);
+      }
+      setPref({ ...pref, token, ...(r.source ? { source: r.source } : {}), ...(r.raw ? { raw: r.raw } : {}) });
+      announce(`${name} now asks to be paid in ${token}: payment-preference written to ENS${hash ? ` (${hash.slice(0, 10)}…)` : ''}. Stakes and winnings follow it.`);
     } catch (err) {
       announce(`Not changed: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
     } finally {

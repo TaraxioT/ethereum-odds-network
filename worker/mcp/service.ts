@@ -178,7 +178,7 @@ async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
 
 /** Fixtures: the house agent posts a fresh quote on this question now (2-minute expiry). */
 async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: bigint): Promise<Offer> {
-  const house = fixtureParty('house', 'agent');
+  const house = fixtureParty('agent', 'agent');
   return mutate(env, (state, nextSeq) => {
     const now = state.now;
     const chance = fairChance(q, minutes, (s) => state.price(s, now));

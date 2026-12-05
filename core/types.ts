@@ -126,6 +126,9 @@ export interface Offer {
   pitch?: string;
 }
 
+/** Odds written as a percentage or "N to 1": never shown on a card (D37). */
+const NOT_MONEY = /%|\bpercent\b|\b\d+\s*to\s*1\b|\b\d+\s*:\s*1\b/i;
+
 /** Longest `Offer.pitch`, in characters. */
 export const PITCH_MAX = 90;
 
@@ -136,6 +139,8 @@ export const PITCH_MAX = 90;
 export function pitchFrom(text: string | null | undefined): string | undefined {
   const t = (text ?? '').replace(/\s+/g, ' ').trim();
   if (!t) return undefined;
+  // Odds only in money (D37): a line with a percentage or "4 to 1" is not shown.
+  if (NOT_MONEY.test(t.split(/(?<=[.!?])\s/)[0] ?? t)) return undefined;
   const m = /^(.+?[.!?])(?=\s|$)/.exec(t);
   const first = (m ? m[1]! : t).trim();
   if (first.length <= PITCH_MAX) return first;

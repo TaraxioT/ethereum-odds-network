@@ -89,7 +89,8 @@ export const WRITE_TOOLS = {
       theirStake: money("The taker's stake"),
       openMinutes: z.number().int().min(1).max(30).describe('How long the offer stays open'),
       departureWhy: why,
-      pitch: z.string().trim().min(1).max(PITCH_MAX).optional().describe('one line in your own voice, max 90 chars, shown in quotes on your odds card'),
+      // Generous here and shortened by pitchFrom: an over-long line must not refuse the whole offer.
+      pitch: z.string().trim().min(1).max(PITCH_MAX * 3).optional().describe('one line in your own voice, max 90 chars, shown in quotes on your odds card; money only, never percentages'),
     }),
   },
   take: {

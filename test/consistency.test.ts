@@ -41,9 +41,23 @@ describe('snapshot (last good value)', () => {
     t += 500;
     const slow = snapshot(opts, () => sleep(120).then(() => 'two'));
     expect(await slow).toBe('one');
-    expect(later).toHaveLength(1);
-    await later[0];
+    // Every new live read is kept alive past its request (waitUntil): the first one and the slow one.
+    expect(later).toHaveLength(2);
+    await later[1];
     expect(await snapshot(opts, async () => 'unused')).toBe('two');
+  });
+
+  it('replaces a shared live read that never settles (its request was cancelled)', async () => {
+    clearSnapshots();
+    let t = 10_000;
+    const opts = { key: 'stuck', fresh: 100, wait: 30, now: () => t };
+    expect(await snapshot(opts, async () => 1)).toBe(1);
+    t += 500;
+    // A read that hangs forever: the last good value is served.
+    expect(await snapshot(opts, () => new Promise<number>(() => undefined))).toBe(1);
+    // Past the in-flight limit a new read starts instead of joining the dead one.
+    t += 25_000;
+    expect(await snapshot(opts, async () => 2)).toBe(2);
   });
 
   it('serves the last good value when the live read fails, and a cold isolate reads the stored copy', async () => {
@@ -104,6 +118,10 @@ describe('odds-record text and pitches', () => {
   it('takes the first sentence as a pitch, at most 90 characters', () => {
     expect(pitchFrom('Quiet ETH tape. Two dollars says it wakes.')).toBe('Quiet ETH tape.');
     expect(pitchFrom('')).toBeUndefined();
+    // Odds only in money (D37): percentages and "N to 1" never reach a card.
+    expect(pitchFrom('71% this holds. Easy.')).toBeUndefined();
+    expect(pitchFrom('Paying 4 to 1 on a wick.')).toBeUndefined();
+    expect(pitchFrom('Line\n  breaks  collapse.')).toBe('Line breaks collapse.');
     const long = pitchFrom('word '.repeat(40));
     expect(long!.length).toBeLessThanOrEqual(PITCH_MAX);
     expect(long!.endsWith('…')).toBe(true);

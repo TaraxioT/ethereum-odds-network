@@ -48,7 +48,7 @@ export class Directory {
     if (!this.recs.has(a)) {
       const name = this.nameRow(a)?.name;
       const byName = name ? this.sql.exec<{ text: string | null }>('SELECT text FROM name_records WHERE name = ?', name).toArray()[0] : undefined;
-      this.recs.set(a, byName ? byName.text : (this.sql.exec<{ text: string }>('SELECT text FROM records WHERE address = ?', a).toArray()[0]?.text ?? null));
+      this.recs.set(a, byName?.text ?? this.sql.exec<{ text: string }>('SELECT text FROM records WHERE address = ?', a).toArray()[0]?.text ?? null);
     }
     return this.recs.get(a) ?? null;
   }

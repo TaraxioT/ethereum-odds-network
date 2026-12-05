@@ -36,7 +36,9 @@ interface Entry {
 }
 
 const mem = new Map<string, Entry>();
-const inflight = new Map<string, Promise<unknown>>();
+const inflight = new Map<string, { started: number; p: Promise<unknown> }>();
+/** A shared live read older than this is presumed dead (its request was cancelled) and replaced. */
+const INFLIGHT_MAX_MS = 20_000;
 
 /** Forget every snapshot held by this isolate (tests). */
 export function clearSnapshots(): void {
@@ -61,16 +63,22 @@ export async function snapshot<T>(opts: SnapshotOptions, load: () => Promise<T>)
   }
   if (entry && now() - entry.at < opts.fresh) return entry.value as T;
 
-  let p = inflight.get(opts.key) as Promise<T> | undefined;
+  const running = inflight.get(opts.key);
+  let p = running && now() - running.started < INFLIGHT_MAX_MS ? (running.p as Promise<T>) : undefined;
   if (!p) {
-    p = (async () => {
+    const mine: Promise<T> = (async () => {
       const value = await load();
       const at = now();
       mem.set(opts.key, { at, value });
       if (opts.store) await opts.store.put(opts.key, at, JSON.stringify(value)).catch(() => undefined);
       return value;
-    })().finally(() => inflight.delete(opts.key));
-    inflight.set(opts.key, p);
+    })().finally(() => {
+      if (inflight.get(opts.key)?.p === mine) inflight.delete(opts.key);
+    });
+    p = mine;
+    inflight.set(opts.key, { started: now(), p });
+    // Keep the shared read alive past this request even if the client goes away.
+    opts.waitUntil?.(mine.catch(() => undefined));
   }
   if (!entry) return p;
 
@@ -81,10 +89,7 @@ export async function snapshot<T>(opts: SnapshotOptions, load: () => Promise<T>)
   });
   try {
     const r = await Promise.race([p.then((v) => ({ v })), timeout]);
-    if (r === 'timeout') {
-      opts.waitUntil?.(p.catch(() => undefined));
-      return last;
-    }
+    if (r === 'timeout') return last;
     return r.v;
   } catch (err) {
     console.warn(JSON.stringify({ msg: 'snapshot: live read failed, serving the last good value', key: opts.key, error: String(err).slice(0, 200) }));
@@ -92,6 +97,17 @@ export async function snapshot<T>(opts: SnapshotOptions, load: () => Promise<T>)
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Resolve within `ms` or reject (so a partial read is never stored as the last good value). */
+export function withinOrThrow<T>(ms: number, p: Promise<T>, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    p,
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} took longer than ${ms} ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 
 /** Resolve within `ms` or fall back to `fallback` (the read keeps running). */

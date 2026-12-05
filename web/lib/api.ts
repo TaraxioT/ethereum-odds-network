@@ -35,6 +35,9 @@ export async function postJson<T>(url: string, body: unknown): Promise<T> {
   );
 }
 
+/** The longest one useLive request may take before it is abandoned and the next refresh may run. */
+const REQUEST_DEADLINE_MS = 20_000;
+
 export type Load<T> =
   | { state: 'loading' }
   | { state: 'ready'; value: T }
@@ -57,7 +60,9 @@ export function useLive<T>(url: string | null, refreshMs = 15_000): Load<T> & { 
     if (!url) return;
     const f = singleFlight(async (signal) => {
       try {
-        const value = await getJson<T>(url, signal);
+        // Each run has its own deadline, so a request that never settles (a sleeping laptop, a hung
+        // server) cannot hold every later refresh behind it.
+        const value = await getJson<T>(url, AbortSignal.any([signal, AbortSignal.timeout(REQUEST_DEADLINE_MS)]));
         if (!signal.aborted) setLoad({ state: 'ready', value });
       } catch (err: unknown) {
         if (signal.aborted) return;

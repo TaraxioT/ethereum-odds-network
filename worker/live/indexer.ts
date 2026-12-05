@@ -407,7 +407,10 @@ export class Indexer {
       .toArray();
     for (const r of due) {
       const text = await this.chain.text(r.name, 'odds-record');
-      this.sql.exec('INSERT OR REPLACE INTO name_records (name, text, read_at) VALUES (?, ?, ?)', r.name, text, now);
+      // A name that stopped resolving reads null: keep the last text it had (only the read time moves),
+      // so the board and the fleet keep showing the same record.
+      if (text === null) this.sql.exec('UPDATE name_records SET read_at = ? WHERE name = ?', now, r.name);
+      else this.sql.exec('INSERT OR REPLACE INTO name_records (name, text, read_at) VALUES (?, ?, ?)', r.name, text, now);
     }
   }
 

@@ -19,19 +19,24 @@ import { json } from './http';
 import { isLive } from './live/actions';
 import { LIVE_LOG_NAME } from './durable/event-log';
 import { cachedTitles } from './names/titles';
-import { liveSnapshot, snapshot, within } from './snapshot';
+import { liveSnapshot, snapshot, within, withinOrThrow } from './snapshot';
 
 /** Journal entries per agent on the Grid (each agent's Disc shows its whole journal). */
 const PER_AGENT = 15;
 /** How long one part of the Grid (a mind, the Agents object) may take before it is left out of this read. */
 const PART_MS = 4_000;
 
-async function liveGrid(env: Env, ctx?: ExecutionContext): Promise<GridResponse> {
+/**
+ * `strict`: a busy Agents object fails the read (the snapshot then serves the last good Grid
+ * instead of storing an empty one). Lenient reads (nothing stored yet) leave those parts empty.
+ */
+async function liveGrid(env: Env, ctx?: ExecutionContext, strict = true): Promise<GridResponse> {
   const agents = env.AGENTS.getByName(AGENTS_NAME);
+  const part = <T,>(p: Promise<T>, empty: T, what: string) => (strict ? withinOrThrow(PART_MS, p, what) : within(PART_MS, p, empty));
   const [callouts, lineage, roster] = await Promise.all([
-    within(PART_MS, agents.calloutsAt(100).then((x) => [...x]), []),
-    within(PART_MS, agents.lineage().then((x) => [...x]), [] as LineageNode[]),
-    within(PART_MS, agents.mindRoster().then((x) => [...x]), []),
+    part(agents.calloutsAt(100).then((x) => [...x]), [], 'callouts'),
+    part(agents.lineage().then((x) => [...x]), [] as LineageNode[], 'lineage'),
+    part(agents.mindRoster().then((x) => [...x]), [], 'roster'),
   ]);
   const journals = await Promise.all(
     roster.filter((a) => a.ready && a.status !== 'pruned').map((a) => within(PART_MS, env.MINDS.getByName(a.name).journalEntries(PER_AGENT), [] as JournalEntry[])),
@@ -64,7 +69,7 @@ async function liveGrid(env: Env, ctx?: ExecutionContext): Promise<GridResponse>
  */
 export async function getGrid(env: Env, ctx?: ExecutionContext): Promise<Response> {
   if (isLive(env)) {
-    const grid = await snapshot(liveSnapshot(env, ctx, 'grid', 5_000), () => liveGrid(env, ctx));
+    const grid = await snapshot(liveSnapshot(env, ctx, 'grid', 5_000), () => liveGrid(env, ctx)).catch(() => liveGrid(env, ctx, false));
     return json({ ...grid, now: Date.now() } satisfies GridResponse);
   }
   return run(env, async () => {

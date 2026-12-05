@@ -82,7 +82,7 @@ export async function readTitles(env: Env): Promise<Title[]> {
  * the snapshot shows as vacant at once.
  */
 export async function cachedTitles(env: Env, ctx?: ExecutionContext): Promise<Title[]> {
-  const titles = await snapshot(liveSnapshot(env, ctx, 'titles', 60_000), () => readTitles(env));
+  const titles = await snapshot(liveSnapshot(env, ctx, 'titles', 10_000), () => readTitles(env));
   const now = Date.now();
   return titles.map((t) => (t.holder && t.expiresAt <= now ? { ...t, holder: null } : t));
 }

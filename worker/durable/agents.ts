@@ -1261,7 +1261,8 @@ export class Agents extends DurableObject<Env> {
         const reg = m.registry ?? cached?.get(m.label) ?? (await registryState(this.env, m.label).catch(() => null));
         if (!reg) return;
         if ('state' in reg) {
-          out.set(m.label, reg);
+          // From the cache: a lease that has ended since is lapsed, not "left to expire".
+          out.set(m.label, reg.state === 'left to expire' && reg.endsAt !== null && reg.endsAt <= t ? { state: 'lapsed', endsAt: reg.endsAt } : reg);
           return;
         }
         const endsAt = reg.expiry > 0 ? reg.expiry * 1000 : null;
@@ -1269,7 +1270,8 @@ export class Agents extends DurableObject<Env> {
         out.set(m.label, { state, endsAt });
       }),
     );
-    this.nameStateCache = { at: t, states: out };
+    // Keep the cache's own age when it served any entry, so it expires 60 s after the registry was read.
+    this.nameStateCache = { at: cached ? this.nameStateCache!.at : t, states: out };
     return out;
   }
 

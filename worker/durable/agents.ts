@@ -107,6 +107,7 @@ export class Agents extends DurableObject<Env> {
   private feeBps = 100;
   private ticking = false;
   private fleetCache: { at: number; body: FleetResponse } | null = null;
+  private pendingApproval = new Set<string>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -354,6 +355,7 @@ export class Agents extends DurableObject<Env> {
   /** Send calls from an agent's key, then read the new offer id (OfferPosted by this agent) from the receipt. */
   private async sendOffer(r: AgentRow, calls: Call[]): Promise<{ offerId: number; hash: Hex }> {
     const sent = await sendAs(this.env, r.idx, calls);
+    await this.noteApproval(r);
     const last = sent[sent.length - 1]!;
     const receipt = await publicClient(this.env).getTransactionReceipt({ hash: last.hash });
     for (const log of receipt.logs) {
@@ -368,10 +370,16 @@ export class Agents extends DurableObject<Env> {
     throw new Error('no OfferPosted in the receipt');
   }
 
+  /** The one-time USDC approval, if still needed; logged once it has been sent. */
   private async approvals(r: AgentRow, amount: bigint): Promise<Call[]> {
     const calls = await approvalCalls(this.env, this.address(r), amount);
-    if (calls.length > 0) await this.act(r.label, 'approve', 'Approved the odds contract to move its USDC (once), so it can post, take and side-bet.');
+    if (calls.length > 0) this.pendingApproval.add(r.label);
     return calls;
+  }
+
+  private async noteApproval(r: AgentRow): Promise<void> {
+    if (!this.pendingApproval.delete(r.label)) return;
+    await this.act(r.label, 'approve', 'Approved the odds contract to move its USDC (once), so it can post, take and side-bet.');
   }
 
   private async runAgent(
@@ -473,6 +481,7 @@ export class Agents extends DurableObject<Env> {
           ...(await this.approvals(r, take.amount)),
           { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, take.amount] }), label: 'take' },
         ]);
+        await this.noteApproval(r);
         await this.act(r.label, 'take', take.reason);
       } catch (err) {
         await this.fail(r.label, `take ${take.offerId}`, err);
@@ -487,6 +496,7 @@ export class Agents extends DurableObject<Env> {
           ...(await this.approvals(r, side.amount)),
           { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, side.onYes, side.amount] }), label: 'sideBet' },
         ]);
+        await this.noteApproval(r);
         this.sql.exec('INSERT OR IGNORE INTO side_bets (bet_id, label, on_yes, amount) VALUES (?, ?, ?, ?)', Number(id), r.label, side.onYes ? 1 : 0, side.amount.toString());
         await this.act(r.label, 'side-bet', side.reason);
       } catch (err) {

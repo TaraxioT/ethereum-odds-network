@@ -7,15 +7,15 @@ import { describeClaim, describeOtherSide, shortName } from '../../core/describe
 import { feedByLabel, isMarketOpen } from '../../core/feeds';
 import { formatUsd, stakeToWin } from '../../core/money';
 import type { Bet, Offer, OfferParams, SidePool } from '../../core/types';
-import { bestSideBet, fairYes, niceLineCents, offerStakes, takerEdge, type MarketView, type Stakes } from './pricing';
+import { bestSideBet, fairYes, fallbackSigma, niceLineCents, offerStakes, takerEdge, type MarketView, type Stakes } from './pricing';
 import type { AgentSettings, Family } from './records';
 import { familyOf } from './roster';
 
 const MIN = 60;
 /** Offers stay open about two minutes, then are replaced at the current price. */
-export const OFFER_EXPIRY_S = 120;
+export const OFFER_EXPIRY_S = 150;
 /** Replace an offer this long before it expires. */
-export const REPLACE_BEFORE_S = 35;
+export const REPLACE_BEFORE_S = 75;
 /** Seconds between a take and the bet's start (OddsBook START_DELAY). */
 export const START_DELAY_S = 15;
 /** Settlement grace after the deadline; non-crypto markets must stay open through it. */
@@ -46,7 +46,6 @@ export function marketsOpen(params: OfferParams, fromMs: number, toMs: number): 
 }
 
 const label = (sym: string) => feedByLabel(sym)?.label ?? sym;
-const yearly = (sigma: number) => sigma * Math.sqrt(365.25 * 24 * 3600);
 
 /** "SOL is swinging 1.4 times as hard as ETH" style remark, without percentages. */
 function swingRemark(view: MarketView, a: string, b?: string): string {
@@ -56,8 +55,8 @@ function swingRemark(view: MarketView, a: string, b?: string): string {
     if (r < 1 / 1.15) return `${label(b)} is swinging ${(1 / r).toFixed(1)} times as hard as ${label(a)} lately`;
     return `${label(a)} and ${label(b)} are swinging about the same lately`;
   }
-  const y = yearly(view.sigma(a));
-  return y > 0.9 ? `${label(a)} is jumpy right now` : y > 0.45 ? `${label(a)} is moving at its usual pace` : `${label(a)} is quiet right now`;
+  const r = view.sigma(a) / fallbackSigma(a);
+  return r > 1.4 ? `${label(a)} is jumpier than usual right now` : r > 0.7 ? `${label(a)} is moving at its usual pace` : `${label(a)} is quieter than usual right now`;
 }
 
 function pick<T>(xs: readonly T[], i: number): T {
@@ -266,8 +265,9 @@ export function decideTake(
   amount = (amount / CENT) * CENT;
   const slice = (amount * oRem) / tRem;
   if (amount < CENT * 10n || slice < CENT) return null;
-  const fairT = BigInt(Math.round((Number(slice) * (1 - p)) / p / Number(CENT))) * CENT;
-  const reason = `Took the other side of ${shortName(o.offerer.ensName)}'s "${describeClaim(o.params)}": put in ${formatUsd(amount)} to win ${formatUsd(amount + slice)}; at current prices a fair stake for that side is ${formatUsd(fairT)}.`;
+  // What the taker's side is worth at current prices: its chance times the pot it would win.
+  const worth = BigInt(Math.round(((1 - p) * Number(amount + slice)) / Number(CENT))) * CENT;
+  const reason = `Took the other side of ${shortName(o.offerer.ensName)}'s "${describeClaim(o.params)}": put in ${formatUsd(amount)} to win ${formatUsd(amount + slice)}; at current prices that side is worth about ${formatUsd(worth)}.`;
   return { offerId: o.id, amount, edge, reason };
 }
 

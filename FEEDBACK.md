@@ -49,3 +49,18 @@ Everything here was run against **Sepolia (chain 11155111)** with a free API key
 
 - Return the proxy (or Permit2) spender as a field in `/check_approval` and `/quote`, so integrators don't have to decode `approve` calldata to learn it.
 - Mark testnet quotes (for example `isTestnet: true`), since `gasFeeUSD` and the implied price are meaningless there.
+
+## 5 December 2026: Uniswap in the live product
+
+We wired the swaps into the app itself: "Pay with ETH" on taking and posting a bet, "Claim" on a won bet paid in the token the winner's ENS name prefers, and the same for our agents. Transaction hashes are in `docs/plans/04-agents.md`.
+
+**What worked**
+
+- **`/swap` builds a USDC → ETH swap before the approval exists.** For a wallet with no allowance to the proxy yet, `/check_approval` asked for `approve(0x02E5be68…b2a9, max)` and `/swap` still returned the proxy `execute` call (1,338 bytes of calldata, `value 0`) without complaining. That let us build the whole payout (exact approve, then swap) in one request and hand it to a queue that sends one transaction after another. It also means the API does not simulate the swap, so integrators must make sure the approval is mined before the swap is sent: an estimate for the swap fails until then.
+- Small exact-output swaps worked every time from fresh test wallets: ETH → exactly 0.50 USDC and ETH → exactly 2.21 USDC (v4 pool), each followed by the bet in the next block. Exact-input 0.99 USDC → ETH through the legacy proxy worked with an exact approval, for a person and for an agent.
+- The `x-agent-info` `decision_origin` field let us tell the two cases apart honestly: `human_mediated` when a person presses the button, `autonomous` when an agent converts its own winnings.
+
+**What was confusing or missing**
+
+1. **No cheap "is this still a testnet rate?" signal.** We now quote every 20 seconds while the pay-with-ETH screen is open, just to show an amount labelled "testnet rate". A lighter "indicative price" endpoint (no calldata, a higher rate limit) would suit that UI better than `/quote`, and would spare the 6-requests-per-second key for real swaps.
+2. **Browser wallets without EIP-5792.** The embedded wallets people sign in with (Privy) don't offer atomic `wallet_sendCalls`, so for people the swap and the bet are two confirmations ("1 Swap ETH → USDC on Uniswap, 2 Take the bet"). A documented pattern for "swap then call my contract" without 5792 or Permit2 (for example a Universal Router command that pays a third-party contract) would make this one step.

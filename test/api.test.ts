@@ -14,7 +14,13 @@ describe('/api/health', () => {
       data: 'fixtures',
       network: 'sepolia',
       chainId: 11155111,
-      contracts: {},
+      contracts: {
+        oddsBook: '0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363',
+        headToHeadSource: '0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C',
+        atTimeSource: '0x3eff6087a021844025F37a78Ba6d88a67193E197',
+        touchSource: '0x241ac4Ac3c69FCd025621F1d1aCdAA9FEB9dfEe7',
+        ensRecordHook: '0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e',
+      },
       ensParent: 'odds-zzcvgh.eth',
     });
     expect(body.rpcBlock === null || typeof body.rpcBlock === 'number').toBe(true);

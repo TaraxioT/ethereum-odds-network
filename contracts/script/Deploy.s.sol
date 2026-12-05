@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {Script, console2} from "forge-std/Script.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {IPyth} from "@pythnetwork/pyth-sdk-solidity/IPyth.sol";
+
+import {OddsBook} from "../src/OddsBook.sol";
+import {PythHeadToHeadSource} from "../src/sources/PythHeadToHeadSource.sol";
+import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
+import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
+import {EnsRecordHook} from "../src/hooks/EnsRecordHook.sol";
+
+/// @notice Deploys OddsBook, the three Pyth sources and the ENS record hook to Sepolia, allow-lists and funds the
+/// sources, sets the hook and links the house agent's address to its own resolver. The resolver role grant
+/// (`grantSetterRoles` for `odds-record`) is a separate `cast send` from the resolver admin.
+///
+/// forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL --account sepolia-deployer --password '' --broadcast --slow
+contract Deploy is Script {
+    IERC20 constant USDC = IERC20(0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238); // Circle, 6 decimals
+    IPyth constant PYTH = IPyth(0xDd24F84d36BF92C65F92307595335bdFab5Bbd21);
+    address constant HOUSE = 0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C;
+    address constant HOUSE_RESOLVER = 0x3a1699768416456870499294554da8654C824789;
+    bytes constant HOUSE_DNS = hex"05686f7573650b6f6464732d7a7a637667680365746800"; // house.odds-zzcvgh.eth
+
+    uint16 constant FEE_BPS = 100;
+    uint256 constant MAX_POT = 100e6; // 100 USDC
+    /// Sepolia charges 2-4x mainnet gas for new storage (EIP-8037): a first `odds-record` write is ~157k gas
+    /// plus ~98k for the hook's first stats slot. 500k leaves room; unused gas is not charged.
+    uint256 constant HOOK_GAS = 500_000;
+    uint64 constant GRACE = 600; // 10 minutes
+    uint256 constant FLOAT = 0.001 ether;
+
+    function run() external {
+        vm.startBroadcast();
+        (, address deployer,) = vm.readCallers(); // the broadcasting account
+
+        OddsBook book = new OddsBook(USDC, deployer, deployer, FEE_BPS, MAX_POT, HOOK_GAS);
+        PythHeadToHeadSource h2h = new PythHeadToHeadSource(PYTH, address(book), GRACE);
+        PythAtTimeSource atTime = new PythAtTimeSource(PYTH, address(book), GRACE);
+        PythTouchSource touch = new PythTouchSource(PYTH, address(book), GRACE);
+        EnsRecordHook hook = new EnsRecordHook(address(book), deployer);
+
+        book.setSource(address(h2h), true);
+        book.setSource(address(atTime), true);
+        book.setSource(address(touch), true);
+        h2h.fund{value: FLOAT}();
+        atTime.fund{value: FLOAT}();
+        touch.fund{value: FLOAT}();
+        book.setRecordHook(hook);
+        hook.link(HOUSE, HOUSE_RESOLVER, HOUSE_DNS);
+
+        vm.stopBroadcast();
+
+        console2.log("oddsBook", address(book));
+        console2.log("headToHeadSource", address(h2h));
+        console2.log("atTimeSource", address(atTime));
+        console2.log("touchSource", address(touch));
+        console2.log("ensRecordHook", address(hook));
+    }
+}

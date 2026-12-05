@@ -134,6 +134,23 @@ export class TxSender extends DurableObject<Env> {
     this.queue = run.catch(() => undefined);
     return run;
   }
+
+  // Small notes kept with the instance (e.g. which payouts were converted, in `payouts:<address>`).
+  async note(key: string): Promise<string | null> {
+    return (await this.ctx.storage.get<string>(`note:${key}`)) ?? null;
+  }
+  async setNote(key: string, value: string): Promise<void> {
+    await this.ctx.storage.put(`note:${key}`, value);
+  }
+  /** Marks `key` pending; false if it already had a note (another request got there first). */
+  async claimNote(key: string): Promise<boolean> {
+    if ((await this.ctx.storage.get(`note:${key}`)) !== undefined) return false;
+    await this.ctx.storage.put(`note:${key}`, 'pending');
+    return true;
+  }
+  async clearNote(key: string): Promise<void> {
+    await this.ctx.storage.delete(`note:${key}`);
+  }
 }
 
 /** Send `calls` from the Worker-held key at `keyIndex`. Errors come back as TxError-shaped messages. */

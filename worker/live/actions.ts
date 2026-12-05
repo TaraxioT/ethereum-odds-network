@@ -14,7 +14,8 @@ import { error, json } from '../http';
 import { partyOf } from '../session';
 import { publicClient } from './clients';
 import { ensAddress } from './ens';
-import { BadRequest, betKey, buildOfferInput, chainId, checkClaim, checkSide, checkTake, offerKey } from './params';
+import { BadRequest, betKey, buildOfferInput, chainId, checkClaim, checkPay, checkSide, checkTake, offerKey, type Pay } from './params';
+import { checkSwapTx, planEthSwap } from './pay';
 import { approvalCalls, revertReason, sendAs, type Call } from './tx';
 
 interface Planned {
@@ -22,6 +23,8 @@ interface Planned {
   call: Call;
   /** USDC the call pulls from the sender (0 for cancel and claim). */
   spend: bigint;
+  /** "eth": swap ETH to exactly `spend` USDC through Uniswap first. */
+  pay?: Pay;
 }
 
 async function readBody(request: Request): Promise<unknown> {
@@ -100,20 +103,22 @@ async function execute(request: Request, env: Env, plan: (user: Party) => Promis
     const { session, user } = signedIn(request, env);
     const p = await plan(user);
     const pc = publicClient(env);
-    if (p.spend > 0n) {
+    const swap = p.pay === 'eth' && p.spend > 0n ? await planEthSwap(env, user.address, p.spend) : null;
+    if (p.spend > 0n && !swap) {
       const balance = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
       if (balance < p.spend) return error(409, `not enough USDC: you have ${Number(balance) / 1e6}, this needs ${Number(p.spend) / 1e6}`);
     }
     const approve = await approvalCalls(env, user.address, p.spend);
 
     if (session.k === 'test') {
-      const sent = await sendAs(env, KEY_INDEX.testUser(session.n), [...approve, p.call]);
+      const sent = await sendAs(env, KEY_INDEX.testUser(session.n), [...(swap ? [swap.call] : []), ...approve, p.call]);
       const body = await describeTx(env, sent.at(-1)!.hash);
+      if (swap) body.swap = { ...swap.info, txHash: sent[0]!.hash };
       return json(body, { status: p.action === 'post' || p.action === 'take' || p.action === 'side' ? 201 : 200 });
     }
 
     // Privy: simulate when no approval is pending (with one pending, the call would fail on allowance).
-    if (approve.length === 0) {
+    if (approve.length === 0 && !swap) {
       try {
         await pc.call({ account: user.address, to: p.call.to, data: p.call.data });
       } catch (err) {
@@ -126,6 +131,7 @@ async function execute(request: Request, env: Env, plan: (user: Party) => Promis
       to: p.call.to,
       data: p.call.data,
       ...(approve[0] ? { approve: { to: approve[0].to, data: approve[0].data } } : {}),
+      ...(swap ? { steps: [swap.step], swap: swap.info } : {}),
     };
     return json({ ok: true, sign });
   } catch (err) {
@@ -159,6 +165,7 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
     return {
       action: 'post',
       spend: input.offererStake,
+      pay: checkPay(body),
       call: bookCall('postOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [input] })),
     };
   });
@@ -168,8 +175,8 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
 export function liveTakeOffer(request: Request, env: Env, id: string): Promise<Response> {
   return execute(request, env, async () => {
     const offerId = needId(id, 'o');
-    const { amount } = checkTake(await readBody(request));
-    return { action: 'take', spend: amount, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
+    const { amount, pay } = checkTake(await readBody(request));
+    return { action: 'take', spend: amount, pay, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
   });
 }
 
@@ -214,6 +221,7 @@ export async function reportTx(request: Request, env: Env): Promise<Response> {
     const body = (await readBody(request)) as Partial<TxReport>;
     if (typeof body.hash !== 'string' || !/^0x[0-9a-fA-F]{64}$/.test(body.hash)) throw new BadRequest(400, 'hash must be a transaction hash');
     const res = await describeTx(env, body.hash as Hex, user.address);
+    if (body.swapHash !== undefined) res.swap = await checkSwapTx(env, body.swapHash, user.address, body.swap);
     return json(res);
   } catch (err) {
     if (err instanceof BadRequest) return error(err.status, err.message);

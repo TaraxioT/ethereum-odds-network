@@ -148,14 +148,14 @@ export interface OddsResult {
 }
 
 /** The quote RPC the house agent object exposes (S4D). Missing or failing means no quote. */
-async function houseQuote(env: Env, template: string, params: OfferParams): Promise<{ offerId: string } | null> {
+async function houseQuote(env: Env, template: string, params: OfferParams, durationS?: number): Promise<{ offerId: string } | null> {
   // Only call it once the house agent object has it (S4D); a missing RPC method throws.
   if (typeof (Agents.prototype as unknown as { quote?: unknown }).quote !== 'function') return null;
   try {
     // Agents.quote(params, durationS): the template travels inside params.
     void template;
     const stub = env.AGENTS.getByName(AGENTS_NAME) as unknown as { quote(p: OfferParams, durationS?: number): Promise<{ offerId: string } | null> };
-    const r = await stub.quote(params);
+    const r = await stub.quote(params, durationS);
     return r && typeof r.offerId === 'string' ? r : null;
   } catch (err) {
     console.log(JSON.stringify({ msg: 'house quote unavailable', error: String(err).slice(0, 200) }));
@@ -236,8 +236,9 @@ export async function getOdds(env: Env, caller: Caller, input: OddsInput): Promi
       next: `take_offer { offerId: "${ranked[0].id}" } to take it`,
     };
   }
-  // Nothing on the book: ask the house for a fresh short-expiry offer on the claim a taker can take (quotes are free).
-  const quoted = await houseQuote(env, q.template, q);
+  // Nothing on the book for this length: ask the house for a fresh short-expiry offer on the claim a taker
+  // can take, over the asked length (quotes are free).
+  const quoted = await houseQuote(env, q.template, q, minutes !== undefined ? Math.round(minutes * 60) : undefined);
   let offer: Offer | null = null;
   if (quoted) offer = isLive(env) ? await waitForLiveOffer(env, quoted.offerId) : ((await board(env)).offers.find((o) => o.id === quoted.offerId) ?? null);
   else if (!isLive(env)) offer = await fixturesQuote(env, q, minutes ?? 60, stake ?? 5_000_000n);

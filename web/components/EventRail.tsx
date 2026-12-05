@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import type { FeedResponse } from '../../core/api';
 import { describeQuestion, shortName, templateName } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
+import { isPublicEvent } from '../../core/public-events';
 import { formatUsd, payoutFor } from '../../core/money';
 import { useLive } from '../lib/api';
 import { useLiveStatus } from '../lib/live';
@@ -119,7 +120,7 @@ export function EventRail({ limit = 30 }: { limit?: number }) {
   const seen = useRef<Set<number> | null>(null);
   const fresh = useRef<Set<number>>(new Set());
 
-  const events = feed.state === 'ready' ? feed.value.events : [];
+  const events = feed.state === 'ready' ? feed.value.events.filter(isPublicEvent) : [];
   if (feed.state === 'ready') {
     if (seen.current === null) seen.current = new Set(events.map((e) => e.seq));
     for (const e of events) {

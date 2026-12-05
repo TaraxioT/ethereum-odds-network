@@ -25,6 +25,7 @@ import { labelTakenOnChain } from '../names/issue';
 import { derivedAccount, publicClient } from '../live/clients';
 import { encodeOfferParams } from '../live/params';
 import { approvalCalls, revertReason, sendAs, type Call } from '../live/tx';
+import { payoutForAgent, preferenceCall, winnerOf } from '../agents/payout';
 import { eventLogName } from './event-log';
 
 export const AGENTS_NAME = 'agents';
@@ -126,6 +127,7 @@ export class Agents extends DurableObject<Env> {
         bet_id INTEGER NOT NULL, label TEXT NOT NULL, on_yes INTEGER NOT NULL, amount TEXT NOT NULL, claimed INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (bet_id, label))`);
       this.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+      this.sql.exec('CREATE TABLE IF NOT EXISTS payouts (bet_id INTEGER PRIMARY KEY, label TEXT NOT NULL, token TEXT NOT NULL, at INTEGER NOT NULL)');
       this.sql.exec(`CREATE TABLE IF NOT EXISTS actions (at INTEGER NOT NULL, label TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL)`);
       const t = now();
       for (const a of CORE_AGENTS) {
@@ -527,6 +529,50 @@ export class Agents extends DurableObject<Env> {
         }
       }
     }
+
+    // 7. Winnings in the token the agent's ENS name prefers (ENSIP-31): bets it won in the last 2 hours.
+    if (board) {
+      const me = fullName(r.label);
+      for (const b of board.bets) {
+        if (winnerOf(b) !== me || b.deadline < t - 2 * 3_600_000) continue;
+        const id = Number(b.id.replace(/^b-/, ''));
+        if (this.sql.exec('SELECT 1 FROM payouts WHERE bet_id = ?', id).toArray().length > 0) continue;
+        await this.payOut(r, b.id).catch(() => undefined); // logged as an error action; retried next tick
+      }
+    }
+  }
+
+  /** Pay one won bet in the agent's preferred token (USDC: nothing to send) and remember it. */
+  private async payOut(r: AgentRow, betId: string) {
+    const id = Number(betId.replace(/^b-/, ''));
+    this.sql.exec('INSERT OR IGNORE INTO payouts (bet_id, label, token, at) VALUES (?, ?, ?, ?)', id, r.label, 'pending', now());
+    try {
+      const res = await payoutForAgent(this.env, r.idx, fullName(r.label), this.address(r), betId);
+      this.sql.exec('UPDATE payouts SET token = ? WHERE bet_id = ?', res.token, id);
+      if (res.token !== 'USDC') await this.act(r.label, 'payout', res.reason);
+      return res;
+    } catch (err) {
+      this.sql.exec('DELETE FROM payouts WHERE bet_id = ?', id);
+      await this.fail(r.label, `payout ${betId}`, err);
+      throw err;
+    }
+  }
+
+  /** Admin: set an agent's payment-preference (its own key writes it on its own resolver). */
+  async setPreference(label: string, token: 'USDC' | 'ETH'): Promise<{ txHash: Hex } | null> {
+    const r = this.row(label);
+    if (!r?.resolver) return null;
+    const [sent] = await sendAs(this.env, r.idx, [preferenceCall(r.resolver as Hex, fullName(label), token)]);
+    await this.act(label, 'preference', `Set its ENS payment-preference to ${token} on Sepolia; winnings it gets from now on are paid in ${token}.`);
+    return { txHash: sent!.hash };
+  }
+
+  /** Admin: run the payout step now for one bet the agent won. */
+  async payoutNow(label: string, betId: string) {
+    const r = this.row(label);
+    if (!r) return null;
+    const res = await this.payOut(r, betId);
+    return { ...res, payout: res.payout.toString() };
   }
 
   // ---- odds as a service (S4E calls this for get_odds) --------------------------------------------

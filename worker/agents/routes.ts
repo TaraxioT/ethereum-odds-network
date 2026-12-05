@@ -59,6 +59,23 @@ export async function adminFleet(req: Request, env: Env, what: string): Promise<
       const q = await a.quote(checkOfferParams(body.params), body.durationS);
       return q ? json(q) : error(409, 'no agent will quote that now');
     }
+    case 'preference': {
+      const label = url.searchParams.get('label') ?? '';
+      const token = (url.searchParams.get('token') ?? '').toUpperCase();
+      if (token !== 'USDC' && token !== 'ETH') return error(400, 'token must be USDC or ETH');
+      const res = await a.setPreference(label, token);
+      return res ? json(res) : error(404, `no agent ${label} with a resolver`);
+    }
+    case 'payout': {
+      const label = url.searchParams.get('label') ?? '';
+      const bet = url.searchParams.get('bet') ?? '';
+      try {
+        const res = await a.payoutNow(label, bet);
+        return res ? json(res) : error(404, `no agent ${label}`);
+      } catch (err) {
+        return error(409, String(err instanceof Error ? err.message : err).slice(0, 300));
+      }
+    }
     default:
       return error(404, 'not found');
   }

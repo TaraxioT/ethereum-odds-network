@@ -178,11 +178,20 @@ export function chainId(id: string, prefix: 'o' | 'b'): bigint | null {
 export const offerKey = (n: bigint | number): string => `o-${n}`;
 export const betKey = (n: bigint | number): string => `b-${n}`;
 
-export function checkTake(body: unknown): { amount: bigint } {
+export type Pay = 'usdc' | 'eth';
+
+/** `pay`: "usdc" (default) or "eth" (swapped to exactly the stake in USDC through Uniswap first). */
+export function checkPay(body: unknown): Pay {
+  const pay = body && typeof body === 'object' ? (body as Record<string, unknown>).pay : undefined;
+  if (pay === undefined || pay === null || pay === 'usdc') return 'usdc';
+  if (pay === 'eth') return 'eth';
+  return bad('pay must be usdc or eth');
+}
+
+export function checkTake(body: unknown): { amount: bigint; pay: Pay } {
   if (!body || typeof body !== 'object') bad('expected a JSON body');
   const b = body as Record<string, unknown>;
-  if (b.pay === 'eth') bad('paying in ETH through Uniswap is not live yet; pay in USDC', 501);
-  return { amount: usdcUnits(b.amount, 'amount') };
+  return { amount: usdcUnits(b.amount, 'amount'), pay: checkPay(b) };
 }
 
 export function checkSide(body: unknown): { onYes: boolean; amount: bigint } {

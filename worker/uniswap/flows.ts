@@ -3,6 +3,7 @@
 // WalletClient with an account, a PublicClient and a TradingApi. Every step waits
 // for its receipt before the next, so a plain EOA works without EIP-5792.
 import {
+  encodeFunctionData,
   erc20Abi,
   type Account,
   type Address,
@@ -168,6 +169,59 @@ export async function swapThenPost(ctx: FlowContext, args: { input: OfferInput; 
   const postHash = await ctx.wallet.writeContract({ ...request, chain: ctx.wallet.chain });
   await mined(ctx, 'postOffer', postHash);
   return { swap, approveHash, postHash, offerId };
+}
+
+// ---- the same steps as calls, for senders that queue their own transactions ----------------
+// The Worker's serialized sender (worker/live/tx.ts sendAs) and the browser's
+// embedded wallet send calls one by one. These build the exact calls
+// swapThenTake / swapThenPost / payoutInPreferred send, without sending them.
+
+export interface PlannedCall extends TxRequest {
+  /** "swap", "approve" or "claim", for logs and UI steps. */
+  label: 'swap' | 'approve' | 'claim';
+}
+
+/**
+ * The first step of swapThenTake / swapThenPost: a Uniswap swap from ETH to
+ * exactly `usdcAmount` USDC for `swapper` (exact-output quote, no Permit2).
+ */
+export async function ethToUsdcCall(api: TradingApi, swapper: Address, usdcAmount: bigint): Promise<{ call: PlannedCall; quote: Quote }> {
+  const quote = await api.quoteExactUsdcOut({ tokenIn: NATIVE, usdcAmount, swapper, permit2Disabled: true });
+  const tx = await api.buildSwap(quote, { permit2Disabled: true });
+  return { call: { to: tx.to, data: tx.data, value: tx.value, label: 'swap' }, quote };
+}
+
+/**
+ * The calls payoutInPreferred sends: claim (if the contract holds a payout),
+ * an exact USDC approval to the spender the API names (if the allowance is
+ * short), then the swap of `amount` USDC into the preferred token. Empty when
+ * the preference is USDC.
+ */
+export async function payoutCalls(
+  publicClient: Pick<PublicClient, 'readContract'>,
+  api: TradingApi,
+  owner: Address,
+  args: { preference: PaymentPreference; amount: bigint; claimable?: bigint; oddsBook?: Address },
+): Promise<{ calls: PlannedCall[]; quote: Quote | null }> {
+  const calls: PlannedCall[] = [];
+  if ((args.claimable ?? 0n) > 0n) {
+    calls.push({ to: args.oddsBook ?? SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), value: 0n, label: 'claim' });
+  }
+  if (args.amount <= 0n || args.preference.token.toLowerCase() === api.usdc.toLowerCase()) return { calls, quote: null };
+  const approval = await api.checkApproval({ token: api.usdc, amount: args.amount, walletAddress: owner });
+  if (approval) {
+    const allowance = await publicClient.readContract({ address: api.usdc, abi: erc20Abi, functionName: 'allowance', args: [owner, approval.spender] });
+    if (allowance < args.amount) {
+      calls.push({ to: api.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [approval.spender, args.amount] }), value: 0n, label: 'approve' });
+    }
+  }
+  const quote = await api.quoteExactIn({ tokenIn: api.usdc, tokenOut: args.preference.token, amount: args.amount, swapper: owner, permit2Disabled: true });
+  const tx = await api.buildSwap(quote, { permit2Disabled: true });
+  if (approval && approval.spender.toLowerCase() !== tx.to.toLowerCase()) {
+    throw new UniswapBadResponse(`approved spender ${approval.spender} differs from swap target ${tx.to}; not sending`);
+  }
+  calls.push({ to: tx.to, data: tx.data, value: tx.value, label: 'swap' });
+  return { calls, quote };
 }
 
 export interface PayoutResult {

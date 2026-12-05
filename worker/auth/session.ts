@@ -9,6 +9,7 @@ import { getMe } from '../api';
 import { NAMES_NAME } from '../durable/names';
 import { bearerMatches, error, json } from '../http';
 import { derivedAddress } from '../live/clients';
+import { balancesOf } from '../live/pay';
 import { testLoginEnabled } from '../session';
 import { SESSION_MAX_AGE, expiresIn, readSession, sessionCookie, sessionKey, signSession } from './cookie';
 import { fetchPrivyUser, verifyPrivyToken } from './privy';
@@ -81,6 +82,10 @@ export async function getMeWithName(request: Request, env: Env): Promise<Respons
     // Test users' names are created once by the setup scripts.
     body.name = null;
     body.nameReady = true;
+  }
+  if (env.DATA === 'live') {
+    const balances = await balancesOf(env, base.user.address);
+    if (balances) body.balances = balances;
   }
   return json(body);
 }

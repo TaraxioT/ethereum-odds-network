@@ -40,10 +40,10 @@ Record each one in `docs/decisions.md` as the next D numbers, with reasons. Neve
    - **Never touch the owner's main ENS name.**
    - Register a random throwaway parent on Sepolia, for example `odds-<6 random lowercase chars>.eth`. Use only that name and its subnames.
    - Record the chosen name in `deployments/sepolia.json` and `docs/decisions.md`.
-7. **Contracts must be easy to update.** Core contracts sit behind UUPS proxies (ERC-1967, OpenZeppelin upgradeable).
-   - Settlement sources and settle hooks are **separate plug-in contracts** listed in an on-chain registry, so a new kind of bet is a new plug-in, not an upgrade.
-   - The storage layout is documented, with gaps.
-   - The admin is `sepolia-deployer` for the hackathon. Write down that this should be a Safe on mainnet.
+7. **Plain contracts: no proxies, no upgradeability.**
+   - New kinds of bet stay easy to add: settlement sources and settle hooks are **separate plug-in contracts** listed in a simple on-chain registry. A new bet type is a new plug-in that the owner registers, with no change to the core.
+   - **If the core itself must change, redeploy it with the same script** and point the app at the new address in `deployments/<network>.json`. Bets open on the old contract still settle there.
+   - The owner (`sepolia-deployer`) can only add or remove plug-ins and pause new bets. It can **never** move escrowed funds or change a bet's result.
 
 ## What people and agents bet on
 
@@ -222,9 +222,9 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 
 | Stage | When | Outcome |
 |---|---|---|
-| **S0 Foundations** | Sat 07:00–09:30 | Reconcile the docs with this prompt (new D numbers, rewrite `docs/12`). Scaffold: one Worker app, `contracts/` (Foundry, upgradeable), `core/` types and event schema, CI. Request the owner's secrets. Live checks: ENSv2 Sepolia addresses and registration with MockUSDC (register the random test parent), Pyth on Sepolia (address, feeds for BTC, ETH, SOL, PEPE, DOGE, NVDA, gold, EUR/USD, weekend behaviour, `parsePriceFeedUpdatesUnique`), Uniswap Trading API on Sepolia, Chainstack Sepolia node. **Hedera testnet probes:** does Pyth accept updates there; HIP-1215 `0x16b`; USDC `0.0.429274` association and the faucet; Privy on chain 296; x402 testnet; the Foundry flags. |
+| **S0 Foundations** | Sat 07:00–09:30 | Reconcile the docs with this prompt (new D numbers, rewrite `docs/12`). Scaffold: one Worker app, `contracts/` (Foundry), `core/` types and event schema, CI. Request the owner's secrets. Live checks: ENSv2 Sepolia addresses and registration with MockUSDC (register the random test parent), Pyth on Sepolia (address, feeds for BTC, ETH, SOL, PEPE, DOGE, NVDA, gold, EUR/USD, weekend behaviour, `parsePriceFeedUpdatesUnique`), Uniswap Trading API on Sepolia, Chainstack Sepolia node. **Hedera testnet probes:** does Pyth accept updates there; HIP-1215 `0x16b`; USDC `0.0.429274` association and the faucet; Privy on chain 296; x402 testnet; the Foundry flags. |
 | **S1 Whole UI on the simulation** | Sat 09:30–16:00 | The feed, the offer composer (template pickers, no typing), the live bet page (main bet and side pool), profiles, follow and challenge, Bring your agent (MCP connect), the fleet, sign-in, `/design`. **V1: a full simulated video.** |
-| **S2 Contracts** | Sat 09:30–17:00, in parallel with S1 | `OddsBook` (UUPS), `SidePool`, `SourceRegistry`, price-source plug-ins (head-to-head, touch, big move, above/below, range), `EnsRecordHook`, EIP-712 quote fills, caps, claimable payouts. Tests, Slither, deployed to Sepolia, with addresses in `deployments/sepolia.json`. |
+| **S2 Contracts** | Sat 09:30–17:00, in parallel with S1 | `OddsBook`, `SidePool`, `SourceRegistry`, price-source plug-ins (head-to-head, touch, big move, above/below, range), `EnsRecordHook`, EIP-712 quote fills, caps, claimable payouts. Tests, Slither, deployed to Sepolia, with addresses in `deployments/sepolia.json`. |
 | **S3 Live money loop** | Sat 17:00–Sun 01:00 | Privy sign-in, live offers, takes, side bets, a keeper on Workflows that fetches Hermes updates and settles, ENS records written at settlement, the event log and WebSocket feed. **V2: the money loop live.** |
 | **S4 Agents and odds as a service** | Sun 01:00–08:00 (sleep in shifts) | House agent and specialists as subnames, signed quotes, MCP, REST, A2A and WebMCP, `get_odds`, spawn and prune, Uniswap in and out, `FEEDBACK.md`. **V3: every scene live.** |
 | **S5 Hedera** | Sun 08:00–11:00, only if S4 is green | The same contracts on Hedera testnet, Hedera price sources, a Hedera specialist with HCS decision logs and HIP-1215 backstops. Otherwise, document what was verified and what's next. |

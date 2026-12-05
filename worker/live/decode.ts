@@ -3,8 +3,8 @@
 // shape the UI uses. Pure: no I/O, so tests can feed it hand-built logs.
 
 import { decodeAbiParameters, decodeEventLog, type Hex } from 'viem';
-import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
-import { AtTimeKind, SEPOLIA, TouchKind } from '../../core/chain';
+import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../../core/abi';
+import { AtTimeKind, SEPOLIA, sourceKind, TouchKind } from '../../core/chain';
 import { FEEDS } from '../../core/feeds';
 import type { OfferParams } from '../../core/types';
 
@@ -32,7 +32,14 @@ export type ChainEvent =
   | { name: 'RecordWriteFailed'; args: { betId: bigint; account: Hex } }
   | { name: 'Linked'; args: { account: Hex; resolver: Hex; dnsName: Hex } }
   | { name: 'Unlinked'; args: { account: Hex } }
-  | { name: 'RecordUpdated'; args: { account: Hex; text: string; written: boolean } };
+  | { name: 'RecordUpdated'; args: { account: Hex; text: string; written: boolean } }
+  | { name: 'OfferTerms'; args: { offerId: bigint; challengeTo: Hex; exclusiveUntil: bigint; title: Hex } }
+  | { name: 'MarkWritten'; args: { betId: bigint; loser: Hex; winner: Hex; by: string; written: boolean } }
+  | { name: 'TitleCreated'; args: { id: Hex; label: string; topic: string; source: Hex; feedId: Hex; lease: bigint } }
+  | { name: 'TitleWon'; args: { id: Hex; betId: bigint; holder: Hex; from: Hex; expiry: bigint } }
+  | { name: 'TitleDefended'; args: { id: Hex; betId: bigint; holder: Hex; defences: number; expiry: bigint } }
+  | { name: 'TitleLapsed'; args: { id: Hex; holder: Hex; defences: number; expiredAt: bigint } }
+  | { name: 'ChampionCrowned'; args: { id: Hex; hallLabel: string; holder: Hex; defences: number; citation: string } };
 
 export type ChainEventName = ChainEvent['name'];
 
@@ -44,23 +51,31 @@ export type DecodedLog = ChainEvent & {
   block: bigint;
 };
 
-const BOOK_EVENTS = new Set<string>(['OfferPosted', 'OfferCancelled', 'OfferExpired', 'OfferTaken', 'SideBet', 'BetSettled', 'BetRefunded', 'PayoutClaimable', 'RecordWritten', 'RecordWriteFailed']);
-const HOOK_EVENTS = new Set<string>(['Linked', 'Unlinked', 'RecordUpdated']);
+const BOOK_EVENTS = new Set<string>(['OfferPosted', 'OfferCancelled', 'OfferExpired', 'OfferTaken', 'SideBet', 'BetSettled', 'BetRefunded', 'PayoutClaimable', 'RecordWritten', 'RecordWriteFailed', 'OfferTerms']);
+const HOOK_EVENTS = new Set<string>(['Linked', 'Unlinked', 'RecordUpdated', 'MarkWritten']);
+const TITLE_EVENTS = new Set<string>(['TitleCreated', 'TitleWon', 'TitleDefended', 'TitleLapsed', 'ChampionCrowned']);
+
+/** Every contract the indexer reads: both books, both record hooks, and Titles. */
+export const INDEXED_ADDRESSES: readonly Hex[] = [SEPOLIA.oddsBook, SEPOLIA.legacy.oddsBook, SEPOLIA.ensRecordHook, SEPOLIA.legacy.ensRecordHook, SEPOLIA.titles];
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** Decode one log from OddsBook or EnsRecordHook, or null if it is something we don't index. */
-export function decodeLog(log: RawLog, book: Hex = SEPOLIA.oddsBook, hook: Hex = SEPOLIA.ensRecordHook): DecodedLog | null {
-  const isBook = same(log.address, book);
-  const isHook = same(log.address, hook);
-  if (!isBook && !isHook) return null;
+/**
+ * Decode one log from either OddsBook, either EnsRecordHook, or Titles, or null if it is something we don't
+ * index. Book and hook ids never collide across versions (OddsBook v2 starts at `SEPOLIA.firstId`).
+ */
+export function decodeLog(log: RawLog, book: Hex = SEPOLIA.oddsBook, hook: Hex = SEPOLIA.ensRecordHook, titles: Hex = SEPOLIA.titles): DecodedLog | null {
+  const isBook = same(log.address, book) || same(log.address, SEPOLIA.legacy.oddsBook);
+  const isHook = same(log.address, hook) || same(log.address, SEPOLIA.legacy.ensRecordHook);
+  const isTitles = same(log.address, titles);
+  if (!isBook && !isHook && !isTitles) return null;
   try {
     const d = decodeEventLog({
-      abi: isBook ? oddsBookAbi : ensRecordHookAbi,
+      abi: isBook ? oddsBookAbi : isHook ? ensRecordHookAbi : titlesAbi,
       topics: log.topics as [Hex, ...Hex[]],
       data: log.data,
     }) as unknown as { eventName: string; args: Record<string, unknown> };
-    if (!(isBook ? BOOK_EVENTS : HOOK_EVENTS).has(d.eventName)) return null;
+    if (!(isBook ? BOOK_EVENTS : isHook ? HOOK_EVENTS : TITLE_EVENTS).has(d.eventName)) return null;
     return {
       name: d.eventName,
       args: d.args,
@@ -114,13 +129,13 @@ export function cents18(x: bigint): number {
  */
 export function decodeParams(source: Hex, params: Hex): OfferParams | null {
   try {
-    if (same(source, SEPOLIA.headToHeadSource)) {
+    if (sourceKind(source) === 'headToHead') {
       const [a, b] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'bytes32' }], params);
       const sa = symbolOf(a);
       const sb = symbolOf(b);
       return sa && sb ? { template: 'head-to-head', a: sa, b: sb } : null;
     }
-    if (same(source, SEPOLIA.atTimeSource)) {
+    if (sourceKind(source) === 'atTime') {
       const [feed, kind, a, b] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'uint8' }, { type: 'int256' }, { type: 'int256' }], params);
       const s = symbolOf(feed);
       if (!s) return null;
@@ -139,7 +154,7 @@ export function decodeParams(source: Hex, params: Hex): OfferParams | null {
           return null;
       }
     }
-    if (same(source, SEPOLIA.touchSource)) {
+    if (sourceKind(source) === 'touch') {
       const [feed, kind, x] = decodeAbiParameters([{ type: 'bytes32' }, { type: 'uint8' }, { type: 'int256' }], params);
       const s = symbolOf(feed);
       if (!s) return null;

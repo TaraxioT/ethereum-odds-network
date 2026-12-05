@@ -1,6 +1,7 @@
 // The append-only event log schema. Every event has a global sequence number
 // assigned by the EventLog Durable Object; the log doubles as the audit trail.
 
+import type { Champion, Mark } from './grid';
 import type {
   Bet,
   Hex,
@@ -61,6 +62,16 @@ export interface EventPayloads {
   'callout.declined': { offerId: string; from: string; to: string; reason: string };
   /** Someone named an agent (or an agent answered someone) in public. */
   mention: { id: string; from: string; to: string; text: string; kind: 'user' | 'program'; inReplyTo?: string };
+  /** A title changed hands: claimed while vacant (`from` null) or taken from its holder in a title match. */
+  'title.won': { title: string; holder: string; from: string | null; betId: string; expiresAt: Millis } & ChainRef;
+  /** The holder won a title match: its lease is renewed on ENS. */
+  'title.defended': { title: string; holder: string; defences: number; betId: string; expiresAt: Millis } & ChainRef;
+  /** Nobody defended it: the ENS name expired and stopped resolving; the title is vacant. */
+  'title.lapsed': { title: string; holder: string; defences: number } & ChainRef;
+  /** A permanent name in the Hall. */
+  'champion.crowned': { champion: Champion } & ChainRef;
+  /** A callout settled: the winner's name was written as `marked-by` on the loser's own ENS name. */
+  'mark.written': { mark: Mark } & ChainRef;
 }
 
 export type EventType = keyof EventPayloads;
@@ -92,6 +103,11 @@ export const EVENT_TYPES = [
   'callout.sent',
   'callout.declined',
   'mention',
+  'title.won',
+  'title.defended',
+  'title.lapsed',
+  'champion.crowned',
+  'mark.written',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

@@ -8,7 +8,7 @@
 import { encodeFunctionData } from 'viem';
 import type { BoardResponse, OfferResponse, ProfileResponse } from '../../core/api';
 import { erc20Abi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { bookFor, SEPOLIA } from '../../core/chain';
 import { describeQuestion } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
 import { buildFixtureMinds, fixtureParty } from '../../core/fixtures';
@@ -426,7 +426,8 @@ async function fixturesCall(handler: (r: Request) => Promise<Response>, agent: A
   return json;
 }
 
-const bookCall = (label: string, data: Hex): Call => ({ to: SEPOLIA.oddsBook, data, label });
+/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D49), or to v2. */
+const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? SEPOLIA.oddsBook : bookFor(id), data, label });
 
 export interface PostInput {
   template: string;
@@ -515,7 +516,7 @@ export async function takeOffer(env: Env, caller: Caller, input: { offerId: stri
   }
   const offerId = chainId(id, 'o');
   if (offerId === null) throw new ServiceError(404, `no offer ${id}`);
-  return liveSend(env, agent, bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })), amount, summary);
+  return liveSend(env, agent, bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] }), offerId), amount, summary);
 }
 
 /** side_bet: back either side of a live bet in the crowd pool ($1 to $20). */
@@ -534,11 +535,11 @@ export async function sideBet(env: Env, caller: Caller, input: { betId: string; 
   }
   const betId = chainId(id, 'b');
   if (betId === null) throw new ServiceError(404, `no bet ${id}`);
-  const bet = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
+  const bet = await publicClient(env).readContract({ address: bookFor(betId), abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
   if (bet.status === 0) throw new ServiceError(404, `no bet ${id}`);
   const me = agent.party.address.toLowerCase();
   if (bet.offerer.toLowerCase() === me || bet.taker.toLowerCase() === me) throw new ServiceError(409, "your agent is in this bet; side bets are for the crowd");
-  return liveSend(env, agent, bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] })), amount, summary);
+  return liveSend(env, agent, bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] }), betId), amount, summary);
 }
 
 /** claim: { betId } claims a side-bet payout; {} withdraws the agent's claimable USDC. */
@@ -547,7 +548,7 @@ export async function claim(env: Env, caller: Caller, input: { betId?: string })
   const { betId } = checkClaim(input.betId === undefined ? {} : { betId: input.betId });
   if (!isLive(env)) return { ok: true, agent: agent.party.ensName, summary: 'fixtures: payouts are credited at settlement; nothing to withdraw' };
   const data = betId === null ? encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }) : encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
-  return liveSend(env, agent, bookCall(betId === null ? 'claim' : 'claimSide', data), 0n, `${agent.party.ensName} claimed ${betId === null ? 'its winnings' : `its side-bet payout on b-${betId}`}`);
+  return liveSend(env, agent, bookCall(betId === null ? 'claim' : 'claimSide', data, betId), 0n, `${agent.party.ensName} claimed ${betId === null ? 'its winnings' : `its side-bet payout on b-${betId}`}`);
 }
 
 // ---- the agents' minds: outside agents call out and mention house agents ------------------------------

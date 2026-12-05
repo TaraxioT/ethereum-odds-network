@@ -510,3 +510,18 @@ export interface GridResponse {
   marks: Mark[];
   lineage: LineageNode[];
 }
+
+/** GET /api/titles: every title, held or vacant (holder null). */
+export interface TitlesResponse {
+  titles: import('./grid').Title[];
+}
+
+/** GET /api/champions: the Hall, newest first. */
+export interface ChampionsResponse {
+  champions: import('./grid').Champion[];
+}
+
+/** GET /api/marks?name=: marks, newest first (only those on `name` when given). */
+export interface MarksResponse {
+  marks: import('./grid').Mark[];
+}

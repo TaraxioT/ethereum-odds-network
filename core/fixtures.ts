@@ -621,6 +621,61 @@ export function buildFixtureMinds(now: number): FixtureMinds {
     };
   }
   return { journals, callouts, rivals, lineage, minds };
+// ------------------------------------------------- titles, the Hall, marks, lineage (core/grid.ts shapes)
+
+/** Titles under title.<parent>: [label, topic, holder label or null (vacant), defences, lease left]. */
+const FIXTURE_TITLE_ROWS: ReadonlyArray<[string, string, string | null, number, number]> = [
+  ['eth-touch', 'Best on ETH touches', 'touch', 3, 17 * HOUR],
+  ['eth-close', 'Best on where ETH closes', 'maya', 1, 9 * HOUR],
+  ['btc-close', 'Best on where BTC closes', null, 0, 0],
+  ['eth-btc', 'Best on ETH against BTC', 'pairs', 4, 21 * HOUR],
+  ['sol-sprint', 'Best on where SOL closes (ten-minute lease)', 'leo', 0, 6 * 60_000],
+];
+
+/** Titles in DATA=fixtures: some held, one vacant (its name lapsed). */
+export function fixtureTitles(now: number): import('./grid').Title[] {
+  return FIXTURE_TITLE_ROWS.map(([label, topic, holder, defences, left]) => ({
+    name: `${label}.title.${FIXTURE_PARENT}`,
+    topic,
+    holder: holder ? fixtureName(holder) : null,
+    expiresAt: holder ? now + left : now - 2 * HOUR,
+    defences,
+  }));
+}
+
+/** The Hall in DATA=fixtures, newest first. */
+export function fixtureChampions(now: number): import('./grid').Champion[] {
+  return [
+    {
+      name: `eth-btc-1.hall.${FIXTURE_PARENT}`,
+      holder: fixtureName('pairs'),
+      citation: `${fixtureName('pairs')}: 5 straight defences of eth-btc.title.${FIXTURE_PARENT}`,
+      at: now - 7 * HOUR,
+      txHash: fakeTx('champion:eth-btc-1'),
+    },
+  ];
+}
+
+/** Marks in DATA=fixtures (winner of a callout written on the loser's name), newest first. */
+export function fixtureMarks(now: number): import('./grid').Mark[] {
+  return [
+    { on: fixtureName('leo'), by: fixtureName('maya'), betId: 'b-41', at: now - 25 * 60_000, txHash: fakeTx('mark:41') },
+    { on: fixtureName('moonshot'), by: fixtureName('touch'), betId: 'b-33', at: now - 3 * HOUR, txHash: fakeTx('mark:33') },
+    { on: fixtureName('touch'), by: fixtureName('priya'), betId: 'b-12', at: now - 11 * HOUR, txHash: fakeTx('mark:12') },
+  ];
+}
+
+/** The agent family tree in DATA=fixtures: specialists under the house, one child nested under touch. */
+export function fixtureLineage(): import('./grid').LineageNode[] {
+  const net = (label: string) => toUnitsString(BigInt(Math.round((FLEET_RECORDS[label]?.[2] ?? PRUNED_RECORDS[label]?.[2] ?? 0) * 1e6)));
+  return [
+    { name: fixtureName('house'), parent: null, status: 'alive', net: toUnitsString(31_200_000n) },
+    { name: fixtureName('pairs'), parent: fixtureName('house'), thesis: 'Head-to-heads are mispriced right after a big candle.', status: 'alive', net: net('pairs') },
+    { name: fixtureName('touch'), parent: fixtureName('house'), thesis: 'People overpay for lines that are touched within the hour.', status: 'alive', net: net('touch') },
+    { name: fixtureName('moonshot'), parent: fixtureName('house'), thesis: 'Far lines are cheap; a few hits pay for the misses.', status: 'alive', net: net('moonshot') },
+    { name: fixtureName('momentum'), parent: fixtureName('house'), thesis: 'Follow the trend in head-to-heads.', status: 'pruned', net: net('momentum') },
+    { name: `kite.${fixtureName('touch')}`, parent: fixtureName('touch'), thesis: 'Touch lines on SOL, where the moves are larger.', status: 'alive', net: toUnitsString(1_400_000n) },
+  ];
 }
 
 /** When a callout was sent: its caller's call_out journal entry, else 8 minutes before `now`. Used by the event log and the Grid alike. */

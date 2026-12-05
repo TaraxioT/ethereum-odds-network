@@ -184,6 +184,15 @@ export class EventLog extends DurableObject<Env> {
   livePeople() {
     return this.liveRead((l) => l.people());
   }
+  liveChampions() {
+    return this.liveRead((l) => l.champions());
+  }
+  liveMarks(name?: string) {
+    return this.liveRead((l) => l.marks(name));
+  }
+  liveAgentNames() {
+    return this.liveRead((l) => l.agentNames());
+  }
   livePrices(symbols: string[], from: number, to: number, step: number) {
     return this.liveRead((l) => l.priceSeries(symbols, from, to, step));
   }

@@ -13,7 +13,7 @@ import {
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { bookFor } from '../../core/chain';
 import { DEFAULT_SEPOLIA_RPC } from '../health';
 
 /** Gas buffer over eth_estimateGas: never send below the estimate (the settle gas floor needs it). */
@@ -80,7 +80,8 @@ export class Relayer {
    */
   send(call: BookWrite): Promise<SendResult> {
     return this.serial(async () => {
-      const base = { address: SEPOLIA.oddsBook, abi: oddsBookAbi, account: this.account } as const;
+      // Ids from SEPOLIA.firstId up live on OddsBook v2; lower ids on the legacy book (D49).
+      const base = { address: bookFor(call.args[0]), abi: oddsBookAbi, account: this.account } as const;
       await this.pub.simulateContract({ ...base, ...call } as Parameters<PublicClient['simulateContract']>[0]);
       const estimate = await this.pub.estimateContractGas({ ...base, ...call } as Parameters<PublicClient['estimateContractGas']>[0]);
       const gas = estimate + (estimate * GAS_BUFFER_PCT) / 100n;

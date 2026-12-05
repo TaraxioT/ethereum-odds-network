@@ -16,6 +16,7 @@ import {
 import { adminStatus } from './admin';
 import { migrateWallets } from './wallets/migrate';
 import { ensureSeeded } from './book';
+import { getChampions, getLineage, getMarks, getTitles } from './grid-api';
 import { eventLogName } from './durable/event-log';
 import { KEEPER_NAME } from './durable/keeper';
 import { health } from './health';
@@ -109,6 +110,10 @@ const routes: Route[] = [
   ...V1_ROUTES.map((r) => route(r.method, r.path, (req, env, _ctx, p) => runV1(r, req, env, p))),
   route('GET', '/.well-known/agent-card.json', (req) => getAgentCard(req)),
   route('GET', '/api/people', (_req, env) => getPeople(env)),
+  route('GET', '/api/titles', (_req, env) => getTitles(env)),
+  route('GET', '/api/champions', (_req, env) => getChampions(env)),
+  route('GET', '/api/marks', (req, env) => getMarks(env, new URL(req.url))),
+  route('GET', '/api/lineage', (_req, env) => getLineage(env)),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),
   route('GET', '/api/me', (req, env) => getMeWithName(req, env)),
   route('GET', '/api/uniswap/quote', (req, env) => getUniswapQuote(req, env)),

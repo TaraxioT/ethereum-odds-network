@@ -6,11 +6,11 @@ import { BaseError, ContractFunctionRevertedError, createPublicClient, decodeFun
 import { sepolia } from 'viem/chains';
 import { dnsEncode, SEPOLIA } from '../../core/chain';
 import { DEFAULT_SEPOLIA_RPC } from '../health';
-import type { RawLog } from './decode';
+import { INDEXED_ADDRESSES, type RawLog } from './decode';
 
 export interface ChainReader {
   blockNumber(): Promise<bigint>;
-  /** Logs of OddsBook and EnsRecordHook in [from, to], in chain order. */
+  /** Logs of both OddsBooks, both EnsRecordHooks and Titles in [from, to], in chain order. */
   logs(from: bigint, to: bigint): Promise<RawLog[]>;
   /** Block timestamp in seconds. */
   blockTime(block: bigint): Promise<number>;
@@ -27,7 +27,7 @@ export function viemChain(env: Env): ChainReader {
   return {
     blockNumber: () => client.getBlockNumber({ cacheTime: 0 }),
     async logs(from, to) {
-      const logs = await client.getLogs({ address: [SEPOLIA.oddsBook, SEPOLIA.ensRecordHook], fromBlock: from, toBlock: to });
+      const logs = await client.getLogs({ address: [...INDEXED_ADDRESSES], fromBlock: from, toBlock: to });
       return logs
         .filter((l) => !l.removed && l.transactionHash && l.blockNumber !== null && l.logIndex !== null)
         .map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, blockNumber: l.blockNumber!, transactionHash: l.transactionHash!, logIndex: l.logIndex! }))

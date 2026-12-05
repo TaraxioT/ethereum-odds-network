@@ -15,11 +15,11 @@ describe('/api/health', () => {
       network: 'sepolia',
       chainId: 11155111,
       contracts: {
-        oddsBook: '0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363',
-        headToHeadSource: '0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C',
-        atTimeSource: '0x3eff6087a021844025F37a78Ba6d88a67193E197',
-        touchSource: '0x241ac4Ac3c69FCd025621F1d1aCdAA9FEB9dfEe7',
-        ensRecordHook: '0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e',
+        oddsBook: '0x04dbB47B440659090c217B4DDbebBE203188c3DD',
+        headToHeadSource: '0x1DB7974D05F9A0b5ae0F98E8311B85EC9491Cfff',
+        atTimeSource: '0x8B481a35E266C40A98ec57cD2B022140e4E07C9D',
+        touchSource: '0x49e5669AA21Ca61F86d1Fe54c4F5e68aC08E372f',
+        ensRecordHook: '0x23698D63aD0F6B6c8f2834D5B6fDF709279A3F98',
       },
       ensParent: 'odds-zzcvgh.eth',
     });

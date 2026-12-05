@@ -7,11 +7,30 @@ import { feedByLabel } from './feeds';
 export const SEPOLIA = {
   chainId: deployment.chainId,
   deployBlock: BigInt((deployment as { deployBlock?: number }).deployBlock ?? 0),
+  /** Block of the v2 contracts (OddsBook v2, hook v2, Titles). */
+  contractsBlock: BigInt((deployment as { contractsBlock?: number }).contractsBlock ?? 0),
   oddsBook: deployment.contracts.oddsBook as Hex,
   headToHeadSource: deployment.contracts.headToHeadSource as Hex,
   atTimeSource: deployment.contracts.atTimeSource as Hex,
   touchSource: deployment.contracts.touchSource as Hex,
   ensRecordHook: deployment.contracts.ensRecordHook as Hex,
+  titles: deployment.contracts.titles as Hex,
+  /** First offer and bet id on OddsBook v2; lower ids live on the legacy book. */
+  firstId: BigInt(deployment.firstId),
+  /** OddsBook v1 and its plug-ins: bets open there still settle there (D40, D49). */
+  legacy: {
+    oddsBook: deployment.legacy.oddsBook as Hex,
+    headToHeadSource: deployment.legacy.headToHeadSource as Hex,
+    atTimeSource: deployment.legacy.atTimeSource as Hex,
+    touchSource: deployment.legacy.touchSource as Hex,
+    ensRecordHook: deployment.legacy.ensRecordHook as Hex,
+  },
+  titleParent: deployment.titles.title.name,
+  titleRegistry: deployment.titles.title.registry as Hex,
+  titleResolver: deployment.titles.title.resolver as Hex,
+  hallParent: deployment.titles.hall.name,
+  hallRegistry: deployment.titles.hall.registry as Hex,
+  hallResolver: deployment.titles.hall.resolver as Hex,
   usdc: deployment.tokens.usdc as Hex,
   pyth: deployment.pyth as Hex,
   universalResolver: deployment.ens.universalResolver as Hex,
@@ -22,7 +41,28 @@ export const SEPOLIA = {
   agentRegistry: deployment.agentNamespace.registry as Hex,
   verifiableFactory: deployment.ens.verifiableFactory as Hex,
   permissionedResolverImpl: deployment.ens.permissionedResolverImpl as Hex,
+  userRegistryImpl: deployment.ens.userRegistryImpl as Hex,
 } as const;
+
+/** The book that holds an offer or bet id: v2 from `firstId` up, the legacy book below it. */
+export function bookFor(id: bigint | number | string): Hex {
+  return BigInt(id) >= SEPOLIA.firstId ? SEPOLIA.oddsBook : SEPOLIA.legacy.oddsBook;
+}
+
+/** Both books, newest first (for reading logs and claimable balances). */
+export const BOOKS: readonly Hex[] = [SEPOLIA.oddsBook, SEPOLIA.legacy.oddsBook];
+
+const eqAddr = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** Which settlement source an address is, on either book. */
+export function sourceKind(source: string): 'headToHead' | 'atTime' | 'touch' | null {
+  for (const s of [SEPOLIA, SEPOLIA.legacy]) {
+    if (eqAddr(source, s.headToHeadSource)) return 'headToHead';
+    if (eqAddr(source, s.atTimeSource)) return 'atTime';
+    if (eqAddr(source, s.touchSource)) return 'touch';
+  }
+  return null;
+}
 
 /** Settlement outcome as returned by sources and emitted in BetSettled. */
 export const Outcome = { Pending: 0, Yes: 1, No: 2, Refund: 3 } as const;

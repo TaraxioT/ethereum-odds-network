@@ -11,7 +11,7 @@
 import { encodeFunctionData, parseEventLogs } from 'viem';
 import type { LiveAction, LiveTxResponse, SignRequest, TxReport } from '../../core/api';
 import { oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { bookFor, SEPOLIA } from '../../core/chain';
 import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
 import { error, json } from '../http';
@@ -41,7 +41,8 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-const bookCall = (label: string, data: Hex): Call => ({ to: SEPOLIA.oddsBook, data, label });
+/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D49), or to v2. */
+const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? SEPOLIA.oddsBook : bookFor(id), data, label });
 
 function signedIn(request: Request, env: Env): { session: SessionPayload; user: Party } {
   const session = readSession(request, env);
@@ -178,7 +179,7 @@ export function liveTakeOffer(request: Request, env: Env, id: string): Promise<R
   return execute(request, env, async () => {
     const offerId = needId(id, 'o');
     const { amount } = checkTake(await readBody(request));
-    return { action: 'take', spend: amount, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
+    return { action: 'take', spend: amount, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] }), offerId) };
   });
 }
 
@@ -186,7 +187,7 @@ export function liveTakeOffer(request: Request, env: Env, id: string): Promise<R
 export function liveCancelOffer(request: Request, env: Env, id: string): Promise<Response> {
   return execute(request, env, async () => {
     const offerId = needId(id, 'o');
-    return { action: 'cancel', spend: 0n, call: bookCall('cancelOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [offerId] })) };
+    return { action: 'cancel', spend: 0n, call: bookCall('cancelOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [offerId] }), offerId) };
   });
 }
 
@@ -196,11 +197,11 @@ export function liveSideBet(request: Request, env: Env, id: string): Promise<Res
     const betId = needId(id, 'b');
     const { onYes, amount } = checkSide(await readBody(request));
     // The contract lets anyone side-bet; the network keeps side pools for the crowd, as in fixtures mode.
-    const bet = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
+    const bet = await publicClient(env).readContract({ address: bookFor(betId), abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
     if (bet.status === 0) throw new BadRequest(404, `no bet ${id}`);
     const me = user.address.toLowerCase();
     if (bet.offerer.toLowerCase() === me || bet.taker.toLowerCase() === me) throw new BadRequest(409, "you're in this bet; side bets are for the crowd");
-    return { action: 'side', spend: amount, call: bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] })) };
+    return { action: 'side', spend: amount, call: bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] }), betId) };
   });
 }
 
@@ -212,7 +213,7 @@ export function liveClaim(request: Request, env: Env): Promise<Response> {
       betId === null
         ? encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' })
         : encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
-    return { action: 'claim', spend: 0n, call: bookCall(betId === null ? 'claim' : 'claimSide', data) };
+    return { action: 'claim', spend: 0n, call: bookCall(betId === null ? 'claim' : 'claimSide', data, betId) };
   });
 }
 

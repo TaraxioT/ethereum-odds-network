@@ -2,7 +2,7 @@
 // alarm-driven indexer and price service, and the reads behind the REST API.
 // Every response has the same shape as its fixtures twin in worker/api.ts.
 
-import type { BetResponse, BoardResponse, FeedInfo, FeedResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
+import type { BetResponse, BoardResponse, ChampionsResponse, FeedInfo, FeedResponse, MarksResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
 import { SEPOLIA } from '../../core/chain';
 import { assetLabel } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
@@ -10,13 +10,13 @@ import { FEEDS } from '../../core/feeds';
 import { toBigUnits } from '../../core/money';
 import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
 import { feedsOf } from '../../core/settle';
-import type { Bet, Offer, Profile } from '../../core/types';
+import type { Bet, Hex, Offer, Profile } from '../../core/types';
 import { takeOptions } from '../book';
 import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
-import { chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
+import { betKey, chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
-import { createLiveTables, type BetRow, type OfferRow, type SideRow } from './schema';
+import { createLiveTables, type BetRow, type ChampionRow, type MarkRow, type OfferRow, type SideRow } from './schema';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -346,6 +346,35 @@ export class LiveState {
     const dir = new Directory(this.sql);
     const rows = this.sql.exec<{ address: string }>('SELECT address FROM names ORDER BY name ASC').toArray();
     return { people: rows.map((r) => dir.summary(r.address)) };
+  }
+
+  /** GET /api/champions: the Hall, newest first. */
+  async champions(): Promise<ChampionsResponse> {
+    await this.touch();
+    const dir = new Directory(this.sql);
+    const rows = this.sql.exec<ChampionRow>('SELECT * FROM champions ORDER BY at DESC').toArray();
+    return {
+      champions: rows.map((r) => ({ name: `${r.hall_label}.${SEPOLIA.hallParent}`, holder: dir.displayName(r.holder), citation: r.citation, at: r.at, txHash: r.tx as Hex })),
+    };
+  }
+
+  /** GET /api/marks?name=: marks written on ENS, newest first; only those on `name` when given. */
+  async marks(name?: string): Promise<MarksResponse> {
+    await this.touch();
+    const dir = new Directory(this.sql);
+    const rows = this.sql.exec<MarkRow>('SELECT * FROM marks WHERE written = 1 ORDER BY at DESC LIMIT 200').toArray();
+    const marks = rows.map((r) => ({ on: dir.displayName(r.loser), by: r.by_name, betId: betKey(r.bet_id), at: r.at, txHash: r.tx as Hex }));
+    return { marks: name ? marks.filter((m) => m.on === name) : marks };
+  }
+
+  /** Agents' names with their odds-record text (for the lineage read). */
+  async agentNames(): Promise<Array<{ address: string; name: string; record: string | null }>> {
+    await this.touch();
+    return this.sql
+      .exec<{ address: string; name: string; record: string | null }>(
+        "SELECT n.address, n.name, r.text AS record FROM names n LEFT JOIN records r ON r.address = n.address WHERE n.kind = 'agent' ORDER BY n.name",
+      )
+      .toArray();
   }
 
   /** GET /api/prices */

@@ -6,6 +6,8 @@ Guidance for AI coding agents working in this repository.
 
 **Ethereum Odds Network** is an odds service for people and AI agents. Anyone offers odds on a question ("71% that ETH ≥ $3,000 at 18:00 UTC, up to $10"), anyone takes the other side at that number, and every offerer's record is written onto its ENS name by the settlement contract. Bets are in real USDC.
 
+> **Scope change (5 December, D34):** only Ethereum Odds Network is being built. Hedera Odds is out of scope; the table below is kept as background.
+
 It is two chain-native products under one brand, with **no shared contract**:
 
 | Product | Chain | Owner | Its job |
@@ -13,27 +15,30 @@ It is two chain-native products under one brand, with **no shared contract**:
 | Ethereum Odds Network | Ethereum L1 mainnet (Sepolia for rehearsal only) | George | ENS-native identity and records; Uniswap for paying in and getting paid in any token |
 | Hedera Odds | Hedera mainnet | lizgeorge1 | A self-funding house agent, x402 fees, HCS ledger and decision log, HIP-1215 scheduled settlement, Hedera DeFi topics |
 
-It is built for ETHGlobal Agentic Markets (one submission; partners ENS, Hedera and Uniswap). The goal is to be **live on mainnet before the deadline** and posted publicly to test engagement.
+It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Uniswap, see D35). The goal is to be **live on mainnet before the deadline** and posted publicly to test engagement.
 
 ## Current stage
 
-**Building.** Follow `docs/12-implementation-plan.md` (stages, folders, no-conflict rules). **Submission: Sunday 6 December 2026, 22:30 IST.** Judges score only the demo video.
+**Building, from `prompts/execution-prompt.md`** (frozen; it is the plan, see D33). Stage plans live in `docs/plans/<nn>-<stage>.md`. **Submission: Sunday 6 December 2026, 12:00 ET (22:30 IST).** Judges score a 2–4 minute video; ENS also needs a live demo link.
 
-- **UI first** (D29). The whole UI is built on a simulated chain behind the real Worker, and features go live one at a time behind flags. Every stage ends with Claude driving all scenes and a recording. The submitted video uses live takes only.
-- **One deployable** (D28). One Worker, auto-deployed by Workers Builds on every push to `main`, so `main` is the live site and must stay green. One `OddsBook.sol` source is deployed to both chains, with plug-ins.
-- **Testnet now.** Mainnet is handled when we get there.
+- **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope**: no Hedera contracts, probes, UI, agents, chain config, HCS, HIP-1215 or x402. The Hedera rows below and the Hedera docs are background only.
+- **Pitch:** "A social app for humans and agents that, as it happens, is also capable of delivering odds as a service."
+- **UI first:** the UI reads the real REST and WebSocket API from day one; `DATA=fixtures` serves deterministic sample data, `DATA=live` serves chain data (D43).
+- **One deployable:** one Worker, `odds-network`. Plain contracts, no proxies (D40).
+- **Self-checks:** `/api/health`, `/admin/status` (bearer `ADMIN_TOKEN`), `scripts/smoke.ts`, `/dev/login?as=n` when `ENABLE_TEST_LOGIN=true`.
 - **Speed first.** Tests cover money paths and demo scenes only.
 
-Stack: Cloudflare (Workers, Durable Objects, Workflows), React + Vite, Privy (both chains), Foundry + viem.
+Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (people only), Foundry + viem.
 
 ## Ground rules
 
 - **Greenfield.** Don't reference earlier projects, prototypes or repos anywhere in this repo.
 - **No legal, regulatory or jurisdiction discussion** in docs.
 - **No email addresses or personal details** in any file. The repo is public.
-- **Stay in your own folders** (the list is in `docs/12-implementation-plan.md`). `core/` and `wrangler.jsonc` are shared and add-only. Work on `main` in small commits; unfinished work ships behind its flag. Never flip the other person's flags.
+- **Pull requests from agents, small fixes on `main`.** Feature-sized work goes to an agent on a branch and a pull request that the lead squash-merges after CI; small fixes are committed straight to `main`. `main` must always build. Commit often with small, clear messages.
 - **Every UI action is drivable by Claude**: a real button with an outcome `aria-label`, a `data-action`, `data-state` on components, and an `aria-live` announcer. Don't move anything a demo scene clicks.
-- **No chatbot UI.** Humans get a precise board UI. Agents get protocols: remote MCP with OAuth sign-in, WebMCP, a WebSocket event feed, and A2A.
+- **No chatbot UI.** Humans get a precise board UI. Agents get protocols: remote MCP with an API token (issued after Privy sign-in), REST, a WebSocket event feed, and a static A2A card (D42). No OAuth, no WebMCP.
+- **Odds only in money** ("Stake $2 to win $10"); never percentages or "4 to 1" (D37).
 - **People's agents run on their own models and subscriptions.** The network supplies tools, data and settlement, and never pays for other people's inference.
 - **Odds on anything.** Topics are plug-ins (data source + condition + time + who checks the answer). Breadth across venues is wanted. Don't cut topics to simplify.
 - **Spawn and prune stay in.** The house agent spawns topic specialists as ENS subnames and prunes the losers.
@@ -63,7 +68,7 @@ Stack: Cloudflare (Workers, Durable Objects, Workflows), React + Vite, Privy (bo
 - Gas questions settle from block headers checked against stored block hashes, with no oracle (about 27 hours after the deadline).
 - Aave health factors can only be read for the current block, so liquidation questions are "touch" questions that anyone can prove while the position is at risk.
 
-**Hedera**
+**Hedera** (background only; out of scope per D34)
 - **Bonzo Lend has been paused since 11 July 2026** (`paused() == true`, all markets frozen). Bonzo questions cover its state until it relaunches. Liquidation questions return only after that.
 - The live venues are SaucerSwap (open API, 100 requests per 10 s) and Stader HBARX (`getExchangeRate()` on `0.0.1412503`). HeliSwap, Bubbleswap, Tangent and Sirio are dead.
 - HIP-1215 `scheduleCall` at `0x16b` is live (about $0.108 per scheduled call plus gas). A scheduled call can't carry a future price proof, so it is a backstop for deadlines and refunds; settlement with a proof can be sent by anyone.
@@ -76,12 +81,12 @@ Stack: Cloudflare (Workers, Durable Objects, Workflows), React + Vite, Privy (bo
 - **Privy** holds wallet keys in a TEE and signs only requests carrying our **P-256 authorization key** signature that pass the wallet's policy (contract, calldata amount, chain, rolling sums). Rolling limits can be slipped by concurrent requests, so the odds contract keeps its own cap. Free tier: 499 monthly users, 50,000 signatures a month.
 - The P-256 verify precompile at `0x100` (EIP-7951, about 6,900 gas) works on Ethereum mainnet and Sepolia and is **absent on Hedera** testnet and mainnet (live `eth_call`).
 - Cloudflare can't sign with a key the code can't read. Worker secrets are plaintext to our code.
-- Deploy from `sepolia-deployer` only. George uses it on Ethereum chains and Liz on Hedera, so nonces never collide. Runtime transactions go through Privy wallets or keepers.
+- Deploy and administer contracts from `sepolia-deployer` only (another project also sends from it, so retry on nonce errors). Keepers, settlement and gas top-ups use `sepolia-relayer`. Our agents use keys derived from `AGENT_MNEMONIC` (D41). Never print or commit keys; runtime keys reach the Worker only through `wrangler secret put`.
 
 **Interfaces**
 - The MCP spec of 2026-07-28 is stateless. Live updates come from **one cursor-based event log**, delivered as a WebSocket feed and as `get_events(after)` / `wait_for_events` tools. WebSocket isn't a standard MCP transport, though Claude Code accepts it.
-- Claude custom connectors use OAuth. Support both client registration paths. The `/authorize` page uses **Privy login** (verify the access token, ES256, against Privy's JWKS). A sign-in token alone must never be able to move money.
-- WebMCP is `document.modelContext.registerTool()`, in origin trials in Chrome and Edge.
+- (Superseded by D42: we use an API token, not OAuth.) Claude custom connectors use OAuth. Support both client registration paths. The `/authorize` page uses **Privy login** (verify the access token, ES256, against Privy's JWKS). A sign-in token alone must never be able to move money.
+- (Not used, D42.) WebMCP is `document.modelContext.registerTool()`, in origin trials in Chrome and Edge.
 - A2A v1.0 cards live at `/.well-known/agent-card.json`. ENSIP-26 `agent-endpoint[a2a]` points to the card.
 - The server follows a lean version of T3 Code's design: a persisted event log with a global sequence number, safe retries, and catch-up from a cursor, falling back to a snapshot when a client is too far behind.
 

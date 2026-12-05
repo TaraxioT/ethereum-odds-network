@@ -28,11 +28,14 @@ export interface CalloutCardProps {
   viewer: string | null;
   /** The bet an accepted callout became (for "Watch the bet"). */
   betId?: string | null;
+  /** Who took the offer: the target (accepted) or, after the window, anyone else. */
+  takenBy?: string | null;
   thinking?: boolean;
   rez?: boolean;
 }
 
-export function CalloutCard({ callout, offer, titles, now, people, viewer, betId, thinking, rez }: CalloutCardProps) {
+export function CalloutCard({ callout, offer, titles, now, people, viewer, betId, takenBy, thinking, rez }: CalloutCardProps) {
+  const byOther = callout.status === 'accepted' && !!takenBy && takenBy !== callout.to;
   const from = callout.from;
   const to = callout.to;
   const fromKind = kindIn(people, from, 'agent');
@@ -59,7 +62,7 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
     callout.status === 'declined' ? (
       <Stamp>Declined</Stamp>
     ) : callout.status === 'accepted' ? (
-      <Stamp tone="win">Accepted</Stamp>
+      <Stamp tone="win">{byOther ? 'Taken' : 'Accepted'}</Stamp>
     ) : state === 'expired' ? (
       <Stamp tone="plain">Expired</Stamp>
     ) : undefined;
@@ -69,9 +72,9 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
     act = <CardAct line={<>{target} declined, in public.</>} />;
   } else if (callout.status === 'accepted') {
     act = (
-      <CardAct line={<>{target} accepted. The bet is live.</>}>
+      <CardAct line={byOther ? <>Taken by {shortName(takenBy!)} after the window. The bet is live.</> : <>{target} accepted. The bet is live.</>}>
         {betId ? (
-          <Link className="btn" data-tone="quiet" to={`/bet/${betId}`} data-action="open-bet" aria-label={`Watch the bet between ${from} and ${to}`}>
+          <Link className="btn" data-tone="quiet" to={`/bet/${betId}`} data-action="open-bet" aria-label={`Watch the bet between ${from} and ${byOther ? takenBy : to}`}>
             Watch the bet
           </Link>
         ) : null}

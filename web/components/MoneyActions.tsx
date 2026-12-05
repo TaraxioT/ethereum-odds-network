@@ -3,6 +3,7 @@
 // TxProgress on the button (D50); how a stake is paid is decided by the Worker
 // from the person's ENS name (D52), so the stake button is all you see.
 
+import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import type { TakeResponse } from '../../core/api';
 import { formatUsd } from '../../core/money';
@@ -59,6 +60,8 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
   const navigate = useNavigate();
   const back = useTxProgress();
   const fade = useTxProgress();
+  const resetTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(resetTimer.current), []);
   const offerer = bet.offer.offerer.ensName;
   const taker = bet.taker.ensName;
 
@@ -73,6 +76,9 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
       await post(`/api/bets/${bet.id}/side`, { side: which, amount: usdUnits(dollars) }, tx.onProgress, which === 'yes' ? 'Back' : 'Fade');
       announce(sideBetWords(me.user.ensName, which, offerer, taker, dollars));
       onDone?.();
+      // "$1 a tap": hold Confirmed for 2 s, then the button is ready again.
+      clearTimeout(resetTimer.current);
+      resetTimer.current = setTimeout(() => tx.reset(), 2_000);
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
       tx.fail(why, which === 'yes' ? 'Back' : 'Fade');

@@ -108,6 +108,10 @@ export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
 // ---- the component ---------------------------------------------------------------
 
 const MAX_LINES = 12;
+/** Network lines waiting for their turn; older ones are dropped in a burst. */
+const MAX_WAITING = 6;
+/** An outcome of the viewer's own action (announce), as opposed to a line from the event log. */
+const isOutcome = (l: WireLine) => l.tone === 'ok' || l.tone === 'error';
 const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
 
 export function Wire() {
@@ -138,10 +142,25 @@ export function Wire() {
       // Progress lines of one action replace each other in place: no queue, no hold.
       if (l.tone === 'info') {
         setLines((prev) => (prev[0]?.tone === 'info' && queue.current.length === 0 ? [{ ...l }, ...prev.slice(1)] : [l, ...prev].slice(0, MAX_LINES)));
-        lastShown.current = Date.now();
         return;
       }
-      queue.current.push(l);
+      const q = queue.current;
+      if (isOutcome(l)) {
+        // The viewer's own outcome goes ahead of the network's lines (after earlier outcomes).
+        const at = q.findIndex((x) => !isOutcome(x));
+        if (at < 0) q.push(l);
+        else q.splice(at, 0, l);
+      } else {
+        q.push(l);
+        // A burst of network lines: keep the newest few, drop the oldest waiting ones.
+        let network = q.filter((x) => !isOutcome(x)).length;
+        for (let i = 0; network > MAX_WAITING && i < q.length; ) {
+          if (!isOutcome(q[i]!)) {
+            q.splice(i, 1);
+            network--;
+          } else i++;
+        }
+      }
       drain();
     };
     for (const l of early.splice(0)) push(l);
@@ -162,7 +181,7 @@ export function Wire() {
   return (
     <aside className="wire" aria-label="The Wire: what the network just wrote" data-state={lines.length ? 'on' : 'idle'}>
       <h2 className="wire-head">The Wire</h2>
-      <ol id={ANNOUNCER_ID} className="wire-lines" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions text">
+      <ol id={ANNOUNCER_ID} className="wire-lines" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions">
         {lines.length === 0 && <li className="wire-idle">Quiet. Records, titles, marks and settlements appear here as they are written.</li>}
         {lines.map((l, i) => (
           <li
@@ -187,7 +206,9 @@ export function Wire() {
                   tx {l.txHash.slice(2, 8)}
                 </a>
               )}
-              <time dateTime={new Date(l.at).toISOString()}>{formatAgo(l.at, now)}</time>
+              <time dateTime={new Date(l.at).toISOString()} aria-hidden="true">
+                {formatAgo(l.at, now)}
+              </time>
             </span>
           </li>
         ))}

@@ -251,7 +251,6 @@ export function FamilyTree({ people }: { people: Record<string, PersonSummary> }
   const fresh = useFreshEvents(60);
   const [busy, setBusy] = useState(false);
   const [showPruned, setShowPruned] = useState(false);
-  const announced = useRef<Set<number>>(new Set());
   const lastSaid = useRef('');
   const say = (msg: string) => {
     if (msg === lastSaid.current) return;
@@ -274,15 +273,7 @@ export function FamilyTree({ people }: { people: Record<string, PersonSummary> }
     }
     return m;
   }, [fresh]);
-  useEffect(() => {
-    for (const e of fresh) {
-      if (announced.current.has(e.seq)) continue;
-      announced.current.add(e.seq);
-      if (e.type === 'agent.spawned') say(`Spawned ${e.data.agent}. ${e.data.reason ? plainReason(e.data.reason) : `${shortName(e.data.parent)} spawned it for ${e.data.topic}.`}`);
-      if (e.type === 'agent.pruned') say(`Pruned ${e.data.agent}. ${plainReason(e.data.reason)}`);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fresh]);
+  // Spawn and prune events are announced by the Wire itself (web/components/Wire.tsx), not here.
 
   const agents = fleet.state === 'ready' ? fleet.value.agents : [];
   const nodes = lineage.state === 'ready' ? lineage.value.nodes : [];

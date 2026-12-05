@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import type { GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
+import type { BoardResponse, GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
 import { shortName } from '../../core/describe';
 import type { JournalEntry, LineageNode } from '../../core/grid';
 import type { AgentMindResponse, MindState, ThinkingLedger } from '../../core/mind';
@@ -278,61 +278,69 @@ function MindPanel({ mind, now, short, color, wins }: { mind: AgentMindResponse;
   );
 }
 
+interface LinCtx {
+  nodes: LineageNode[];
+  focus: string;
+  people: Record<string, PersonSummary>;
+}
+
+/** One node of the tree. Module-level so the once-a-second page clock never remounts it. */
+function LinNodeRow({ n, size, ctx }: { n: LineageNode; size: number; ctx: LinCtx }) {
+  const dark = n.status === 'pruned';
+  return (
+    <div className="lin-row" data-state={n.status} data-focus={n.name === ctx.focus ? 'true' : undefined}>
+      <IdentityDisc name={n.name} kind="agent" record={ctx.people[n.name]?.record ?? null} size={size} state={dark || n.status === 'sleeping' ? 'dark' : null} />
+      <div className="lin-id">
+        <EnsName name={n.name} kind="agent" />
+        <span className="lin-status">
+          {n.status === 'pruned' ? 'Pruned' : n.status === 'sleeping' ? 'Sleeping' : 'Alive'} · net <NetNum net={n.net} />
+        </span>
+        {n.thesis && <span className="lin-thesis">{n.thesis}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** A node's children, with pruned ones folded under "Pruned (n)" (the fold keeps its state across renders). */
+function LinBranch({ name, depth, ctx }: { name: string; depth: number; ctx: LinCtx }) {
+  const [open, setOpen] = useState(false);
+  const all = ctx.nodes.filter((n) => n.parent === name);
+  const live = all.filter((k) => k.status !== 'pruned');
+  const pruned = all.filter((k) => k.status === 'pruned');
+  if (all.length === 0) return null;
+  return (
+    <ul className="lin-kids" data-depth={depth}>
+      {live.map((k) => (
+        <li key={k.name}>
+          <LinNodeRow n={k} size={32} ctx={ctx} />
+          {depth < 3 && <LinBranch name={k.name} depth={depth + 1} ctx={ctx} />}
+        </li>
+      ))}
+      {pruned.length > 0 && (
+        <li className="lin-pruned">
+          <button type="button" className="btn btn-small btn-quiet" data-action="toggle-pruned" aria-expanded={open} aria-label={open ? `Hide ${pruned.length} pruned` : `Show ${pruned.length} pruned`} onClick={() => setOpen((v) => !v)}>
+            Pruned ({pruned.length}) {open ? '−' : '+'}
+          </button>
+          {open && (
+            <ul className="lin-kids">
+              {pruned.map((k) => (
+                <li key={k.name}>
+                  <LinNodeRow n={k} size={32} ctx={ctx} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /** Parent above, this name, its children below as a small tree; pruned children folded under "Pruned (n)". */
 function Lineage({ nodes, focus, people }: { nodes: LineageNode[]; focus: string; people: Record<string, PersonSummary> }) {
   const me = nodes.find((n) => n.name === focus);
   const parent = me?.parent ? nodes.find((n) => n.name === me.parent) ?? { name: me.parent, parent: null, status: 'alive' as const, net: people[me.parent]?.record.net ?? '0' } : null;
-  const kids = (name: string) => nodes.filter((n) => n.parent === name);
-
-  const NodeRow = ({ n, size }: { n: LineageNode; size: number }) => {
-    const dark = n.status === 'pruned';
-    return (
-      <div className="lin-row" data-state={n.status} data-focus={n.name === focus ? 'true' : undefined}>
-        <IdentityDisc name={n.name} kind="agent" record={people[n.name]?.record ?? null} size={size} state={dark || n.status === 'sleeping' ? 'dark' : null} />
-        <div className="lin-id">
-          <EnsName name={n.name} kind="agent" />
-          <span className="lin-status">
-            {n.status === 'pruned' ? 'Pruned' : n.status === 'sleeping' ? 'Sleeping' : 'Alive'} · net <NetNum net={n.net} />
-          </span>
-          {n.thesis && <span className="lin-thesis">{n.thesis}</span>}
-        </div>
-      </div>
-    );
-  };
-
-  const Branch = ({ name, depth }: { name: string; depth: number }) => {
-    const [open, setOpen] = useState(false);
-    const all = kids(name);
-    const live = all.filter((k) => k.status !== 'pruned');
-    const pruned = all.filter((k) => k.status === 'pruned');
-    if (all.length === 0) return null;
-    return (
-      <ul className="lin-kids" data-depth={depth}>
-        {live.map((k) => (
-          <li key={k.name}>
-            <NodeRow n={k} size={32} />
-            {depth < 3 && <Branch name={k.name} depth={depth + 1} />}
-          </li>
-        ))}
-        {pruned.length > 0 && (
-          <li className="lin-pruned">
-            <button type="button" className="btn btn-small btn-quiet" data-action="toggle-pruned" aria-expanded={open} aria-label={open ? `Hide ${pruned.length} pruned` : `Show ${pruned.length} pruned`} onClick={() => setOpen((v) => !v)}>
-              Pruned ({pruned.length}) {open ? '−' : '+'}
-            </button>
-            {open && (
-              <ul className="lin-kids">
-                {pruned.map((k) => (
-                  <li key={k.name}>
-                    <NodeRow n={k} size={32} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </li>
-        )}
-      </ul>
-    );
-  };
+  const ctx: LinCtx = { nodes, focus, people };
 
   if (!me) return <p className="empty">No family tree for this name.</p>;
   return (
@@ -340,15 +348,15 @@ function Lineage({ nodes, focus, people }: { nodes: LineageNode[]; focus: string
       {parent ? (
         <div className="lin-parent">
           <p className="section-head">Spawned by</p>
-          <NodeRow n={parent} size={32} />
+          <LinNodeRow n={parent} size={32} ctx={ctx} />
         </div>
       ) : (
         <p className="section-head">The root: it spawned the fleet</p>
       )}
       <div className="lin-self">
-        <NodeRow n={me} size={44} />
-        <Branch name={me.name} depth={1} />
-        {kids(me.name).length === 0 && <p className="lin-none muted">No children yet.</p>}
+        <LinNodeRow n={me} size={44} ctx={ctx} />
+        <LinBranch name={me.name} depth={1} ctx={ctx} />
+        {nodes.every((n) => n.parent !== me.name) && <p className="lin-none muted">No children yet.</p>}
       </div>
       <Link to="/fleet" className="lin-fleet" data-action="open-fleet" aria-label="Open the whole fleet">
         See the whole fleet
@@ -447,6 +455,9 @@ export function ProfilePage() {
   const isName = name.endsWith('.eth');
   const res = useLive<ProfileResponse>(isName ? `/api/profiles/${encodeURIComponent(name)}` : null, 20_000);
   const grid = useLive<GridResponse>(isName ? '/api/grid' : null, 30_000);
+  // The crowd's side pools for this name's live bets (the same numbers home shows).
+  const board = useLive<BoardResponse>(isName ? '/api/offers' : null, 30_000);
+  const pools = new Map((board.state === 'ready' ? board.value.sidePools : []).map((p) => [p.betId, p]));
   const now = useNow();
   const { me } = useSession();
   const [tab, setTab] = useState<Tab | null>(null);
@@ -655,7 +666,7 @@ export function ProfilePage() {
         {current === 'bets' && (
           <ol className="cards profile-bets">
             {active.map((x) =>
-              'taker' in x ? <BetPost key={x.id} bet={x} pool={null} now={now} people={people} viewer={viewer} onChange={res.reload} /> : <OfferPost key={x.id} offer={x} now={now} people={people} viewer={viewer} />,
+              'taker' in x ? <BetPost key={x.id} bet={x} pool={pools.get(x.id) ?? null} now={now} people={people} viewer={viewer} onChange={res.reload} /> : <OfferPost key={x.id} offer={x} now={now} people={people} viewer={viewer} />,
             )}
             {done.map((b) => (
               <ResultPost key={b.id} bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} />

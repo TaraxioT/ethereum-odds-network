@@ -124,8 +124,11 @@
 }
 
 .duel-id .ens {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+/* names are never truncated: the parent drops to its own line */
+.duel-id .ens-parent {
   white-space: nowrap;
 }
 

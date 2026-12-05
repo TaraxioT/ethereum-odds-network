@@ -43,7 +43,7 @@ test('a title under a minute turns orange, then lapses', async ({ page }) => {
   const belt = page.locator('.belt[data-title^="sol-sprint."]');
   await expect(belt).toHaveAttribute('data-state', 'threat');
   await expect(belt).toContainText('lapses in');
-  await expect(belt.locator('[data-action="challenge-title"]')).toHaveAttribute('aria-label', /^Challenge .+ for Best on where SOL closes$/);
+  await expect(belt.locator('[data-action="challenge-title"]')).toHaveAttribute('aria-label', /^Call out .+: post odds only they can take first$/);
   await expect(belt).toHaveAttribute('data-state', 'vacant', { timeout: 15_000 });
   await expect(belt).toContainText('Vacant. Win a title match to take it.');
   expect(errors).toEqual([]);

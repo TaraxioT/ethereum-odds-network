@@ -85,7 +85,15 @@ export function Belt({
   const holder = state === 'vacant' ? null : title.holder;
   const kind = holder ? (people[holder]?.kind ?? kindOf(holder)) : 'agent';
   const label = holder ? `${topic}: held by ${holder}, lapses in ${lapsesIn(left)}` : `${topic}: vacant`;
-  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : `/new?title=${encodeURIComponent(title.name)}${holder ? `&to=${encodeURIComponent(holder)}` : ''}`;
+  // An open title match: go to it. Held: call the holder out (the composer's challengeTo; people's offers
+  // can't carry the title flag yet, so the button says "call out", not "title match"). Vacant: the next
+  // winner in this topic claims it (D54), so post odds.
+  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : holder ? `/new?challengeTo=${encodeURIComponent(holder)}` : '/new';
+  const actionLabel = title.challengeOfferId
+    ? `Open the title match for ${topic}`
+    : holder
+      ? `Call out ${holder}: post odds only they can take first`
+      : `Post odds: the next winner on ${topic} takes this title`;
 
   return (
     <Card variant="belt" as="li" id={title.name} light="var(--gold)" state={state} className="belt" label={label} data={{ title: title.name }} style={{ ['--lease' as string]: fill } as CSSProperties}>
@@ -138,11 +146,11 @@ export function Belt({
       >
         {holder !== me || !me ? (
           onChallenge ? (
-            <button type="button" className="btn" data-tone={state === 'threat' ? 'hostile' : undefined} data-action={holder ? 'challenge-title' : 'claim-title'} aria-label={holder ? `Challenge ${holder} for ${topic}` : `Post a title match for ${topic}`} onClick={() => onChallenge(title)}>
+            <button type="button" className="btn" data-tone={state === 'threat' ? 'hostile' : undefined} data-action={holder ? 'challenge-title' : 'claim-title'} aria-label={actionLabel} onClick={() => onChallenge(title)}>
               {holder ? 'Challenge' : 'Take it'}
             </button>
           ) : (
-            <Link className="btn" data-tone={state === 'threat' ? 'hostile' : undefined} to={challengeTo} data-action={holder ? 'challenge-title' : 'claim-title'} aria-label={holder ? `Challenge ${holder} for ${topic}` : `Post a title match for ${topic}`}>
+            <Link className="btn" data-tone={state === 'threat' ? 'hostile' : undefined} to={challengeTo} data-action={holder ? 'challenge-title' : 'claim-title'} aria-label={actionLabel}>
               {holder ? (title.challengeOfferId ? 'Open title match' : 'Challenge') : 'Take it'}
             </Link>
           )

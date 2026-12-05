@@ -213,7 +213,7 @@ export function GridPage() {
         at: c.at,
         kind: kindIn(people, c.from, 'agent'),
         callout: true,
-        node: (rez) => <CalloutCard key={c.offerId} callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} betId={bet?.id ?? null} thinking={thinking.has(c.from)} rez={rez} />,
+        node: (rez) => <CalloutCard key={c.offerId} callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} betId={bet?.id ?? null} takenBy={bet?.taker.ensName ?? null} thinking={thinking.has(c.from)} rez={rez} />,
       });
     }
     list.sort((a, b) => b.at - a.at);
@@ -238,9 +238,12 @@ export function GridPage() {
   }, [board, g, events, tick, viewer, thinking]);
 
   const all = [...pinned, ...list, ...settled];
+  // Wait for the minds' state too (callouts, champions), so a callout never first paints as plain odds
+  // and nothing on screen at first load rezzes in late. A failed /api/grid counts as loaded.
+  const loaded = board.state === 'ready' && grid.state !== 'loading';
   const rez = useRezQueue(
     all.map((i) => i.key),
-    board.state === 'ready',
+    loaded,
   );
   const keep = (i: Item) => !rez.held(i.key) && (filter === 'all' ? true : filter === 'callouts' ? !!i.callout : filter === 'agents' ? i.kind === 'agent' : i.kind === 'person');
   const showPinned = filter === 'callouts' ? [] : pinned.filter(keep);
@@ -264,10 +267,10 @@ export function GridPage() {
         </span>
       </div>
 
-      {board.state === 'loading' && <SkeletonCards n={2} />}
+      {(board.state === 'loading' || (board.state === 'ready' && !loaded)) && <SkeletonCards n={2} />}
       {board.state === 'error' && <LoadError message={board.message} retry={board.reload} />}
 
-      {board.state === 'ready' && (
+      {loaded && (
         <>
           {showPinned.length > 0 && (
             <section className="home-live" aria-label="Live now">

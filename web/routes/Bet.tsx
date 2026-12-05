@@ -106,17 +106,27 @@ export function BetPage() {
 
   // Settlement events for this bet while watching.
   const offererName = bet?.offer.offerer.ensName ?? null;
-  useEffect(
-    () =>
-      subscribe((e) => {
-        if (!e) return;
-        if (e.type === 'bet.settled' && e.data.betId === id) setWatchedSettle(true);
-        if (e.type === 'record.written' && e.data.key === 'odds-record' && e.data.name === offererName) {
-          setWritten({ value: e.data.value, ...(e.data.previous ? { previous: e.data.previous } : {}) });
-        }
-      }),
-    [id, offererName],
-  );
+  const knownSettleTx = bet?.settleTx ?? null;
+  useEffect(() => {
+    // Only this bet's record write: the one in its settlement transaction (or, without hashes,
+    // the first write after this bet settled while watching), never another bet's.
+    let settleTx: string | null = knownSettleTx;
+    let settledHere = false;
+    return subscribe((e) => {
+      if (!e) return;
+      if (e.type === 'bet.settled' && e.data.betId === id) {
+        setWatchedSettle(true);
+        settledHere = true;
+        settleTx = e.data.txHash ?? settleTx;
+      }
+      if (e.type === 'record.written' && e.data.key === 'odds-record' && e.data.name === offererName) {
+        const ours = settleTx && e.data.txHash ? e.data.txHash === settleTx : settledHere;
+        if (!ours) return;
+        settledHere = false;
+        setWritten({ value: e.data.value, ...(e.data.previous ? { previous: e.data.previous } : {}) });
+      }
+    });
+  }, [id, offererName, knownSettleTx]);
 
   // A settlement while this page is open (seen by polling too): say it in words.
   useEffect(() => {
@@ -233,9 +243,17 @@ export function BetPage() {
         <p className="arena-meta">
           {templateName(bet.offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth.
         </p>
-        {!ready && (
+        {!ready && res.state !== 'error' && (
           <p className="arena-loading" data-state="loading" role="status">
             Bet is live. Loading the crowd…
+          </p>
+        )}
+        {!ready && res.state === 'error' && (
+          <p className="arena-loading" data-state="error" role="status">
+            Couldn't load this bet ({res.message}). What you see may be out of date.{' '}
+            <button type="button" className="link-button" data-action="retry" aria-label="Try loading this bet again" onClick={res.reload}>
+              Try again
+            </button>
           </p>
         )}
       </header>

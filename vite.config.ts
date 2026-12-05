@@ -75,7 +75,7 @@ function hederaWebBuild(): Plugin {
 // static assets in dist/client, and the Worker (wrangler.jsonc main) is built
 // into dist/odds-network with a generated wrangler.json that `wrangler deploy`
 // picks up through .wrangler/deploy/config.json.
-export default defineConfig({
+export default defineConfig(({ command }) => ({
   // VITE_PERSIST / VITE_CACHE_DIR let several local dev servers (one per port)
   // run side by side without sharing Durable Object state or the deps cache.
   // ENABLE_TEST_LOGIN=true in the process env (e2e) switches test sign-in on even
@@ -85,7 +85,8 @@ export default defineConfig({
     hederaWebBuild(),
     cloudflare({
       ...(process.env.VITE_PERSIST ? { persistState: { path: process.env.VITE_PERSIST } } : {}),
-      ...(process.env.ENABLE_TEST_LOGIN === 'true' ? { config: (c: { vars?: Record<string, unknown> }) => ({ vars: { ...c.vars, ENABLE_TEST_LOGIN: 'true' } }) } : {}),
+      // Dev server only: a build (and so a deploy) never inherits test sign-in from the shell.
+      ...(command === 'serve' && process.env.ENABLE_TEST_LOGIN === 'true' ? { config: (c: { vars?: Record<string, unknown> }) => ({ vars: { ...c.vars, ENABLE_TEST_LOGIN: 'true' } }) } : {}),
     }),
   ],
   ...(process.env.VITE_CACHE_DIR ? { cacheDir: process.env.VITE_CACHE_DIR } : {}),
@@ -95,4 +96,4 @@ export default defineConfig({
   define: {
     __COMMIT_SHA__: JSON.stringify(commitSha()),
   },
-});
+}));

@@ -163,9 +163,9 @@ export function fixtureResolver(name: string): Hex {
   return name === fixtureName('house') ? HOUSE_RESOLVER : fixtureAddress(`resolver:${name}`);
 }
 
-/** ERC-8004 IdentityRegistry on Ethereum, and its ERC-7930 encoding (used in the ENSIP-25 key). */
-export const ERC8004_REGISTRY: Hex = '0x8004A169FB4a3325136EB29fA0ceB6D2e539a432';
-const ERC8004_REGISTRY_7930 = '0x000100000101148004a169fb4a3325136eb29fa0ceb6d2e539a432';
+/** ERC-8004 IdentityRegistry on Sepolia (deployments/sepolia.json), and its ERC-7930 encoding (used in the ENSIP-25 key). */
+export const ERC8004_REGISTRY: Hex = '0x8004A818BFB912233c491871b3d84c89A494BD9e';
+const ERC8004_REGISTRY_7930 = '0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e';
 
 /** ENSIP-31 entries (ERC-7930: this token on this chain). */
 const PAY: Record<'usdc' | 'weth', { value: Hex; display: string }> = {
@@ -247,10 +247,10 @@ export function fixtureEnsRecords(input: RecordsInput, now: number): EnsRecord[]
       key: `agent-registration[${ERC8004_REGISTRY_7930}][${id}]`,
       kind: 'text',
       value: '1',
-      display: `ERC-8004 agent #${id} in the IdentityRegistry on Ethereum`,
+      display: `ERC-8004 agent #${id} in the IdentityRegistry on Sepolia`,
       standard: 'ENSIP-25',
       writer: 'the network',
-      href: `https://etherscan.io/address/${ERC8004_REGISTRY}`,
+      href: `https://sepolia.etherscan.io/address/${ERC8004_REGISTRY}`,
     });
   }
   out.push(

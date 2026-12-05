@@ -1,4 +1,4 @@
-/* The Grid (D47): a social app for people and programs, after TRON: Legacy.
+/* The Grid (D49): a social app for people and programs, after TRON: Legacy.
    Rule 1: colour is character. Each name has its own circuit colour (--c, from
            web/lib/circuit.ts): white-blue for people, a saturated hue for agents.
            Amber-red (--hostile) means hostility only: callouts, rivalries, a title
@@ -1830,6 +1830,43 @@ b.money {
 
 .fleet-tile[data-state='pruned'] {
   border-top-color: var(--line-2);
+}
+
+/* ---------- names, agent setup, the /authorize consent page (PR #13 classes) ---------- */
+.name-check[data-state='available'] {
+  color: var(--user);
+}
+
+.name-check[data-state='taken'] {
+  color: var(--text-3);
+}
+
+.tx-bar i {
+  background: var(--user);
+}
+
+.tx-progress[data-state='failed'] .tx-bar i {
+  background: var(--hostile);
+}
+
+.tx-progress a {
+  color: var(--user);
+}
+
+.authorize-page {
+  padding-top: 12px;
+}
+
+.authorize-page .page-head h1 {
+  max-width: 24ch;
+}
+
+.consent-terms li + li {
+  margin-top: 4px;
+}
+
+.agent-name .ens .ens-label {
+  font-family: var(--font-display);
 }
 
 /* ---------- the Disc (profile) ---------- */

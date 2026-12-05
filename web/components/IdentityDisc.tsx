@@ -35,6 +35,8 @@ export interface IdentityDiscProps {
   parent?: string | null;
   /** Lineage: settled bets, one tick each (drawn up to 120). */
   ticks?: number;
+  /** Deprecated (v2's cyan / amber sides). Ignored: a disc's colour is its name's circuit colour. */
+  side?: 'yes' | 'no';
 }
 
 /** The most settlement ticks a disc draws; beyond this they would merge into a solid ring. */

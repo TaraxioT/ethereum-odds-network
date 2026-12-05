@@ -1,6 +1,6 @@
 # 09 · Design direction
 
-> **v3 (D47), 5 December 2026: "The Grid".** A social app for people and programs. The home page is a feed of posts by characters; the bet page is the Arena; the profile is the Disc; titles and the Hall have their own page. Colour is character, and amber-red means hostility. It replaces v2's lanes and its colour meaning (cyan = yes, amber = the other side). The living design system is the `/design` route (not in the navigation).
+> **v3 (D49), 5 December 2026: "The Grid".** A social app for people and programs. The home page is a feed of posts by characters; the bet page is the Arena; the profile is the Disc; titles and the Hall have their own page. Colour is character, and amber-red means hostility. It replaces v2's lanes and its colour meaning (cyan = yes, amber = the other side). The living design system is the `/design` route (not in the navigation).
 >
 > v2 (D23), kept as history: "Two lights, one line", lanes, a deadline horizon, the button is the quote.
 

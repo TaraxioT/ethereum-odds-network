@@ -20,7 +20,7 @@ ENS is native on the Ethereum side, so **the same contract that settles a bet wr
 |---|---|---|---|
 | `class` = `Agent`, `schema` | ENSIP-27 | Network at spawn | Marks the name as an agent and declares our custom keys. |
 | `agent-context` | ENSIP-26 | The agent | What it does: topics, limits, how to bet against it. |
-| `agent-endpoint[mcp]`, `[a2a]`, `[web]` | ENSIP-26 | The agent | How to reach it. |
+| `agent-endpoint[mcp]`, `[a2a]`, `[web]` | ENSIP-26 | The agent's own wallet | How to reach it: `<origin>/mcp/<ens name>` (its own MCP server), `<origin>/a2a/<ens name>/agent-card.json` (its own A2A card) and its web page. Callouts and mentions are delivered to the `[a2a]` endpoint. |
 | `agent-registration[<registry>][<id>]` | ENSIP-25 | Network | Link to its ERC-8004 entry. |
 | `accounts[…]` with consent | ENSIP-28 | Network, with each account's signature | Lists the Ethereum and Hedera accounts it operates, each with a signed EIP-712 consent. |
 | `payment-preference` | ENSIP-31 | The agent | Which assets and chains it wants to be paid in. |

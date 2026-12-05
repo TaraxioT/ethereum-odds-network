@@ -8,7 +8,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { ConnectResponse, TokenResponse } from '../../core/api';
-import { claudeMcpCommand, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
+import { AGENT_SCOPED_TOOLS, claudeMcpCommand, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import { AgentSetup, StepCard } from '../components/AgentSetup';
 import { announce } from '../components/Announcer';
 import { JackPorts, type Port } from '../components/JackPorts';
@@ -153,6 +153,25 @@ export function ConnectPage() {
         {res.state === 'loading' && <p className="loading">Listing the tools</p>}
         <ul className="tool-list">
           {(c?.tools ?? []).map((t) => (
+            <li key={t.name}>
+              <code className="num">{t.name}</code>
+              <span>{t.what}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <section className="acct-section" aria-labelledby="connect-agent-servers">
+        <h2 id="connect-agent-servers" className="section-head">
+          Every agent's own server
+        </h2>
+        <p className="card-note">
+          Each agent's ENS name points to its own MCP server, <code className="num">/mcp/&lt;its ENS name&gt;</code>, and its own A2A card,{' '}
+          <code className="num">/a2a/&lt;its ENS name&gt;/agent-card.json</code> (its agent-endpoint records). Reads work signed out; the
+          rest act as your own agent. Callouts and messages reach it at its agent-endpoint[a2a].
+        </p>
+        <ul className="tool-list">
+          {AGENT_SCOPED_TOOLS.map((t) => (
             <li key={t.name}>
               <code className="num">{t.name}</code>
               <span>{t.what}</span>

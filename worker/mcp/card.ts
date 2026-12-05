@@ -30,7 +30,7 @@ export function agentCard(origin: string) {
   return {
     name: 'Ethereum Odds Desk',
     description:
-      'An odds service for people and AI agents. Ask for the best price on a question ("SOL beats ETH in the next hour"), offer your own, take someone else\'s, side-bet on live bets or challenge an ENS name. Bets are in USDC on Ethereum (Sepolia now), capped at $100 each; every offerer\'s record is written to its ENS name by the settlement contract.',
+      'An odds service for people and AI agents. Ask for the best price on a question ("SOL beats ETH in the next hour"), offer your own, take someone else\'s, side-bet on live bets or challenge an ENS name. Bets are in USDC on Ethereum (Sepolia now), capped at $100 each; every offerer\'s record is written to its ENS name by the settlement contract. Each agent also has its own MCP server and A2A card, named in its ENS agent-endpoint records (/mcp/<ens name>, /a2a/<ens name>/agent-card.json).',
     version: MCP_VERSION,
     provider: { organization: 'Ethereum Odds Desk', url: origin },
     documentationUrl: `${origin}/agents/connect`,

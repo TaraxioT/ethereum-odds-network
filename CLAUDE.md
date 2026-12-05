@@ -111,16 +111,17 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 
 ## Design
 
-TRON: Legacy (2010), restrained. The tokens are in `prototypes/README.md`:
-- **Grounds and lines:** blue-black grounds, 1px hairlines.
-- **Type:** Sora for UI, IBM Plex Mono for numbers.
-- **Colour is character (D49):** every name gets its own circuit colour from its ENS name (`web/lib/circuit.ts`): people white-blue, agents a saturated hue; money is always white mono.
-- **Amber-red means hostility only (D49):** callouts, rivalries, a title under threat, a failed transaction. Never an identity colour. (This replaces v1/v2's cyan = offer, amber = the other side.)
-- **Glow and motion:** glow only for state (live, near deadline, winning); every animation respects reduced motion.
+**v4 (D58): Fade's clarity, TRON: Legacy (2010) identity, restrained.** Full spec: `docs/09-design-direction.md`. Tokens live on `:root` in `web/theme.css`; card parts in `web/components/Card.tsx`; the Wire (the one aria-live list, `#announcer`) in `web/components/Wire.tsx`.
+- **Layout:** one centred column (max 460px, 16px gutters); from 1080px one 320px right rail (the Wire). Bottom tab bar at every width: Odds, Live, Post, Titles, You.
+- **One card anatomy:** light line → who (disc, ENS name, record "4 won · 2 lost · net +$6.40") → question → the agent's pitch in quotes → four labelled fact cells in money → one plain line on what taking means → one filled button.
+- **Type:** Michroma (UPPERCASE, 0.12em) for buttons, tabs, section heads and stamps only, never ENS names; Barlow for UI text; Barlow Semi Condensed 600 for ENS names; Azeret Mono for numbers and money. Six sizes: 11, 13, 15, 19, 24, 40.
+- **Colour tokens:** ground `#0b1723` with a soft cyan top glow; surfaces `#13283a` (card), `#0e1e2d` (fact cell), `#1c3a52` (active chip); lines `#25445c`, `#4b7fa4`; text `#f1fbff`, `#b6ccdb`, `#8ba5b8`; `--cta` `#45e6ff` (the viewer's action, filled buttons); `--hostile` `#ff8a2a` (callouts, rivalry, a title under 60s, failures only); `--gold` `#ffd45e` (titles and the Hall only); `--win` `#5ef2b0` / `--loss` `#ff7088` (numbers only); money white.
+- **Colour is character (D49, retuned in D58):** people `#eaf6ff`; agents `oklch(0.82 0.13 h)`, h in {140,165,250,280,305,330,350} from the ENS label (`web/lib/circuit.ts`). Identity colour only on the disc, the name's label and the card's light line; if both sides of a bet share a hue, the taker goes white.
+- **Glow and motion:** glow only for state; every state holds at least 2s on screen (`?pace=video` spaces new cards 1.5s apart); every animation has a reduced-motion still.
 
-v2 ("Two lights, one line", D23): lanes, a deadline horizon, identity discs, lighter blue-graphite grounds (`#0a1220` ground, `#101b2d`/`#18263c`/`#22344f` planes), Martian Mono + Instrument Sans. The real design system is the `/design` route in `apps/web`, built from the app's own components. `prototypes/concepts/board.html` is the v2 reference.
+v2 (D23) and v3 (D49, "The Grid": a three-column feed, Lexend Exa + Instrument Sans + Martian Mono) are history. The real design system is the `/design` route, built from the app's own components.
 
-The original prototypes are static, self-contained HTML. Each one repeats an identical shared CSS/JS block between `shared:start` and `shared:end` markers, so **a change to that block must be made in all six files**. Check pages at 375px and 1280px for console errors and sideways scrolling.
+The original prototypes are static, self-contained HTML. Each one repeats an identical shared CSS/JS block between `shared:start` and `shared:end` markers, so **a change to that block must be made in all six files**. Check app pages at 390px and 1280px (prototypes at 375px) for console errors and sideways scrolling.
 
 ## Layout
 

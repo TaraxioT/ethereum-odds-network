@@ -7,7 +7,7 @@ import { decodeAbiParameters, encodeAbiParameters, formatUnits, parseUnits, type
 import deployment from '../deployments/hedera-testnet.json';
 import { formatUsd } from './money';
 
-const d = deployment as typeof deployment & { decisionTopic?: string };
+const d = deployment as typeof deployment & { decisionTopic?: string; desk?: { address: string; accountId: string } };
 
 export const HEDERA = {
   chainId: d.chainId,
@@ -22,6 +22,13 @@ export const HEDERA = {
   agents: d.agents,
   /** The HCS topic both agents write to, e.g. "0.0.123". Empty until `pnpm hedera:deploy` has created it. */
   topic: d.decisionTopic ?? '',
+  /**
+   * The account the server writes the owner's answers from (approve, say no, stop, restart), so the
+   * owner's own key never goes on the server (plan 07, D58). Its messages count as the owner's. The
+   * topic's submit key can't be changed (it has no admin key), so each of these messages is paid by
+   * the desk and also signed with the quoter's key, which is one of the keys allowed to write.
+   */
+  desk: d.desk ?? null,
 } as const;
 
 /** AGENT_MNEMONIC indexes (D46). The quoter prices with a formula; the AI agent asks a model. */
@@ -203,7 +210,7 @@ export interface LogEntry {
 }
 
 export function roleOfAccount(accountId: string): Role | 'unknown' {
-  if (accountId === HEDERA.owner.accountId) return 'owner';
+  if (accountId === HEDERA.owner.accountId || (HEDERA.desk && accountId === HEDERA.desk.accountId)) return 'owner';
   if (accountId === HEDERA.agents.quoter.accountId) return 'quoter';
   if (accountId === HEDERA.agents.aiAgent.accountId) return 'aiAgent';
   return 'unknown';

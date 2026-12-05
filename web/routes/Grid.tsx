@@ -334,6 +334,7 @@ export function GridPage() {
             </p>
           </section>
         )}
+        <HederaCard />
         {titles.length > 0 && (
           <section className="now-titles" aria-label="Titles">
             <h2>
@@ -361,5 +362,27 @@ export function GridPage() {
         )}
       </aside>
     </div>
+  );
+}
+
+/** A way into the Hedera duel from the Grid. Asks our server once whether the two agents are running. */
+function HederaCard() {
+  const [on, setOn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const c = new AbortController();
+    fetch('/api/hedera/desk', { signal: c.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<{ on: boolean; missing: string[] }>) : null))
+      .then((d) => setOn(d ? d.on && d.missing.length === 0 : false))
+      .catch(() => undefined);
+    return () => c.abort();
+  }, []);
+  return (
+    <Link to="/hedera" className="now-hedera" data-action="open-hedera" data-state={on ? 'live' : 'quiet'} aria-label="Open the Hedera duel: the formula versus the AI agent">
+      <span className="state-chip" data-state={on ? 'live' : undefined}>
+        {on === null ? 'On Hedera' : on ? 'Live on Hedera' : 'On Hedera, paused'}
+      </span>
+      <strong>The formula versus the AI agent</strong>
+      <p>Two agents bet on Chainlink prices on Hedera testnet. See every decision, its reason and the checks it passed.</p>
+    </Link>
   );
 }

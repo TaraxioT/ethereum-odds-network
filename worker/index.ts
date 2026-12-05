@@ -40,10 +40,13 @@ import { oauthOrigin, providerFor } from './oauth/provider';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 
 import { AGENTS_NAME } from './durable/agents';
+import { HEDERA_DESK_NAME } from './durable/hedera';
+import { adminCheck, adminDesk, getDesk, postOwner } from './hedera/routes';
 export { Agents } from './durable/agents';
 export { AgentMind } from './durable/mind';
 export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';
+export { HederaDesk } from './durable/hedera';
 export { Names } from './durable/names';
 export { TxSender } from './wallets/sender';
 export { Tokens } from './tokens/store';
@@ -133,6 +136,10 @@ const routes: Route[] = [
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
     return json(await adminStatus(env));
   }),
+  route('GET', '/api/hedera/desk', (req, env) => getDesk(req, env)),
+  route('POST', '/api/hedera/owner/:action', (req, env, _ctx, p) => postOwner(req, env, p.action!)),
+  route('POST', '/admin/hedera/desk', (req, env) => adminDesk(req, env)),
+  route('GET', '/admin/hedera/check', (req, env) => adminCheck(req, env)),
   route('GET', '/ws', async (req, env) => {
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return error(426, 'expected a WebSocket upgrade');
@@ -185,8 +192,15 @@ export default {
     return providerFor(origin, app).fetch(request, env, ctx);
   },
 
-  // Cron (every minute): keep the keeper's alarm scheduled after deploys. No-op unless DATA=live.
+  // Cron (every minute): keep the keeper's alarm scheduled after deploys (no-op unless DATA=live),
+  // and the Hedera desk's while it is turned on. A desk failure never touches the keeper.
   async scheduled(_controller, env, ctx): Promise<void> {
     ctx.waitUntil(env.KEEPER.getByName(KEEPER_NAME).poke().then(() => undefined));
+    ctx.waitUntil(
+      env.HEDERA.getByName(HEDERA_DESK_NAME)
+        .poke()
+        .then(() => undefined)
+        .catch((err: unknown) => console.error(JSON.stringify({ msg: 'hedera desk poke failed', error: String(err) }))),
+    );
   },
 } satisfies ExportedHandler<Env>;

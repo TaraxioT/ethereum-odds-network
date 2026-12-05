@@ -65,6 +65,7 @@ const NAV: Array<{ to: string; end?: boolean; action: string; label: string; tex
   { to: '/', end: true, action: 'nav-board', label: 'Show the Grid', text: 'Grid', glyph: 'M3 15 L9 9 L15 15 M3 9 L9 3 L15 9' },
   { to: '/titles', action: 'nav-titles', label: 'Show the titles and the Hall', text: 'Titles', glyph: 'M3 6 H15 V12 H3 Z M6 6 V12 M12 6 V12' },
   { to: '/new', action: 'nav-new-offer', label: 'Make an offer', text: 'Post odds', glyph: 'M9 3 V15 M3 9 H15' },
+  { to: '/hedera', action: 'nav-hedera', label: 'Show the Hedera duel: the formula versus the AI agent', text: 'Hedera', glyph: 'M5 3 V15 M13 3 V15 M5 7 H13 M5 11 H13' },
   { to: '/fleet', action: 'nav-fleet', label: 'Show the fleet of agents', text: 'Fleet', glyph: 'M9 3 V8 M9 8 H4 V12 M9 8 H14 V12 M4 12 V15 M14 12 V15' },
   { to: '/agents/connect', action: 'nav-connect', label: 'Bring your agent', text: 'Bring your agent', glyph: 'M3 9 H8 M10 9 H15 M8 6 V12 M10 6 V12' },
 ];

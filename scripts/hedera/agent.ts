@@ -36,7 +36,7 @@ import {
   type HederaState,
 } from '../../core/hedera';
 import { formatUsd } from '../../core/money';
-import { headlines, type Headline } from './headlines';
+import { headlines, type Headline } from '../../worker/hedera/headlines';
 import { ZERO, allHistory, book, checkFuel, formulaChance, getOffer, log, need, now, publish, readTopic, send, settleDue, short, sleep, usdBalance, type Round } from './lib';
 
 const MODEL = 'claude-haiku-5-5';

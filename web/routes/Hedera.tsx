@@ -1,7 +1,8 @@
-// /hedera: the formula versus the AI agent, on Hedera testnet (D46).
-// This page has no server behind it. It reads the agents' public log (a Hedera Consensus Service
-// topic) straight from Hedera's mirror node and rebuilds the state with the same code the agents use
-// (core/hedera.ts), so what is shown here is exactly what the agents acted on.
+// /hedera: the formula versus the AI agent, on Hedera testnet (D46, D58).
+// The bets and decisions come straight from the agents' public log (a Hedera Consensus Service topic)
+// on Hedera's mirror node, rebuilt with the same code the agents use (core/hedera.ts), so what is shown
+// here is exactly what the agents acted on. Our server, which runs both agents, adds only how they are
+// doing (last turn, fuel) and the owner's buttons: approve, say no, stop, restart.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -32,6 +33,8 @@ import { formatAgo, formatLeft, useNow } from '../lib/time';
 import '../hedera.css';
 
 const POLL = 4_000;
+const DESK_POLL = 5_000;
+const PASS_KEY = 'hedera-owner-pass';
 const PAGE = 100;
 const SHOW = 25;
 
@@ -105,6 +108,166 @@ function useTopic(): Topic {
   }, []);
 
   return topic;
+}
+
+// ---- the server that runs the agents ---------------------------------------------------------
+
+/** What GET /api/hedera/desk returns (worker/durable/hedera.ts DeskStatus, plus `owner`). */
+interface DeskAgent {
+  lastTurn: number | null;
+  lastError: string | null;
+  hbar: number | null;
+}
+interface Desk {
+  on: boolean;
+  missing: string[];
+  halted: boolean;
+  model: string;
+  quoter: DeskAgent & { lowFuel: boolean; hoursLeft: number | null };
+  aiAgent: DeskAgent;
+  waiting: { id: string; until: number } | null;
+  lines: Array<{ at: number; who: string; text: string }>;
+  /** Whether this browser may press the owner's buttons. */
+  owner: boolean;
+}
+
+type OwnerAction = 'approve' | 'deny' | 'halt' | 'resume';
+
+// Browser storage can be missing or throw (private windows, blocked storage): the page works without it.
+function readPass(): string | null {
+  try {
+    return localStorage.getItem(PASS_KEY);
+  } catch {
+    return null;
+  }
+}
+function writePass(pass: string | null) {
+  try {
+    if (pass) localStorage.setItem(PASS_KEY, pass);
+    else localStorage.removeItem(PASS_KEY);
+  } catch {
+    // the pass then lasts only until the page is closed
+  }
+}
+
+/**
+ * The owner's private link is /hedera#owner=<pass>. The pass is kept in this browser and taken out of
+ * the address bar at once, so it doesn't end up in a screenshot or a shared link.
+ */
+function usePass(): [string | null, (p: string | null) => void] {
+  const [pass, setPass] = useState<string | null>(() => {
+    const m = /^#owner=([A-Za-z0-9_-]{16,128})$/.exec(window.location.hash);
+    if (!m) return readPass();
+    writePass(m[1]!);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return m[1]!;
+  });
+  return [
+    pass,
+    (p) => {
+      writePass(p);
+      setPass(p);
+    },
+  ];
+}
+
+const authHeaders = (pass: string | null): HeadersInit => (pass ? { authorization: `Bearer ${pass}` } : {});
+
+function useDesk(pass: string | null): { desk: Desk | null; reload: () => void } {
+  const [desk, setDesk] = useState<Desk | null>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let stop = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      if (document.visibilityState !== 'hidden') {
+        try {
+          const r = await fetch('/api/hedera/desk', { credentials: 'same-origin', headers: authHeaders(pass) });
+          if (r.ok && !stop) setDesk((await r.json()) as Desk);
+        } catch {
+          // keep the last reading; the log below still updates from Hedera directly
+        }
+      }
+      if (!stop) timer = setTimeout(tick, DESK_POLL);
+    };
+    void tick();
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [pass, n]);
+  return { desk, reload: () => setN((x) => x + 1) };
+}
+
+const DONE: Record<OwnerAction, string> = {
+  approve: 'Approved. The AI agent sends the bet within a few seconds.',
+  deny: 'Said no. The AI agent drops the bet.',
+  halt: 'Stopped. The AI agent sends nothing until you restart it.',
+  resume: 'Restarted. The AI agent takes its next turn within a minute.',
+};
+
+/** Press one of the owner's buttons. Returns true when it was written to Hedera. */
+async function ownerAct(pass: string | null, action: OwnerAction, id?: string): Promise<boolean> {
+  try {
+    const r = await fetch(`/api/hedera/owner/${action}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', ...authHeaders(pass) },
+      body: JSON.stringify(id ? { id } : {}),
+    });
+    const body = (await r.json().catch(() => null)) as { error?: string; seq?: number } | null;
+    if (!r.ok) {
+      announce(`Did not go through: ${body?.error ?? `the server answered ${r.status}`}`, 'error');
+      return false;
+    }
+    announce(`${DONE[action]}${body?.seq ? ` Written to Hedera as message ${body.seq}.` : ''}`);
+    return true;
+  } catch {
+    announce('Did not go through: the server could not be reached. Try again.', 'error');
+    return false;
+  }
+}
+
+/** One owner button: disabled while its message is on the way, `data-state` says which. */
+function OwnerButton({
+  action,
+  id,
+  pass,
+  onDone,
+  label,
+  tone,
+  children,
+}: {
+  action: OwnerAction;
+  id?: string;
+  pass: string | null;
+  onDone: () => void;
+  label: string;
+  tone?: 'yes' | 'danger';
+  children: React.ReactNode;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="btn"
+      {...(tone ? { 'data-tone': tone } : {})}
+      data-action={`hedera-${action}`}
+      data-state={busy ? 'busy' : 'ready'}
+      aria-label={label}
+      aria-busy={busy}
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void ownerAct(pass, action, id).then(() => {
+          setBusy(false);
+          onDone();
+        });
+      }}
+    >
+      {busy ? 'Writing to Hedera…' : children}
+    </button>
+  );
 }
 
 // ---- words ------------------------------------------------------------------------------------
@@ -201,6 +364,110 @@ function AgentCard({ role, s, now }: { role: 'quoter' | 'aiAgent'; s: HederaStat
   );
 }
 
+const ago = (ms: number | null, now: number) => (ms ? formatAgo(ms, now * 1000) : 'not yet');
+const hbar = (n: number | null) => (n === null ? '…' : `${n.toFixed(n < 10 ? 1 : 0)} HBAR`);
+
+function DeskPanel({ desk, s, now, pass, setPass, reload }: { desk: Desk | null; s: HederaState; now: number; pass: string | null; setPass: (p: string | null) => void; reload: () => void }) {
+  const halted = desk ? desk.halted : s.halted;
+  const state = !desk ? 'loading' : !desk.on ? 'paused' : desk.missing.length ? 'setup' : halted ? 'stopped' : 'running';
+  const chip = { loading: 'Checking', paused: 'Paused', setup: 'Being set up', stopped: 'AI agent stopped', running: 'Running' }[state];
+  const words = {
+    loading: 'Asking our server how the agents are doing…',
+    paused: 'Both agents are paused on our server. The log below still shows everything they did.',
+    setup: 'Our server is still being set up to run the agents.',
+    stopped: 'The formula keeps going. The AI agent sends nothing until the owner restarts it.',
+    running: 'Both agents run on our server, around the clock. Nobody needs a laptop open.',
+  }[state];
+  const fuel = desk?.quoter.hoursLeft;
+  return (
+    <section className="panel hd-desk" aria-labelledby="hd-desk-h" data-state={state}>
+      <h2 id="hd-desk-h">Who runs the agents</h2>
+      <p className="hd-switch" data-state={state}>
+        <span className="state-chip" data-state={state === 'running' ? 'live' : state === 'stopped' ? 'settling' : undefined}>
+          {chip}
+        </span>
+        {words}
+      </p>
+      {desk ? (
+        <ul className="hd-rules hd-desk-rows">
+          <li>
+            <span>The formula's last turn</span>
+            <span className="num">{ago(desk.quoter.lastTurn, now)}</span>
+          </li>
+          <li>
+            <span>The AI agent's last turn</span>
+            <span className="num">{ago(desk.aiAgent.lastTurn, now)}</span>
+          </li>
+          {desk.quoter.hbar !== null || desk.aiAgent.hbar !== null ? (
+            <li data-state={desk.quoter.lowFuel ? 'low' : 'ok'}>
+              <span>Gas left (formula · AI agent)</span>
+              <span className="num">
+                {hbar(desk.quoter.hbar)} · {hbar(desk.aiAgent.hbar)}
+              </span>
+            </li>
+          ) : null}
+          {fuel != null ? (
+            <li>
+              <span>The formula's gas lasts</span>
+              <span className="num">about {fuel >= 48 ? `${Math.round(fuel / 24)} days` : `${Math.round(fuel)} hours`}</span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+      {desk?.quoter.lowFuel ? <p className="hd-block small">The formula is low on gas, so it has stopped posting new offers. It still settles bets and takes good ones.</p> : null}
+
+      {desk?.owner ? (
+        <div className="hd-owner" data-state="owner">
+          <p className="small">You are the owner. Stopping the AI agent is one message on Hedera; it checks for it before every transaction.</p>
+          {halted ? (
+            <OwnerButton action="resume" pass={pass} onDone={reload} label="Restart the AI agent" tone="yes">
+              Restart the AI agent
+            </OwnerButton>
+          ) : (
+            <OwnerButton action="halt" pass={pass} onDone={reload} label="Stop the AI agent" tone="danger">
+              Stop the AI agent
+            </OwnerButton>
+          )}
+          {pass ? (
+            <button
+              type="button"
+              className="link-button small"
+              data-action="hedera-forget-pass"
+              aria-label="Forget the owner pass on this browser"
+              onClick={() => {
+                setPass(null);
+                announce('This browser no longer has the owner pass.', 'info');
+              }}
+            >
+              Forget the owner pass on this browser
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="muted small">Only the owner can stop the AI agent or approve a big bet. Everyone sees the same log.</p>
+      )}
+
+      {desk && desk.lines.length ? (
+        <details className="hd-lines">
+          <summary data-action="hedera-show-server-activity" aria-label="Show what the server did lately">
+            What the server did lately
+          </summary>
+          <ol>
+            {desk.lines
+              .slice(-8)
+              .reverse()
+              .map((l, i) => (
+                <li key={`${l.at}-${i}`}>
+                  <span className="muted num">{clock(Math.floor(l.at / 1000))}</span> <span>{l.who === 'quoter' ? 'Formula' : l.who === 'aiAgent' ? 'AI agent' : l.who === 'owner' ? 'Owner' : 'Server'}</span> {l.text}
+                </li>
+              ))}
+          </ol>
+        </details>
+      ) : null}
+    </section>
+  );
+}
+
 function Meter({ label, used, max, note }: { label: string; used: number; max: number; note: string }) {
   const share = Math.min(1, Math.max(0, used / max));
   return (
@@ -229,7 +496,7 @@ function Limits({ s, now }: { s: HederaState; now: number }) {
         <span className="state-chip" data-state={s.halted ? 'settling' : 'live'}>
           {s.halted ? 'Stopped' : 'Running'}
         </span>
-        {s.halted ? 'The owner has stopped the agent. It sends nothing until resumed.' : 'Kill switch is off. The owner can stop the agent with one message.'}
+        {s.halted ? 'The owner has stopped the agent. It sends nothing until restarted.' : 'Kill switch is off. The owner can stop the agent with one button.'}
       </p>
       <Meter label="Money at risk" used={day.open} max={LIMITS.maxOpen} note="Over all its open bets and offers." />
       <Meter label="Lost in 24 hours" used={Math.max(0, -day.result)} max={LIMITS.dailyLossStop} note="At the limit it stops betting until the losses are a day old." />
@@ -259,11 +526,17 @@ function Limits({ s, now }: { s: HederaState; now: number }) {
   );
 }
 
-function Decision({ d, s, now }: { d: DecisionState; s: HederaState; now: number }) {
-  const [open, setOpen] = useState(false);
+interface Owner {
+  owner: boolean;
+  pass: string | null;
+  reload: () => void;
+}
+
+function Decision({ d, s, now, first, own }: { d: DecisionState; s: HederaState; now: number; first: boolean; own: Owner }) {
+  // The newest decision opens with its checks showing: the reason, every rule and the HashScan link in one view.
+  const [open, setOpen] = useState(first);
   const fate = fateOf(d, s, now);
   const failed = d.checks.filter((c) => !c.ok);
-  const cmd = `pnpm hedera:approve ${d.id}`;
   const acted = d.action !== 'pass';
   return (
     <li className="hd-decision" data-state={fate.k} data-decision={d.id} data-action-kind={d.action}>
@@ -293,27 +566,22 @@ function Decision({ d, s, now }: { d: DecisionState; s: HederaState; now: number
       ))}
       {d.error ? <p className="hd-block small">Did not go through: {d.error}</p> : null}
       {fate.k === 'waiting' ? (
-        <div className="hd-approve">
+        <div className="hd-approve" data-state={own.owner ? 'owner' : 'watching'}>
           <p className="small">
-            Above {usd(LIMITS.approvalAbove)}, so a person decides. <span className="num">{formatLeft((d.at + LIMITS.approvalWait - now) * 1000)}</span> left. The owner runs:
+            Above {usd(LIMITS.approvalAbove)}, so a person decides. <span className="num">{formatLeft((d.at + LIMITS.approvalWait - now) * 1000)}</span> left, then it is dropped.
           </p>
-          <div className="hd-cmd">
-            <code>{cmd}</code>
-            <button
-              type="button"
-              className="btn"
-              data-action="copy-approve-command"
-              aria-label={`Copy the command that approves decision ${d.id}`}
-              onClick={() => {
-                void navigator.clipboard
-                  ?.writeText(cmd)
-                  .then(() => announce(`Copied: ${cmd}`))
-                  .catch(() => announce('Could not copy. Select the command and copy it by hand.', 'error'));
-              }}
-            >
-              Copy
-            </button>
-          </div>
+          {own.owner ? (
+            <div className="hd-approve-buttons">
+              <OwnerButton action="approve" id={d.id} pass={own.pass} onDone={own.reload} label={`Approve this bet: ${d.stake ? moneyLine(d.stake, d.win) : d.id}`} tone="yes">
+                Approve this bet
+              </OwnerButton>
+              <OwnerButton action="deny" id={d.id} pass={own.pass} onDone={own.reload} label={`Say no to this bet: ${d.stake ? moneyLine(d.stake, d.win) : d.id}`}>
+                Say no
+              </OwnerButton>
+            </div>
+          ) : (
+            <p className="muted small">Waiting for the owner to approve it or say no.</p>
+          )}
         </div>
       ) : null}
       <div className="hd-decision-foot">
@@ -446,6 +714,9 @@ const FILTERS = [
 
 export function HederaPage() {
   const topic = useTopic();
+  const [pass, setPass] = usePass();
+  const { desk, reload } = useDesk(pass);
+  const own: Owner = { owner: !!desk?.owner, pass, reload };
   const now = Math.floor(useNow() / 1000);
   const s = topic.state;
   const [filter, setFilter] = useState<(typeof FILTERS)[number]['key']>('all');
@@ -481,7 +752,16 @@ export function HederaPage() {
   const bets = useMemo(() => [...s.bets.values()].sort((a, b) => b.bet - a.bet), [s]);
   const offers = [...s.offers.values()].filter((o) => !o.closed && o.left > 0 && o.expires > now).sort((a, b) => a.expires - b.expires);
   const active = topic.lastAt > 0 && now - topic.lastAt < 180;
-  const model = s.decisions.at(-1)?.model;
+  const model = s.decisions.at(-1)?.model ?? desk?.model;
+
+  // Tell the owner once that the private link worked.
+  const greeted = useRef(false);
+  useEffect(() => {
+    if (greeted.current || !desk || !pass) return;
+    greeted.current = true;
+    announce(desk.owner ? 'Owner pass saved on this browser. The owner buttons are on.' : 'That owner pass was not accepted.', desk.owner ? 'info' : 'error');
+    if (!desk.owner) setPass(null);
+  }, [desk, pass, setPass]);
 
   return (
     <div className="hd" data-state={topic.load}>
@@ -494,7 +774,7 @@ export function HederaPage() {
         </p>
         <p className="hd-meta small">
           <span className="state-chip" data-state={active ? 'live' : undefined}>
-            {topic.load === 'loading' ? 'Loading' : active ? 'Agents active' : 'Agents quiet'}
+            {topic.load === 'loading' ? 'Loading' : active ? 'Agents active' : desk && !desk.on ? 'Agents paused' : 'Agents quiet'}
           </span>
           {HEDERA.topic ? (
             <Out href={hashscanTopic()} label={`The public log, topic ${HEDERA.topic}`}>
@@ -558,8 +838,8 @@ export function HederaPage() {
             </p>
           ) : (
             <ol className="hd-decisions" data-count={decisions.length}>
-              {decisions.slice(0, shown).map((d) => (
-                <Decision key={d.id} d={d} s={s} now={now} />
+              {decisions.slice(0, shown).map((d, i) => (
+                <Decision key={d.id} d={d} s={s} now={now} first={i === 0} own={own} />
               ))}
             </ol>
           )}
@@ -577,6 +857,7 @@ export function HederaPage() {
         </section>
 
         <aside className="hd-side">
+          <DeskPanel desk={desk} s={s} now={now} pass={pass} setPass={setPass} reload={reload} />
           <Limits s={s} now={now} />
 
           <section className="panel" aria-labelledby="hd-offers-h">
@@ -612,6 +893,7 @@ export function HederaPage() {
               <li>The model picks one: take an offer, make its own, or pass. It gives a reason.</li>
               <li>Code checks the pick against the limits. A bet above {usd(LIMITS.approvalAbove)} waits for a person.</li>
               <li>The decision and every check go onto Hedera's public log. Only then is the transaction sent.</li>
+              <li>The formula answers within about 20 seconds: it takes the AI agent's offer if the price is good, or leaves it.</li>
               <li>At the deadline the contract reads the Chainlink price itself and pays the winner.</li>
             </ol>
           </section>

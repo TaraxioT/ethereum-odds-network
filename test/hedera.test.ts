@@ -24,7 +24,9 @@ import {
   type MirrorMessage,
   type Role,
 } from '../core/hedera';
-import { parseRss } from '../scripts/hedera/headlines';
+import { verdict, type Waiting } from '../worker/hedera/ai';
+import { parseRss } from '../worker/hedera/headlines';
+import { ownerList } from '../worker/hedera/routes';
 
 const T = 1_796_482_800; // a deadline, unix seconds
 
@@ -252,5 +254,57 @@ describe('headlines', () => {
       { title: 'Bitcoin & ether slip', at: Date.parse('2026-12-05T14:00:00Z') / 1000 },
       { title: "Hedera's council adds a member", at: Date.parse('2026-12-05T13:30:00Z') / 1000 },
     ]);
+  });
+});
+
+// ---- the server desk (plan 07, D58) -------------------------------------------------------------
+
+describe('a bet waiting for a person', () => {
+  const at = 1_000;
+  const w = (over: Partial<Waiting> = {}): Waiting => ({
+    id: 'd00001',
+    plan: { action: 'take', offer: 1, stake: 4_000_000 },
+    at,
+    needsApproval: true,
+    stage: 'waiting',
+    ...over,
+  });
+
+  it('goes straight out when it needs nobody', () => {
+    expect(verdict(w({ needsApproval: false }), undefined, at + 1)).toBe('send');
+  });
+  it('goes out once the owner approves, and is dropped when the owner says no', () => {
+    expect(verdict(w(), true, at + 5)).toBe('send');
+    expect(verdict(w(), false, at + 5)).toBe('no');
+  });
+  it('keeps waiting, then gives up after the approval window', () => {
+    expect(verdict(w(), undefined, at + LIMITS.approvalWait)).toBe('wait');
+    expect(verdict(w(), undefined, at + LIMITS.approvalWait + 1)).toBe('timeout');
+  });
+  it('counts a button press before the mirror node shows it, and it wins over the topic', () => {
+    expect(verdict(w({ answer: true }), undefined, at + 5)).toBe('send');
+    expect(verdict(w({ answer: false }), true, at + 5)).toBe('no');
+    // An answer that arrived in time still counts after the window.
+    expect(verdict(w({ answer: true }), undefined, at + LIMITS.approvalWait + 30)).toBe('send');
+  });
+});
+
+describe("the owner's buttons", () => {
+  it("count as the owner when the server's desk account paid for them", () => {
+    const desk = HEDERA.desk!.accountId;
+    const out = decodeTopicMessages([
+      mirror(1, HEDERA.agents.aiAgent.accountId, b64(JSON.stringify(decision('d9', { status: 'needs_approval' }).msg))),
+      mirror(2, desk, b64(JSON.stringify({ t: 'approval', id: 'd9', ok: true }))),
+      mirror(3, desk, b64(JSON.stringify({ t: 'halt', on: true }))),
+    ]);
+    expect(out.map((e) => e.by)).toEqual(['aiAgent', 'owner', 'owner']);
+    const s = replay(out);
+    expect(s.decisions[0]!.approval).toBe(true);
+    expect(s.halted).toBe(true);
+  });
+
+  it('read the owner list from commas, spaces or new lines, ignoring case', () => {
+    expect([...ownerList(' Alice.odds-zzcvgh.eth, 0xAbC\nbob.eth ')]).toEqual(['alice.odds-zzcvgh.eth', '0xabc', 'bob.eth']);
+    expect(ownerList(undefined).size).toBe(0);
   });
 });

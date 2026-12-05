@@ -11,3 +11,10 @@ RELAYER_PRIVATE_KEY=
 # Agents minds (Claude). Without the key, or with MIND_LOOP=off, the scripted fleet loop runs instead.
 ANTHROPIC_API_KEY=
 MIND_LOOP=
+# Hedera desk (plan 07, D58): the two Hedera testnet agents' keys (hex), the owner-buttons account's key,
+# who may press the owner's buttons (ENS names or addresses, comma-separated), and the owner's private link pass.
+HEDERA_QUOTER_KEY=
+HEDERA_AI_KEY=
+HEDERA_DESK_KEY=
+HEDERA_OWNERS=
+HEDERA_OWNER_PASS=

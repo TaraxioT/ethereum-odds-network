@@ -298,9 +298,12 @@ export class LiveState {
     const sidePool = this.sidePool(row.id, dir);
     const addrs = [bet.offer.offerer.address, bet.taker.address, ...sidePool.entries.map((e) => e.party.address)];
     const exact = this.startPrices(row.id);
-    const startPrices = Object.fromEntries(
-      feedsOf(bet.offer.params).map((s) => [s, exact[s] ?? this.prices.near(s, bet.startAt) ?? 0]),
-    );
+    // The oracle's start price once fetched; until then the nearest polled price, if close enough.
+    const startPrices: Record<string, number> = {};
+    for (const s of feedsOf(bet.offer.params)) {
+      const p = exact[s] ?? this.prices.near(s, bet.startAt);
+      if (p !== null) startPrices[s] = p;
+    }
     return {
       now,
       bet,

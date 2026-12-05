@@ -120,11 +120,12 @@ export class PriceService {
     return this.sql.exec<{ t: number; price: number }>('SELECT t, price FROM prices WHERE symbol = ? ORDER BY t DESC LIMIT 1', symbol).toArray()[0] ?? null;
   }
 
-  /** The stored price at or before t (or the first after it if there is none before). */
-  near(symbol: string, t: number): number | null {
-    const before = this.sql.exec<{ price: number }>('SELECT price FROM prices WHERE symbol = ? AND t <= ? ORDER BY t DESC LIMIT 1', symbol, t).toArray()[0];
-    if (before) return before.price;
-    return this.sql.exec<{ price: number }>('SELECT price FROM prices WHERE symbol = ? AND t > ? ORDER BY t ASC LIMIT 1', symbol, t).toArray()[0]?.price ?? null;
+  /** The stored price closest to t, if one is within `within` ms of it. */
+  near(symbol: string, t: number, within = 60_000): number | null {
+    const row = this.sql
+      .exec<{ price: number }>('SELECT price FROM prices WHERE symbol = ? AND t BETWEEN ? AND ? ORDER BY ABS(t - ?) ASC LIMIT 1', symbol, t - within, t + within, t)
+      .toArray()[0];
+    return row?.price ?? null;
   }
 
   /**

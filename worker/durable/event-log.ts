@@ -6,7 +6,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { EventEnvelope, EventPayloads, EventType, NewEvent } from '../../core/events';
-import { LiveState, NotFound } from '../live/state';
+import { LiveState, NotFound, type LiveDeps } from '../live/state';
 
 export const EVENT_LOG_NAME = 'main';
 /** DATA=live keeps its chain-indexed log in its own instance, apart from the fixtures log. */
@@ -140,8 +140,8 @@ export class EventLog extends DurableObject<Env> {
 
   // ---- DATA=live: the chain read model (worker/live) ------------------------
 
-  /** The live read model, created on first use. */
-  liveState(): LiveState {
+  /** The live read model, created on first use (tests pass a fake chain and fetch). */
+  liveState(deps?: LiveDeps): LiveState {
     this.live ??= new LiveState(this.ctx, this.env, {
       insert: (e) => {
         const row = this.ctx.storage.sql
@@ -151,7 +151,7 @@ export class EventLog extends DurableObject<Env> {
       },
       broadcast: (e) => this.broadcast(e),
       sockets: () => this.ctx.getWebSockets().length,
-    });
+    }, deps);
     return this.live;
   }
 

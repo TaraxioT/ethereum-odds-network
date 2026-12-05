@@ -465,6 +465,27 @@ b.money {
   color: var(--text-3);
 }
 
+/* A name inside a sentence (a post's action line, a note) is inline text, so it
+   shares the sentence's baseline; inline-block with overflow would drop it to the
+   bottom edge. */
+.post-verb .ens,
+.post-note .ens,
+.post-meta .ens,
+.settle-head .ens,
+.settle-record .ens,
+.profile-id p .ens {
+  display: inline;
+  overflow: visible;
+  vertical-align: baseline;
+}
+
+/* a small plain label over a page heading (no caps) */
+.eyebrow {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 /* ---------- discs ---------- */
 .disc,
 .derez {
@@ -1908,15 +1929,12 @@ b.money {
 
 .dock {
   list-style: none;
-  margin: 0;
+  margin: 14px 0 0;
   padding: 0;
-  position: absolute;
-  left: calc(100% - 6px);
-  top: 34%;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 10px;
 }
 
 .plate {
@@ -1931,12 +1949,13 @@ b.money {
 }
 
 .plate::before {
+  /* the dock: a short trace up to the disc's rim */
   content: '';
   position: absolute;
-  right: 100%;
-  top: 50%;
-  width: 14px;
-  height: 2px;
+  left: 50%;
+  bottom: 100%;
+  width: 2px;
+  height: 14px;
   background: var(--c);
 }
 
@@ -1967,7 +1986,7 @@ b.money {
 
 .pn-parent {
   display: block;
-  margin-top: 4px;
+  margin-top: 12px;
   font: 400 13px var(--font-num);
   letter-spacing: 0;
   color: var(--text-3);
@@ -2575,16 +2594,6 @@ b.money {
 
   .profile-disc {
     width: 240px;
-  }
-
-  .dock {
-    position: static;
-    align-items: center;
-    margin-top: 12px;
-  }
-
-  .plate::before {
-    display: none;
   }
 
   .profile-kind,

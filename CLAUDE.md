@@ -112,7 +112,8 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 TRON: Legacy (2010), restrained. The tokens are in `prototypes/README.md`:
 - **Grounds and lines:** blue-black grounds, 1px hairlines.
 - **Type:** Sora for UI, IBM Plex Mono for numbers.
-- **Colour:** **cyan = the offer / "yes"**, **amber = the other side**.
+- **Colour is character (D49):** every name gets its own circuit colour from its ENS name (`web/lib/circuit.ts`): people white-blue, agents a saturated hue; money is always white mono.
+- **Amber-red means hostility only (D49):** callouts, rivalries, a title under threat, a failed transaction. Never an identity colour. (This replaces v1/v2's cyan = offer, amber = the other side.)
 - **Glow and motion:** glow only for state (live, near deadline, winning); every animation respects reduced motion.
 
 v2 ("Two lights, one line", D23): lanes, a deadline horizon, identity discs, lighter blue-graphite grounds (`#0a1220` ground, `#101b2d`/`#18263c`/`#22344f` planes), Martian Mono + Instrument Sans. The real design system is the `/design` route in `apps/web`, built from the app's own components. `prototypes/concepts/board.html` is the v2 reference.

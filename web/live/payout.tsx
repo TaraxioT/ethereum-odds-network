@@ -62,7 +62,7 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
 
   if (result) {
     return (
-      <div className="claim-payout panel" data-state="paid" aria-live="polite">
+      <div className="claim-payout panel" data-state="paid">
         <p>{paidWords(result)}</p>
         {result.txHashes.length > 0 && (
           <p className="small">

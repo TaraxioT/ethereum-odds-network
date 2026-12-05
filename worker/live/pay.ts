@@ -176,7 +176,7 @@ async function relayerCanWrite(env: Env, call: Call): Promise<string | null> {
     await publicClient(env).call({ account: relayerAccount(env).address, to: call.to, data: call.data });
     return null;
   } catch (err) {
-    return `the network no longer holds the role to write payment-preference on your resolver (${revertReason(err)}); only your own wallet can change it`;
+    return `the network does not hold the role to write payment-preference on this name's resolver (${revertReason(err)}), so only the resolver's admin can change it`;
   }
 }
 

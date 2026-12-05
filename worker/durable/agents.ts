@@ -558,18 +558,23 @@ export class Agents extends DurableObject<Env> {
     }
   }
 
-  /** Admin: set an agent's payment-preference (its own key writes it on its own resolver). */
-  async setPreference(label: string, token: 'USDC' | 'ETH'): Promise<{ txHash: Hex } | null> {
-    const r = this.row(label);
-    if (!r?.resolver) return null;
-    const [sent] = await sendAs(this.env, r.idx, [preferenceCall(r.resolver as Hex, fullName(label), token)]);
+  /**
+   * Admin: set an agent's payment-preference (its own key writes it on its own resolver).
+   * `idx` names the key when this object has no row for the label (e.g. a local dev copy).
+   */
+  async setPreference(label: string, token: 'USDC' | 'ETH', idx?: number): Promise<{ txHash: Hex } | null> {
+    const keyIndex = this.row(label)?.idx ?? idx;
+    if (keyIndex === undefined) return null;
+    const reg = await registryState(this.env, label);
+    if (!reg.live || /^0x0{40}$/i.test(reg.resolver)) return null;
+    const [sent] = await sendAs(this.env, keyIndex, [preferenceCall(reg.resolver, fullName(label), token)]);
     await this.act(label, 'preference', `Set its ENS payment-preference to ${token} on Sepolia; winnings it gets from now on are paid in ${token}.`);
     return { txHash: sent!.hash };
   }
 
-  /** Admin: run the payout step now for one bet the agent won. */
-  async payoutNow(label: string, betId: string) {
-    const r = this.row(label);
+  /** Admin: run the payout step now for one bet the agent won (`idx` as for setPreference). */
+  async payoutNow(label: string, betId: string, idx?: number) {
+    const r = this.row(label) ?? (idx === undefined ? undefined : ({ label, idx } as AgentRow));
     if (!r) return null;
     const res = await this.payOut(r, betId);
     return { ...res, payout: res.payout.toString() };

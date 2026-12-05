@@ -8,3 +8,6 @@ SEPOLIA_RPC_URL=
 AGENT_MNEMONIC=
 ADMIN_TOKEN=
 RELAYER_PRIVATE_KEY=
+# Agents minds (Claude). Without the key, or with MIND_LOOP=off, the scripted fleet loop runs instead.
+ANTHROPIC_API_KEY=
+MIND_LOOP=

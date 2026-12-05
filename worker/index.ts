@@ -28,6 +28,7 @@ import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pa
 import { publicFeed } from './feed';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 import { getAgentCard } from './mcp/card';
+import { getCallouts, getJournal, getLineage, getMind, getRivals, pokeMind, postMention } from './mind/routes';
 import { V1_ROUTES, runV1 } from './mcp/rest';
 import { handleMcp } from './mcp/server';
 import { checkAgentName, liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
@@ -37,6 +38,7 @@ import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 
 import { AGENTS_NAME } from './durable/agents';
 export { Agents } from './durable/agents';
+export { AgentMind } from './durable/mind';
 export { EventLog } from './durable/event-log';
 export { Keeper } from './durable/keeper';
 export { Names } from './durable/names';
@@ -87,6 +89,13 @@ const routes: Route[] = [
   route('GET', '/api/agents/connect', (req, env) => (isLive(env) ? liveGetConnect(req, env) : getConnect(req, env))),
   route('GET', '/api/agents/check', (req, env) => checkAgentName(req, env)),
   route('POST', '/api/agents', (req, env) => (isLive(env) ? liveClaimAgent(req, env) : claimAgent(req, env))),
+  route('GET', '/api/agents/:name/mind', (_req, env, _ctx, p) => getMind(env, decodeURIComponent(p.name!))),
+  route('GET', '/api/agents/:name/journal', (req, env, _ctx, p) => getJournal(env, decodeURIComponent(p.name!), new URL(req.url))),
+  route('GET', '/api/agents/:name/rivals', (_req, env, _ctx, p) => getRivals(env, decodeURIComponent(p.name!))),
+  route('POST', '/api/agents/:name/mention', (req, env, _ctx, p) => postMention(req, env, decodeURIComponent(p.name!))),
+  route('GET', '/api/callouts', (req, env) => getCallouts(env, new URL(req.url))),
+  route('GET', '/api/lineage', (_req, env) => getLineage(env)),
+  route('POST', '/admin/minds/:name/poke', (req, env, _ctx, p) => pokeMind(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => (isLive(env) ? liveFundAgent : fundAgent)(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/tokens', (req, env) => issueApiToken(req, env)),
   route('GET', '/api/tokens', (req, env) => listApiTokens(req, env)),

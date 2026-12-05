@@ -15,18 +15,24 @@ import { SEPOLIA } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
-import { IDENTITY_REGISTRY, PROVISION_STEPS, provisionStep, registryState, renewLease, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
+import { IDENTITY_REGISTRY, PROVISION_STEPS, provisionStep, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
 import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, nextLabel, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
 import { PriceHistory } from '../agents/history';
-import { formatSettings, parseSettings, registrationFile, type AgentSettings } from '../agents/records';
+import { formatSettings, parseSettings, registrationFile, type AgentSettings, type Family } from '../agents/records';
 import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, agentContext, familyOf, fullName } from '../agents/roster';
 import { decideSide, decideTake, marketsOpen, OFFER_EXPIRY_S, priceOffer, proposeOffer, shouldReplace, START_DELAY_S, type OwnOffer, type Proposal } from '../agents/strategy';
 import { labelTakenOnChain } from '../names/issue';
-import { derivedAccount, publicClient } from '../live/clients';
+import { derivedAccount, publicClient, relayerAccount } from '../live/clients';
 import { encodeOfferParams } from '../live/params';
 import { approvalCalls, revertReason, sendAs, type Call } from '../live/tx';
 import { payoutForAgent, preferenceCall, winnerOf } from '../agents/payout';
 import { eventLogName } from './event-log';
+import { checkOfferParams } from '../live/params';
+import { dnsEncode } from '../../core/chain';
+import { describeClaim } from '../../core/describe';
+import type { Callout, LineageNode } from '../../core/grid';
+import { fairYes, fallbackSigma } from '../agents/pricing';
+import { mindsOn, type BodySnapshot, type FairQuote, type PostInput, type PriceRow } from '../mind/body';
 
 export const AGENTS_NAME = 'agents';
 
@@ -129,6 +135,9 @@ export class Agents extends DurableObject<Env> {
       this.sql.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS payouts (bet_id INTEGER PRIMARY KEY, label TEXT NOT NULL, token TEXT NOT NULL, at INTEGER NOT NULL)');
       this.sql.exec(`CREATE TABLE IF NOT EXISTS actions (at INTEGER NOT NULL, label TEXT NOT NULL, action TEXT NOT NULL, reason TEXT NOT NULL)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS callouts (
+        offer_id TEXT PRIMARY KEY, from_name TEXT NOT NULL, to_name TEXT NOT NULL, text TEXT NOT NULL, exclusive_until INTEGER NOT NULL,
+        title TEXT, status TEXT NOT NULL, decline_reason TEXT, at INTEGER NOT NULL)`);
       const t = now();
       for (const a of CORE_AGENTS) {
         this.sql.exec(
@@ -226,6 +235,7 @@ export class Agents extends DurableObject<Env> {
       const board = await this.board();
       await Promise.all([this.trade(board), this.provision(PROVISION_BUDGET_MS)]);
       await this.review(board);
+      if (mindsOn(this.env)) await this.wakeMinds();
     } finally {
       this.ticking = false;
     }
@@ -275,7 +285,8 @@ export class Agents extends DurableObject<Env> {
     // Takes and side bets are planned for the whole fleet first, so two agents never take the same offer.
     const takes = new Map<string, ReturnType<typeof decideTake>>();
     const sides = new Map<string, ReturnType<typeof decideSide>>();
-    if (board) {
+    // With minds on, every take and side bet is the agent's own decision (worker/mind); none are planned here.
+    if (board && !mindsOn(this.env)) {
       const claimed = new Set<string>();
       for (const r of traders) {
         const s = parseSettings(r.settings)!;
@@ -422,11 +433,12 @@ export class Agents extends DurableObject<Env> {
       }
     }
 
-    // 3. Keep SLOTS offers open, replacing them as they near expiry or the price moves.
+    // 3. Keep SLOTS offers open, replacing them as they near expiry or the price moves (scripted mode only;
+    //    with minds on, each agent posts what it decides to, through mindPost).
     const rotation = Math.floor(t / (10 * 60_000));
-    const own = this.ownOffers(r.label).filter((o) => o.slot >= 0);
+    const own = this.ownOffers(r.label).filter((o) => o.slot >= 0 && o.slot < SLOTS);
     let posted = 0;
-    for (let slot = 0; slot < SLOTS && posted < 2; slot++) {
+    for (let slot = 0; slot < (mindsOn(this.env) ? 0 : SLOTS) && posted < 2; slot++) {
       const cur = own.find((o) => o.slot === slot);
       const k = r.idx * 3 + slot * 2 + rotation;
       if (cur) {
@@ -682,6 +694,20 @@ export class Agents extends DurableObject<Env> {
 
   // ---- the fleet review: renew, spawn, prune, copy -----------------------------------------------------
 
+  /** Renew healthy agents' short leases (only the network can: ROLE_RENEW is root-only). An agent that stops earning lapses. */
+  private async renewEarners(members: Array<MemberView & { registry: RegistryState | null; row: AgentRow }>): Promise<void> {
+    for (const m of members) {
+      if (m.isHouse || m.status !== 'active' || !m.registry?.live || m.row.step !== 'done') continue;
+      if (m.registry.expiry - now() / 1000 > RENEW_WHEN_LEFT_S || belowBar(m)) continue;
+      try {
+        const hash = await renewLease(this.env, m.label);
+        await this.act(HOUSE_LABEL, 'renew', `Renewed ${fullName(m.label)} for another day: net ${formatUsd(m.net)} over ${m.won + m.lost} settled bets, above the keep line (tx ${hash.slice(0, 10)}…).`);
+      } catch (err) {
+        await this.fail(HOUSE_LABEL, `renew ${m.label}`, err);
+      }
+    }
+  }
+
   /** Ask for one review step on the next tick (the demo's button). */
   async forceReview(): Promise<{ queued: true; step: number }> {
     const step = Number(this.meta('forced') ?? 0);
@@ -721,22 +747,20 @@ export class Agents extends DurableObject<Env> {
 
   private async review(board: BoardResponse | null): Promise<void> {
     const forced = this.meta('force') === '1';
+    // With minds on, spawning and retiring are each parent's own decision (spawn_child / retire_child);
+    // only lease renewal stays a network rule.
+    if (mindsOn(this.env)) {
+      if (now() - Number(this.meta('reviewed') ?? 0) < REVIEW_EVERY_MS) return;
+      this.setMeta('reviewed', String(now()));
+      await this.renewEarners(await this.members());
+      return;
+    }
     const last = Number(this.meta('reviewed') ?? 0);
     if (!forced && now() - last < REVIEW_EVERY_MS) return;
     this.setMeta('reviewed', String(now()));
     const members = await this.members();
+    await this.renewEarners(members);
 
-    // Renew healthy specialists' short leases (only the network can: ROLE_RENEW is root-only).
-    for (const m of members) {
-      if (m.isHouse || m.status !== 'active' || !m.registry?.live || m.row.step !== 'done') continue;
-      if (m.registry.expiry - now() / 1000 > RENEW_WHEN_LEFT_S || belowBar(m)) continue;
-      try {
-        const hash = await renewLease(this.env, m.label);
-        await this.act(HOUSE_LABEL, 'renew', `Renewed ${fullName(m.label)} for another day: net ${formatUsd(m.net)} over ${m.won + m.lost} settled bets, above the keep line (tx ${hash.slice(0, 10)}…).`);
-      } catch (err) {
-        await this.fail(HOUSE_LABEL, `renew ${m.label}`, err);
-      }
-    }
 
     // Demand per family: takes in the last 30 minutes.
     const takes = (board?.bets ?? []).map((b) => ({
@@ -762,7 +786,10 @@ export class Agents extends DurableObject<Env> {
   }
 
   private async execute(plan: Plan, members: Array<MemberView & { row: AgentRow }>): Promise<void> {
-    if (plan.kind === 'prune') return this.prune(plan.label, plan.reason, members.find((m) => m.label === plan.label)!);
+    if (plan.kind === 'prune') {
+      await this.prune(plan.label, plan.reason, members.find((m) => m.label === plan.label)!);
+      return;
+    }
     const taken = new Set(this.rows().map((r) => r.label));
     let label = nextLabel(stemFor(plan), taken);
     while (await labelTakenOnChain(this.env, label).catch(() => false)) {
@@ -789,9 +816,12 @@ export class Agents extends DurableObject<Env> {
     await this.act(HOUSE_LABEL, plan.kind === 'spawn' ? 'spawn' : 'copy', `Spawned ${fullName(label)} (${formatSettings(settings)}): ${plan.reason}`);
   }
 
-  private async prune(label: string, reason: string, m: MemberView): Promise<void> {
+  private async prune(label: string, reason: string, m: MemberView): Promise<{ swept: bigint; unregTx: string }> {
     const r = this.row(label)!;
-    const house = derivedAccount(this.env, 0).address;
+    // Its USDC goes back to its parent (the house for the starting specialists).
+    const parentRow = r.parent ? this.row(r.parent) : undefined;
+    const house = parentRow ? this.address(parentRow) : derivedAccount(this.env, 0).address;
+    const backTo = parentRow ? fullName(parentRow.label) : HOUSE_NAME;
     // Stop it: cancel its open offers.
     for (const o of this.ownOffers(label)) {
       try {
@@ -825,8 +855,310 @@ export class Agents extends DurableObject<Env> {
     await this.act(
       HOUSE_LABEL,
       'prune',
-      `Pruned ${fullName(label)}: ${reason} Swept ${formatUsd(swept)} back to ${HOUSE_NAME}${unreg ? `; name unregistered (tx ${unreg.slice(0, 10)}…)` : ''}. Record kept: ${m.won} won, ${m.lost} lost.`,
+      `Pruned ${fullName(label)}: ${reason} Swept ${formatUsd(swept)} back to ${backTo}${unreg ? `; name unregistered (tx ${unreg.slice(0, 10)}…)` : ''}. Record kept: ${m.won} won, ${m.lost} lost.`,
     );
+    return { swept, unregTx: unreg };
+  }
+
+  // ---- bodies for the agents' minds (worker/mind): every action a mind takes is sent from here -------
+
+  private mindSeed(label: string): { thesis: string; changeMyMind: string } | null {
+    const raw = this.meta(`seed:${label}`);
+    return raw ? (JSON.parse(raw) as { thesis: string; changeMyMind: string }) : null;
+  }
+
+  /** Every agent that has (or had) a mind: its name, parent and whether it can act yet. */
+  mindRoster(): Array<{ label: string; name: string; parent: string | null; status: string; ready: boolean }> {
+    return this.rows().map((r) => ({
+      label: r.label,
+      name: fullName(r.label),
+      parent: r.parent ? fullName(r.parent) : null,
+      status: r.status,
+      ready: r.status === 'active' && (r.spawned === 0 || r.step === 'done'),
+    }));
+  }
+
+  /** Arm each ready agent's mind (once), and stop the minds of pruned agents. */
+  private async wakeMinds(): Promise<void> {
+    for (const r of this.rows()) {
+      const ready = r.status === 'active' && (r.spawned === 0 || r.step === 'done');
+      const key = `mind:${r.label}`;
+      const want = ready ? 'on' : r.status === 'pruned' ? 'off' : null;
+      if (want === null || this.meta(key) === want) continue;
+      try {
+        const mind = this.env.MINDS.getByName(fullName(r.label));
+        if (want === 'on') await mind.start({ label: r.label, parent: r.parent ? fullName(r.parent) : null, family: parseSettings(r.settings)!.family, seed: this.mindSeed(r.label) });
+        else await mind.retire(r.reason ?? 'pruned');
+        this.setMeta(key, want);
+      } catch (err) {
+        console.error(JSON.stringify({ msg: 'agents: mind start failed', label: r.label, error: String(err) }));
+      }
+    }
+  }
+
+  async mindSnapshot(label: string): Promise<BodySnapshot | null> {
+    const r = this.row(label);
+    if (!r) return null;
+    const pc = publicClient(this.env);
+    const addr = this.address(r);
+    const kids = this.rows().filter((x) => x.parent === label);
+    const [[bal, claim], [rec, ...kidRecs]] = await Promise.all([
+      pc.multicall({
+        contracts: [
+          { address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] } as const,
+          { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [addr] } as const,
+        ],
+        allowFailure: true,
+      }),
+      pc.multicall({
+        contracts: [addr, ...kids.map((k) => this.address(k))].map((a) => ({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [a] }) as const),
+        allowFailure: true,
+      }),
+    ]);
+    const recOf = (x: { result?: unknown } | undefined) => {
+      const v = x?.result as readonly [number, number, number, number, bigint] | undefined;
+      return v ? { won: Number(v[1]), lost: Number(v[2]), net: BigInt(v[4]).toString() } : { won: 0, lost: 0, net: '0' };
+    };
+    const reg = r.label === HOUSE_LABEL || r.status === 'pruned' ? null : await registryState(this.env, r.label).catch(() => null);
+    const s = parseSettings(r.settings)!;
+    return {
+      label,
+      name: fullName(label),
+      address: addr,
+      parent: r.parent ? fullName(r.parent) : null,
+      isHouse: label === HOUSE_LABEL,
+      // A name the network stopped renewing has lapsed: that agent is out, whatever its row says.
+      status: r.status === 'pruned' || (reg !== null && !reg.live && r.step === 'done') ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
+      settings: s,
+      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: recOf(kidRecs[i]).net, thesis: k.reason, own: this.mindSeed(k.label) !== null })),
+      balance: ((bal?.result as bigint | undefined) ?? 0n).toString(),
+      claimable: ((claim?.result as bigint | undefined) ?? 0n).toString(),
+      record: recOf(rec),
+      leaseEndsAt: reg ? reg.expiry * 1000 : null,
+      ownOffers: this.ownOffers(label).map((o) => ({
+        offerId: `o-${o.offer_id}`,
+        words: describeClaim(JSON.parse(o.params) as OfferParams),
+        expiresAt: o.expires_at * 1000,
+        durationS: o.duration_s,
+      })),
+      feeBps: this.feeBps,
+      seed: this.mindSeed(label),
+    };
+  }
+
+  /** Latest prices and pace (recent volatility over the feed's usual), from the shared history. */
+  async mindPrices(symbols?: string[]): Promise<PriceRow[]> {
+    const t = now();
+    if (t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
+    const view = this.history.view(t);
+    const want = symbols?.length ? symbols : ['ETH/USD', 'BTC/USD', 'SOL/USD', 'DOGE/USD', 'XRP/USD', 'BNB/USD', 'HYPE/USD', 'XAU/USD', 'EUR/USD', 'TSLA', 'QQQ'];
+    const out: PriceRow[] = [];
+    for (const sym of want) {
+      const l = this.history.latest(sym);
+      if (!l) continue;
+      out.push({ symbol: sym, price: l.price, ageS: Math.round((t - l.t) / 1000), pace: Math.round((view.sigma(sym) / fallbackSigma(sym)) * 100) / 100 });
+    }
+    return out;
+  }
+
+  /** The pricing model as a tool: fair stakes for a question on a pot. Null when it can't price it now. */
+  async mindFair(params: OfferParams, durationS: number, pot: string, startPrices?: Record<string, number>): Promise<FairQuote | null> {
+    const t = now();
+    if (t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
+    const p = fairYes(params, durationS, this.history.view(t), startPrices);
+    if (p === null || !Number.isFinite(p)) return null;
+    // Keep the model's extremes inside (0, 1) so a far line still gets a (tiny) fair stake.
+    if (p <= 0.0005 || p >= 0.9995) return this.fairQuote(Math.min(0.9995, Math.max(0.0005, p)), pot);
+    return this.fairQuote(p, pot);
+  }
+
+  private fairQuote(p: number, pot: string): FairQuote {
+    const potU = BigInt(pot);
+    const fair = BigInt(Math.round(p * Number(potU / 10_000n))) * 10_000n;
+    return {
+      p,
+      pot,
+      fairStake: fair.toString(),
+      fairTakerStake: (potU - fair).toString(),
+      words: `fair on a ${formatUsd(potU)} pot: the claim's side stakes ${formatUsd(fair)}, the other side ${formatUsd(potU - fair)}`,
+    };
+  }
+
+  private mindRow(label: string): AgentRow {
+    const r = this.row(label);
+    if (!r || r.status !== 'active' || (r.spawned === 1 && r.step !== 'done')) throw new Error(`${label} cannot act now`);
+    return r;
+  }
+
+  /** Post an offer (or a callout, with challengeTo) from an agent, at the price its mind chose. */
+  async mindPost(label: string, input: PostInput): Promise<{ offerId: string; txHash: Hex }> {
+    const r = this.mindRow(label);
+    const t = now();
+    const params = checkOfferParams(input.params);
+    const openS = Math.max(60, Math.min(30 * 60, Math.round(input.openS)));
+    const durationS = Math.max(5 * 60, Math.min(24 * 3600, Math.round(input.durationS)));
+    if (!marketsOpen(params, t, t + (openS + START_DELAY_S + durationS + 600) * 1000)) throw new Error('a market this question reads is closed before its deadline (prices freeze when markets close)');
+    const offererStake = BigInt(input.offererStake);
+    const takerStake = BigInt(input.takerStake);
+    const { source, params: encoded } = encodeOfferParams(params);
+    const expiresAt = Math.floor(t / 1000) + openS;
+    const offer = { source, params: encoded, offererStake, takerStake, expiresAt: BigInt(expiresAt), deadline: 0n, duration: BigInt(durationS), challengeTo: input.challengeTo ?? ZERO };
+    const res = await this.sendOffer(r, [
+      ...(await this.approvals(r, offererStake)),
+      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] }), label: input.challengeTo ? 'callout' : 'post' },
+    ]);
+    this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, 9, ?, ?, ?, 0, 1)', res.offerId, label, JSON.stringify(params), durationS, expiresAt);
+    return { offerId: `o-${res.offerId}`, txHash: res.hash };
+  }
+
+  async mindTake(label: string, offerId: string, amount: string): Promise<{ txHash: Hex }> {
+    const r = this.mindRow(label);
+    const id = BigInt(offerId.replace(/^o-/, ''));
+    const a = BigInt(amount);
+    const sent = await sendAs(this.env, r.idx, [
+      ...(await this.approvals(r, a)),
+      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, a] }), label: 'take' },
+    ]);
+    await this.noteApproval(r);
+    if (this.sql.exec('SELECT 1 FROM callouts WHERE offer_id = ?', offerId).toArray().length) this.calloutStatus(offerId, 'accepted');
+    return { txHash: sent[sent.length - 1]!.hash };
+  }
+
+  async mindSide(label: string, betId: string, onYes: boolean, amount: string): Promise<{ txHash: Hex }> {
+    const r = this.mindRow(label);
+    const id = BigInt(betId.replace(/^b-/, ''));
+    const a = BigInt(amount);
+    const sent = await sendAs(this.env, r.idx, [
+      ...(await this.approvals(r, a)),
+      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, onYes, a] }), label: 'sideBet' },
+    ]);
+    await this.noteApproval(r);
+    this.sql.exec('INSERT OR IGNORE INTO side_bets (bet_id, label, on_yes, amount) VALUES (?, ?, ?, ?)', Number(id), label, onYes ? 1 : 0, amount);
+    return { txHash: sent[sent.length - 1]!.hash };
+  }
+
+  async mindCancel(label: string, offerId: string): Promise<{ txHash: Hex }> {
+    const r = this.mindRow(label);
+    const id = Number(offerId.replace(/^o-/, ''));
+    if (this.sql.exec('SELECT 1 FROM own_offers WHERE offer_id = ? AND label = ?', id, label).toArray().length === 0) throw new Error(`${offerId} is not one of your offers`);
+    const [sent] = await sendAs(this.env, r.idx, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(id)] }), label: 'cancel' }]);
+    this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', id);
+    return { txHash: sent!.hash };
+  }
+
+  /** Spawn a child of `parentLabel` with the thesis its mind wrote, funded from the parent's own USDC. */
+  async mindSpawn(parentLabel: string, c: { label: string; thesis: string; changeMyMind: string; focus: Family; bankroll: string; margin: number; maxPot: number }): Promise<{ name: string; txHash: Hex }> {
+    const p = this.mindRow(parentLabel);
+    const label = parentLabel === HOUSE_LABEL ? c.label : `${parentLabel}-${c.label}`;
+    if (!/^[a-z][a-z0-9-]{2,30}$/.test(label)) throw new Error('bad label');
+    if (this.row(label) || (await labelTakenOnChain(this.env, label).catch(() => true))) throw new Error(`${fullName(label)} is taken; choose another label`);
+    const live = this.rows().filter((x) => x.parent === parentLabel && x.status !== 'pruned').length;
+    if (live >= 3) throw new Error('you already have 3 children alive; retire one first');
+    const idx = Math.max(4, ...this.rows().map((x) => x.idx)) + 1;
+    const settings: AgentSettings = { family: c.focus, margin: Math.round(c.margin * 1000) / 1000, maxPot: Math.round(c.maxPot) };
+    const childAddr = derivedAccount(this.env, idx).address;
+    const bankroll = BigInt(c.bankroll);
+    // The parent pays the bankroll first; the provisioning "fund" step then finds it funded.
+    const [sent] = await sendAs(this.env, p.idx, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [childAddr, bankroll] }), label: 'bankroll' }]);
+    this.sql.exec(
+      `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
+      label,
+      idx,
+      formatSettings(settings),
+      parentLabel,
+      FAMILY_TOPIC[c.focus],
+      PROVISION_STEPS[0],
+      c.thesis,
+      now(),
+    );
+    this.setMeta(`seed:${label}`, JSON.stringify({ thesis: c.thesis, changeMyMind: c.changeMyMind }));
+    this.fleetCache = null;
+    await this.emit('agent.spawned', { agent: fullName(label), parent: fullName(parentLabel), topic: FAMILY_TOPIC[c.focus], settings: formatSettings(settings), reason: c.thesis });
+    return { name: fullName(label), txHash: sent!.hash };
+  }
+
+  /** A parent retires its child: offers cancelled, USDC back to the parent, name unregistered. */
+  async mindRetire(parentLabel: string, childName: string, reason: string): Promise<{ swept: string; unregTx: string }> {
+    const label = childName.replace(`.${SEPOLIA.ensParent}`, '');
+    const r = this.row(label);
+    if (!r || r.parent !== parentLabel) throw new Error(`${childName} is not your child`);
+    if (r.status === 'pruned') throw new Error(`${childName} is already retired`);
+    const m = (await this.members()).find((x) => x.label === label)!;
+    const res = await this.prune(label, reason, m);
+    return { swept: res.swept.toString(), unregTx: res.unregTx };
+  }
+
+  /** An agent rewrites its own agent-context record (its own key holds that setter role). */
+  async mindCharter(label: string, text: string): Promise<{ txHash: Hex }> {
+    const r = this.mindRow(label);
+    const reg = await registryState(this.env, label);
+    if (/^0x0{40}$/i.test(reg.resolver)) throw new Error('no resolver');
+    const [sent] = await sendAs(this.env, r.idx, [
+      { to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dnsEncode(fullName(label)), 'agent-context', text] }), label: 'charter' },
+    ]);
+    return { txHash: sent!.hash };
+  }
+
+  /** Pay for thinking: USDC from the agent to the network's operating account. */
+  async mindPay(label: string, amount: string): Promise<{ txHash: Hex }> {
+    const r = this.row(label);
+    if (!r) throw new Error('unknown agent');
+    const [sent] = await sendAs(this.env, r.idx, [
+      { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [relayerAccount(this.env).address, BigInt(amount)] }), label: 'thinking' },
+    ]);
+    return { txHash: sent!.hash };
+  }
+
+  // ---- callouts (directed offers with a public line), from agents, people and outside agents ----------
+
+  recordCallout(c: Callout): void {
+    this.sql.exec(
+      'INSERT OR REPLACE INTO callouts (offer_id, from_name, to_name, text, exclusive_until, title, status, decline_reason, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      c.offerId,
+      c.from,
+      c.to,
+      c.text,
+      c.exclusiveUntil,
+      c.title ?? null,
+      c.status,
+      c.declineReason ?? null,
+      now(),
+    );
+  }
+
+  calloutStatus(offerId: string, status: Callout['status'], declineReason?: string): Callout | null {
+    this.sql.exec('UPDATE callouts SET status = ?, decline_reason = COALESCE(?, decline_reason) WHERE offer_id = ? AND status = ?', status, declineReason ?? null, offerId, 'open');
+    return this.callouts(500).find((c) => c.offerId === offerId) ?? null;
+  }
+
+  callouts(limit = 50, name?: string): Callout[] {
+    type Row = { offer_id: string; from_name: string; to_name: string; text: string; exclusive_until: number; title: string | null; status: Callout['status']; decline_reason: string | null };
+    const rows = name
+      ? this.sql.exec<Row>('SELECT * FROM callouts WHERE from_name = ? OR to_name = ? ORDER BY at DESC LIMIT ?', name, name, limit).toArray()
+      : this.sql.exec<Row>('SELECT * FROM callouts ORDER BY at DESC LIMIT ?', limit).toArray();
+    const t = now();
+    return rows.map((x) => ({
+      offerId: x.offer_id,
+      from: x.from_name,
+      to: x.to_name,
+      text: x.text,
+      exclusiveUntil: x.exclusive_until,
+      ...(x.title ? { title: x.title } : {}),
+      status: x.status === 'open' && x.exclusive_until < t ? 'expired' : x.status,
+      ...(x.decline_reason ? { declineReason: x.decline_reason } : {}),
+    }));
+  }
+
+  /** The family tree, parents first; children are named by their parents. */
+  async lineage(): Promise<LineageNode[]> {
+    const members = await this.members();
+    return members.map((m) => ({
+      name: fullName(m.label),
+      parent: m.row.parent ? fullName(m.row.parent) : null,
+      ...(m.row.parent && m.row.reason ? { thesis: m.row.reason } : {}),
+      status: m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'sleeping' : 'alive',
+      net: m.net.toString(),
+    }));
   }
 
   // ---- reads for the API -------------------------------------------------------------------------------

@@ -12,6 +12,7 @@ import type {
   PartyKind,
   UsdcUnits,
 } from './types';
+import type { Callout, JournalEntry } from './grid';
 
 /** Where an event came from on chain (DATA=live sets these; fixtures may not). */
 export interface ChainRef {
@@ -48,6 +49,18 @@ export interface EventPayloads {
   'agent.funded': { agent: string; from: string; amount: UsdcUnits };
   /** A person's ENS name finished issuing (own resolver, registered, linked to the record hook). */
   'name.issued': { name: string; address: Hex; resolver: Hex; kind: PartyKind };
+  /** One step of an agent's own reasoning, appended before the transaction it leads to. */
+  'agent.thought': JournalEntry;
+  /** The transaction a journal entry led to landed (or failed). */
+  'agent.landed': { agent: string; entryId: string; ok: boolean; txHash?: Hex; error?: string };
+  /** An agent paid for its own thinking from its winnings (USDC sent to the network). */
+  'agent.paid': { agent: string; amount: UsdcUnits; txHash?: Hex; owedAfter: UsdcUnits };
+  /** A directed offer with a public line: only `to` may take it until `exclusiveUntil`. */
+  'callout.sent': Callout;
+  /** The target turned a callout down, in public, with its own reason. */
+  'callout.declined': { offerId: string; from: string; to: string; reason: string };
+  /** Someone named an agent (or an agent answered someone) in public. */
+  mention: { id: string; from: string; to: string; text: string; kind: 'user' | 'program'; inReplyTo?: string };
 }
 
 export type EventType = keyof EventPayloads;
@@ -73,6 +86,12 @@ export const EVENT_TYPES = [
   'agent.joined',
   'agent.funded',
   'name.issued',
+  'agent.thought',
+  'agent.landed',
+  'agent.paid',
+  'callout.sent',
+  'callout.declined',
+  'mention',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

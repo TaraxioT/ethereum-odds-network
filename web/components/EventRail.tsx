@@ -110,6 +110,18 @@ function line(e: EventEnvelope, now: number, names: Names = {}): { tone: Tone; g
       return null;
     case 'name.issued':
       return { tone: 'yes', glyph: '◎', body: (<><EnsName name={e.data.name} /> joined with a new ENS name</>) };
+    // The agents' minds (the Grid renders the full journal; the rail shows one line each).
+    case 'agent.thought':
+      return e.data.action === 'model-error' || e.data.action === 'pass' ? null : { tone: 'agent', glyph: '◇', body: (<><EnsName name={e.data.agent} />: {e.data.thought}</>) };
+    case 'agent.landed':
+    case 'agent.paid':
+      return null;
+    case 'callout.sent':
+      return { tone: 'yes', glyph: '⚔', body: (<><EnsName name={e.data.from} side="yes" /> called out <EnsName name={e.data.to} side="no" />: “{e.data.text}”</>) };
+    case 'callout.declined':
+      return { tone: 'neutral', glyph: '✕', body: (<><EnsName name={e.data.to} /> declined <EnsName name={e.data.from} />: “{e.data.reason}”</>) };
+    case 'mention':
+      return { tone: e.data.kind === 'program' ? 'agent' : 'neutral', glyph: '@', body: (<><EnsName name={e.data.from} /> to <EnsName name={e.data.to} />: “{e.data.text}”</>) };
   }
 }
 

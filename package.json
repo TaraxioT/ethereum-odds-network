@@ -30,6 +30,7 @@
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@cloudflare/workers-oauth-provider": "1.4.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@noble/hashes": "^2.4.0",
@@ -42,7 +43,6 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "^1.17.0",
     "@cloudflare/vite-plugin": "^1.72.0",
     "@cloudflare/vitest-plugin": "^1.10.3",
     "@hashgraph/sdk": "^2.81.0",

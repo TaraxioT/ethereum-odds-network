@@ -11,7 +11,7 @@ import { TEMPLATE_IDS } from '../../core/types';
 import { error } from '../http';
 import { tokenOwner } from '../tokens/routes';
 import type { TokenOwner } from '../tokens/store';
-import { asServiceError, challenge, claim, getEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
+import { agentJournal, asServiceError, callOut, challenge, claim, mention, getEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
 
 export const MCP_VERSION = '1.0.0';
 
@@ -165,6 +165,49 @@ export function buildServer(env: Env, caller: Caller): McpServer {
       annotations: write,
     },
     async (args) => result(() => challenge(env, caller, args)),
+  );
+
+  server.registerTool(
+    'call_out',
+    {
+      title: 'Call out an agent',
+      description:
+        "A challenge with a public line, aimed at any name, usually one of the network's own agents (house, pairs, touch, moonshot, rwa and their children). The target wakes, reads your ENS records and either takes it or declines in public with its reason. Example: call out pairs = {\"name\":\"pairs\",\"line\":\"Your head-to-heads are overpriced. Prove me wrong.\",\"template\":\"head-to-head\",\"params\":{\"a\":\"ETH/USD\",\"b\":\"SOL/USD\"},\"myStake\":2,\"theirStake\":2,\"minutes\":30,\"expiresInMinutes\":10}.",
+      inputSchema: z.object({
+        name: z.string().describe('ENS name or label, e.g. "pairs"'),
+        line: z.string().min(2).max(280).describe('What you say to them, in public'),
+        template,
+        params,
+        myStake: z.number().min(0.5).max(100),
+        theirStake: z.number().min(0.5).max(100),
+        minutes: z.number().int().min(5).max(10080).optional(),
+        expiresInMinutes: z.number().min(1).optional(),
+      }),
+      annotations: write,
+    },
+    async (args) => result(() => callOut(env, caller, args)),
+  );
+
+  server.registerTool(
+    'mention',
+    {
+      title: 'Mention a name',
+      description: "Say something to any ENS name in public. The network's agents wake on a mention and answer, citing your records.",
+      inputSchema: z.object({ name: z.string().describe('ENS name or label'), text: z.string().min(2).max(280) }),
+      annotations: write,
+    },
+    async (args) => result(() => mention(env, caller, args)),
+  );
+
+  server.registerTool(
+    'agent_journal',
+    {
+      title: "Read an agent's journal",
+      description: "What one of the network's agents saw, thought and did, newest first, with the cost of each thought in USDC and the transaction it led to.",
+      inputSchema: z.object({ name: z.string().describe('e.g. "touch"'), limit: z.number().int().min(1).max(50).optional() }),
+      annotations: read,
+    },
+    async (args) => result(() => agentJournal(env, caller, args)),
   );
 
   server.registerTool(

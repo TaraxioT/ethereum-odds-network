@@ -6,6 +6,12 @@
     "resolver": "0x4A832dfB395aD561Ae78E0dD9713c12B11056385",
     "expiry": 1827973968
   },
+  "agentNamespace": {
+    "name": "agent.odds-zzcvgh.eth",
+    "registry": "0x8Ce0B0cfBa6257b3ef7D34B4337dD730a8F3D8D0",
+    "resolver": "0x82f5A12FeB3c090651251548C9Fd4dDfE59Cb338",
+    "note": "Nested UserRegistry for people's agents (<label>.agent.odds-zzcvgh.eth). Deployed and registered 5 Dec 2026 by sepolia-relayer (scripts/ens/probe-agent-namespace.sh), which holds its root roles."
+  },
   "contracts": {
     "oddsBook": "0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363",
     "headToHeadSource": "0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C",

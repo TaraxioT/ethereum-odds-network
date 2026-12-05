@@ -16,7 +16,8 @@ export function testLoginEnabled(env: Env): boolean {
 
 /** The party for a verified session payload, or null (test sessions count only while test login is on). */
 export function partyOf(p: SessionPayload, env: Env): Party | null {
-  if (p.k === 'privy') return { ensName: p.name, address: p.a, kind: 'person' };
+  // A Privy session without a minted name can browse, but acts as nobody until it picks one.
+  if (p.k === 'privy') return p.name ? { ensName: p.name, address: p.a, kind: 'person' } : null;
   if (!testLoginEnabled(env)) return null;
   const person = fixturePerson(p.n);
   if (!person) return null;

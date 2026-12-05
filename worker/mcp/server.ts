@@ -1,13 +1,16 @@
 // Remote MCP at /mcp: stateless streamable HTTP (the 2026-07-28 revision, with
 // the SDK's stateless fallback for 2025-era clients). A fresh server per request;
-// no sessions. `Authorization: Bearer <API token>` is optional for reads and
-// required for tools that move money; a bad token is refused with 401.
+// no sessions. On https (and loopback) the OAuth provider (worker/oauth/provider.ts)
+// guards /mcp: an OAuth access token or an eon_ API token is required, and a request
+// without one gets the 401 that starts the client's browser sign-in. Money tools act
+// only through the token owner's agent wallet.
 
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { TEMPLATE_IDS } from '../../core/types';
 import { error } from '../http';
 import { tokenOwner } from '../tokens/routes';
+import type { TokenOwner } from '../tokens/store';
 import { asServiceError, challenge, claim, getEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
 
 export const MCP_VERSION = '1.0.0';
@@ -214,9 +217,13 @@ export function buildServer(env: Env, caller: Caller): McpServer {
   return server;
 }
 
-/** /mcp (POST; GET and DELETE answer 405 in stateless mode). */
-export async function handleMcp(request: Request, env: Env): Promise<Response> {
-  const owner = await tokenOwner(request, env);
+/**
+ * /mcp (POST; GET and DELETE answer 405 in stateless mode). `verified` is the owner the OAuth
+ * provider already checked (an OAuth access token or an API token); without it (plain http off
+ * loopback, where OAuth can't run) an API token header is checked here and reads are open.
+ */
+export async function handleMcp(request: Request, env: Env, verified?: TokenOwner): Promise<Response> {
+  const owner = verified ?? (await tokenOwner(request, env));
   if (owner === 'invalid') {
     return new Response(JSON.stringify({ ok: false, error: 'that API token is not valid (revoked or mistyped); issue a new one on /agents/connect' }), {
       status: 401,

@@ -17,6 +17,9 @@ export const SEPOLIA = {
   universalResolver: deployment.ens.universalResolver as Hex,
   ensParent: deployment.ensParent.name,
   userRegistry: deployment.ensParent.registry as Hex,
+  /** People's agents live under agent.<parent>, a nested UserRegistry the relayer operates. */
+  agentNamespace: deployment.agentNamespace.name,
+  agentRegistry: deployment.agentNamespace.registry as Hex,
   verifiableFactory: deployment.ens.verifiableFactory as Hex,
   permissionedResolverImpl: deployment.ens.permissionedResolverImpl as Hex,
 } as const;

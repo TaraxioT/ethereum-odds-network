@@ -7,7 +7,18 @@ import { DurableObject } from 'cloudflare:workers';
 import { getAddress } from 'viem';
 import { KEY_INDEX } from '../../core/chain';
 import type { Hex } from '../../core/types';
-import { derivedAddress } from '../live/clients';
+import { derivedAddress, publicClient } from '../live/clients';
+
+/** Has this address sent a transaction or holds ETH? (A wallet someone already uses.) */
+async function walletUsed(env: Env, address: Hex): Promise<boolean> {
+  try {
+    const pc = publicClient(env);
+    const [nonce, balance] = await Promise.all([pc.getTransactionCount({ address }), pc.getBalance({ address })]);
+    return nonce > 0 || balance > 0n;
+  } catch {
+    return false; // RPC down: same as before this check
+  }
+}
 
 export const TOKENS_NAME = 'main';
 /** Write last_used at most this often per token. */
@@ -147,40 +158,51 @@ export class Tokens extends DurableObject<Env> {
   // ---- people's agents (live) ------------------------------------------------
 
   agentOf(owner: string): UserAgentRow | null {
-    const r = this.ctx.storage.sql.exec<AgentRow>('SELECT * FROM agents WHERE owner = ?', owner.toLowerCase()).toArray()[0];
+    const r = this.ctx.storage.sql.exec<AgentRow>("SELECT * FROM agents WHERE owner = ? AND address != ''", owner.toLowerCase()).toArray()[0];
     return r ? agentInfo(r) : null;
   }
 
   agentByLabel(label: string): UserAgentRow | null {
-    const r = this.ctx.storage.sql.exec<AgentRow>('SELECT * FROM agents WHERE label = ?', label).toArray()[0];
+    const r = this.ctx.storage.sql.exec<AgentRow>("SELECT * FROM agents WHERE label = ? AND address != ''", label).toArray()[0];
     return r ? agentInfo(r) : null;
   }
 
   agents(): UserAgentRow[] {
-    return this.ctx.storage.sql.exec<AgentRow>('SELECT * FROM agents ORDER BY n').toArray().map(agentInfo);
+    return this.ctx.storage.sql.exec<AgentRow>("SELECT * FROM agents WHERE address != '' ORDER BY n").toArray().map(agentInfo);
   }
 
   /**
    * Give `owner` an agent called `label`: the next counter value and the wallet at
    * KEY_INDEX.userAgent(n). Returns the existing agent if the owner has one.
    */
-  claim(owner: string, ownerName: string, label: string): { agent: UserAgentRow; created: boolean } | { error: string } {
+  async claim(owner: string, ownerName: string, label: string): Promise<{ agent: UserAgentRow; created: boolean } | { error: string }> {
     const o = owner.toLowerCase();
     const mine = this.agentOf(o);
     if (mine) return { agent: mine, created: false };
     if (this.agentByLabel(label)) return { error: `${label} is taken` };
-    const row = this.ctx.storage.sql
-      .exec<AgentRow>('INSERT INTO agents (owner, owner_name, label, created_at) VALUES (?, ?, ?, ?) RETURNING *', o, ownerName, label, Date.now())
-      .one();
-    let address: Hex;
-    try {
-      address = derivedAddress(this.env, KEY_INDEX.userAgent(row.n));
-    } catch (err) {
-      this.ctx.storage.sql.exec('DELETE FROM agents WHERE n = ?', row.n);
-      return { error: err instanceof Error ? err.message : String(err) };
+    // A claim in flight (row without an address yet) for this owner or label.
+    if (this.ctx.storage.sql.exec('SELECT 1 FROM agents WHERE owner = ? OR label = ?', o, label).toArray().length > 0) return { error: 'a claim is already in progress; try again in a moment' };
+    // Never hand out a wallet with history on chain (another deployment, or local dev, used that
+    // number): skip to the next number. The counter never goes back.
+    for (let tries = 0; tries < 20; tries++) {
+      const row = this.ctx.storage.sql
+        .exec<AgentRow>('INSERT INTO agents (owner, owner_name, label, created_at) VALUES (?, ?, ?, ?) RETURNING *', o, ownerName, label, Date.now())
+        .one();
+      let address: Hex;
+      try {
+        address = derivedAddress(this.env, KEY_INDEX.userAgent(row.n));
+      } catch (err) {
+        this.ctx.storage.sql.exec('DELETE FROM agents WHERE n = ?', row.n);
+        return { error: err instanceof Error ? err.message : String(err) };
+      }
+      if (this.env.DATA === 'live' && (await walletUsed(this.env, address))) {
+        this.ctx.storage.sql.exec('DELETE FROM agents WHERE n = ?', row.n);
+        continue;
+      }
+      this.ctx.storage.sql.exec('UPDATE agents SET address = ? WHERE n = ?', address.toLowerCase(), row.n);
+      return { agent: agentInfo({ ...row, address: address.toLowerCase() }), created: true };
     }
-    this.ctx.storage.sql.exec('UPDATE agents SET address = ? WHERE n = ?', address.toLowerCase(), row.n);
-    return { agent: agentInfo({ ...row, address: address.toLowerCase() }), created: true };
+    return { error: 'no fresh agent wallet available; try again' };
   }
 
   /** Undo a claim whose name could not be reserved (the counter value is not reused). */

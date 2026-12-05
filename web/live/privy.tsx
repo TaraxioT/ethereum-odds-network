@@ -1,7 +1,7 @@
 // Privy, loaded lazily by WalletProvider when GET /api/config has an app id.
 // Sign-in: passkey, Google, X or a wallet; every person gets an embedded Ethereum
 // wallet on Sepolia. After Privy sign-in, the access token goes to POST /api/session,
-// which sets our HttpOnly session and reserves the person's ENS name.
+// which sets our HttpOnly session; a new person then picks and mints their ENS name.
 // Live writes: the Worker answers { sign }; send() signs the approval (if any) and
 // the call with the embedded wallet through a viem wallet client.
 
@@ -67,9 +67,11 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
         const body = (await res.json().catch(() => null)) as (SessionResponse & { error?: string }) | null;
         if (res.ok && body) {
           announce(
-            body.name.status === 'ready'
-              ? `Signed in as ${body.name.name}`
-              : `Signed in. Your name ${body.name.name} is being written to ENS now.`,
+            !body.name
+              ? 'Signed in. Pick your name to start betting.'
+              : body.name.status === 'ready'
+                ? `Signed in as ${body.name.name}`
+                : `Signed in. Your name ${body.name.name} is being written to ENS now.`,
           );
           await refresh();
           return;
@@ -91,8 +93,9 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
   }, [getAccessToken, refresh]);
 
   useEffect(() => {
-    if (ready && authenticated && !loading && !me?.user) void sync();
-  }, [ready, authenticated, loading, me?.user, sync]);
+    // A Privy session without a name yet (me.session === 'privy') is already synced.
+    if (ready && authenticated && !loading && !me?.user && me?.session !== 'privy') void sync();
+  }, [ready, authenticated, loading, me?.user, me?.session, sync]);
 
   /** The embedded wallet as a viem client on the request's chain. */
   const walletFor = useCallback(async (chainId: number) => {

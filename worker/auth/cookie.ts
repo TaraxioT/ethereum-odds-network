@@ -28,7 +28,7 @@ export type SessionPayload =
       sub: string;
       /** The embedded wallet address. */
       a: Hex;
-      /** The full ENS name reserved for this person. */
+      /** The person's full ENS name; empty until they mint one (POST /api/names). */
       name: string;
       exp: number;
     };

@@ -6,7 +6,14 @@
     "resolver": "0x4A832dfB395aD561Ae78E0dD9713c12B11056385",
     "expiry": 1827973968
   },
-  "contracts": {},
+  "contracts": {
+    "oddsBook": "0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363",
+    "headToHeadSource": "0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C",
+    "atTimeSource": "0x3eff6087a021844025F37a78Ba6d88a67193E197",
+    "touchSource": "0x241ac4Ac3c69FCd025621F1d1aCdAA9FEB9dfEe7",
+    "ensRecordHook": "0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e"
+  },
+  "deployBlock": 12273419,
   "tokens": {
     "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
   },
@@ -30,5 +37,9 @@
       "resolver": "0x3a1699768416456870499294554da8654C824789",
       "expiry": 1799030100
     }
+  },
+  "erc8004": {
+    "identityRegistry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "reputationRegistry": "0x8004B663056A597Dffe9eCcC1965A193B7388713"
   }
 }

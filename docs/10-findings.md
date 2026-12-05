@@ -128,3 +128,13 @@ Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, 
 - **Deploying `OddsBook` on Sepolia used 20,806,382 gas**, more than the 16,777,216 per-transaction cap of EIP-7825, and Sepolia accepted it. Forge's own simulation under-sized it, so the deploy used `--gas-estimate-multiplier 1000`. **UNVERIFIED for mainnet:** whether the same deploy fits mainnet's rules (mainnet has no EIP-8037, so storage and code deposit cost far less there); check before a mainnet deploy.
 - First-time gas on Sepolia: about 969k for `postOffer` and 563k for `take` (about 250k and 168k under mainnet gas rules), because of EIP-8037.
 - `HOOK_GAS` is a constructor value, 500,000 on Sepolia. A test finds the smallest gas limit at which `settle` succeeds; at that limit the record is written, and one gas less reverts the whole settle.
+
+## Uniswap Trading API on Sepolia (checked 5 December 2026)
+
+- **Both directions work live with our free key.** `POST /v1/quote` returns `CLASSIC` routes for ETH → exactly N USDC (`EXACT_OUTPUT`, through a v4 pool) and USDC → ETH (`EXACT_INPUT`, v3). The key allows 6 requests a second (`x-ratelimit-limit: 6`). No route answers 404 `NoRouteFoundError`.
+- **Sepolia rates are not prices.** 2 USDC cost about 0.0000425 ETH (about $47,000 per ETH), and 0.05 ETH bought 2,352 USDC. The app labels every testnet quote "testnet rate".
+- **The no-Permit2 proxy the API uses on Sepolia is the legacy one**, `0x02E5be68D46DAc0B524905bfF209cf47EE6dB2a9`, not the documented `0x0000000085E102724e78eCd2F45DC9cA239Affad`, whatever `x-universal-router-version` is sent. Approve the spender `/check_approval` names, never a hard-coded one. Native-ETH swaps skip the proxy and go straight to the Universal Router (`0x3A9D48AB…F98b` with version 2.0).
+- **`/check_approval` asks for an unlimited approval;** we approve the exact amount instead and it works (1 USDC approve to the proxy, then the swap).
+- **`/swap_5792` returns one Universal Router call for ETH input**, so swap → approve → bet is three calls. It ignores `x-permit2-disabled` (ERC-20 input gets an approve to Permit2). A plain RPC node has no `wallet_getCapabilities` or `wallet_sendCalls`, so for keys the Worker holds, the calls are sent one by one, each after the last is mined.
+- **Gas used on Sepolia:** ETH → USDC swap about 223k–250k, USDC → ETH swap through the proxy about 179k, USDC approve about 138k (new storage under EIP-8037).
+- Details, tx hashes and developer feedback: `FEEDBACK.md` and `docs/plans/04-agents.md` (log). Sources: https://developers.uniswap.org/docs/trading/swapping-api/concepts/no-permit2-workflow, https://developers.uniswap.org/docs/api-reference/create_swap_5792_transaction; live calls on 5 December 2026.

@@ -26,3 +26,26 @@ Everything here was run against **Sepolia (chain 11155111)** with a free API key
 
 - Sepolia pool prices are far from real: 2 USDC cost 0.0000425 ETH, about **$47,000 per ETH**. We label every testnet quote as a testnet rate and never show it as a price.
 - `gasFeeUSD` on Sepolia is computed from that same unrealistic rate, so it is not meaningful either.
+
+## 5 December 2026: building it, then real swaps on Sepolia
+
+**What worked**
+
+- The whole loop ran on Sepolia from keys our server holds, with no Permit2 signing anywhere: ETH → exactly 2 USDC then a bet (`take` and `postOffer`), 0.05 ETH → 2,352 USDC for our treasury, and 1 USDC of winnings → ETH for a winner whose ENS name asks to be paid in ETH. Every swap transaction the API built succeeded first time. Transaction hashes are in `docs/plans/04-agents.md`.
+- **The legacy proxy works with an exact approval.** We approved exactly 1 USDC (not the unlimited amount `/check_approval` suggests) to `0x02E5be68…b2a9` and the proxy swap went through (178,762 gas).
+- Exact-output quotes are a natural fit for "stake exactly N USDC": `quote.input.maximumAmount` is the ETH `value` the `/swap` transaction carries, and the router refunds the unused part. We check the transaction's `value` never exceeds that maximum before signing.
+- `NoRouteFoundError` (404) is a clean, specific error code. We map it to our own `NoRouteFound` and don't retry it.
+- Errors for bad input are clear: `"amount" with value "abc" fails to match the required pattern: /^[0-9]+$/`.
+
+**What was confusing or missing**
+
+1. **EIP-5792 and plain keys.** `/swap_5792` is great for a browser wallet, but a server key talking to a normal RPC node can't use it: `wallet_getCapabilities` and `wallet_sendCalls` both return "method does not exist". We send the same calls one by one, waiting for each receipt (a later call's gas estimate fails until the swap is mined). A note in the 5792 docs that the calls are only atomic when the wallet supports `atomic` capability, and what to do otherwise, would help agent builders.
+2. **The response schema of `/swap_5792` isn't in the reference page** we read (only the request). We found `{ requestId, from, chainId, calls: [{to, data, value}], gasFee, gasEstimates }` by calling it.
+3. **Which Universal Router a swap targets depends on the version header.** With `x-universal-router-version: 2.0` the Sepolia swap went to `0x3A9D48AB…F98b`; without the header, the proxy calldata pointed at `0x7E4f6c5e…43f3` (2.1.2). Both are fine, but there is no published Sepolia address list per version, so allow-listing swap targets meant reading them out of responses. A per-chain, per-version address table would help integrators who want to check the `to` before signing.
+4. **Bad API key plus bad body returns 400, not 401.** A request with `x-api-key: bad` and an empty body got `RequestValidationError "swapper" is required`. Validation before authentication is fine, but it made us think our key was being accepted.
+5. **No way to ask for an exact approval** from `/check_approval` (see the first entry). We decode the calldata, check the spender is a known proxy, and send our own `approve(spender, exactAmount)`.
+
+**Small suggestions**
+
+- Return the proxy (or Permit2) spender as a field in `/check_approval` and `/quote`, so integrators don't have to decode `approve` calldata to learn it.
+- Mark testnet quotes (for example `isTestnet: true`), since `gasFeeUSD` and the implied price are meaningless there.

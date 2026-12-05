@@ -17,7 +17,8 @@
     "contracts:test": "cd contracts && forge test",
     "e2e": "playwright test",
     "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts",
-    "video": "playwright test -c playwright.video.config.ts"
+    "video": "playwright test -c playwright.video.config.ts",
+    "uniswap:demo": "npx tsx scripts/uniswap-demo.ts"
   },
   "dependencies": {
     "@noble/hashes": "^2.4.0",

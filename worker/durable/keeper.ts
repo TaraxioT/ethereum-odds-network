@@ -34,6 +34,9 @@ import {
 
 export const KEEPER_NAME = stateName('keeper');
 const MAX_ATTEMPTS_KEPT = 200;
+const POKED_AT = 'pokedAt';
+/** An instance not poked for this long stops its alarm loop. */
+export const RETIRE_AFTER_MS = 5 * 60_000;
 const LOG_CHUNK = 5_000;
 
 export interface KeeperPending {
@@ -200,6 +203,7 @@ export class Keeper extends DurableObject<Env> {
   /** Make sure the alarm is scheduled (cron and /admin/status call this). No-op unless DATA=live. */
   async poke(): Promise<{ enabled: boolean; alarmAt: number | null }> {
     if (!this.live) return { enabled: false, alarmAt: null };
+    await this.ctx.storage.put(POKED_AT, Date.now());
     const at = await this.ctx.storage.getAlarm();
     if (at === null || at > Date.now() + LOG_POLL_MS * 2) {
       await this.ctx.storage.setAlarm(Date.now() + 100);
@@ -290,6 +294,10 @@ export class Keeper extends DurableObject<Env> {
 
   override async alarm(): Promise<void> {
     if (!this.live) return;
+    // The cron pokes the current keeper every minute. An instance nobody pokes (an earlier parent's keeper,
+    // D60) stops here instead of racing the current one for the same bets and the relayer's nonce.
+    const pokedAt = await this.ctx.storage.get<number>(POKED_AT);
+    if (pokedAt === undefined || Date.now() - pokedAt > RETIRE_AFTER_MS) return;
     let next = Date.now() + LOG_POLL_MS;
     try {
       next = await this.tick();

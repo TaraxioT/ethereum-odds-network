@@ -17,7 +17,7 @@ import { adminStatus } from './admin';
 import { migrateWallets } from './wallets/migrate';
 import { ensureSeeded } from './book';
 import { getChampions, getMarks, getTitles } from './grid-api';
-import { eventLogName } from './durable/event-log';
+import { LIVE_LOG_NAME, eventLogName } from './durable/event-log';
 import { KEEPER_NAME } from './durable/keeper';
 import { health } from './health';
 import { bearerMatches, error, json } from './http';
@@ -196,6 +196,7 @@ export default {
   // and the Hedera desk's while it is turned on. A desk failure never touches the keeper.
   async scheduled(_controller, env, ctx): Promise<void> {
     ctx.waitUntil(env.KEEPER.getByName(KEEPER_NAME).poke().then(() => undefined));
+    if (env.DATA === 'live') ctx.waitUntil(env.EVENT_LOG.getByName(LIVE_LOG_NAME).keepAlive());
     ctx.waitUntil(
       env.HEDERA.getByName(HEDERA_DESK_NAME)
         .poke()

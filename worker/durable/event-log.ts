@@ -228,9 +228,20 @@ export class EventLog extends DurableObject<Env> {
     return this.liveRead((l) => l.priceSeries(symbols, from, to, step));
   }
 
+  /** Cron, every minute (DATA=live): mark this log as the current one and make sure its alarm is set. */
+  async keepAlive(): Promise<void> {
+    if (this.env.DATA !== 'live') return;
+    await this.ctx.storage.put('keptAt', Date.now());
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 50);
+  }
+
   /** DATA=live: index the chain and poll prices, then re-arm. Fixtures mode never arms it. */
   override async alarm(): Promise<void> {
     if (this.env.DATA !== 'live') return;
+    // The cron keeps the current live log alive every minute; an earlier parent's log (D60) stops indexing
+    // here, so it never routes the same chain events to the minds a second time. A read re-arms it.
+    const keptAt = await this.ctx.storage.get<number>('keptAt');
+    if (keptAt === undefined || Date.now() - keptAt > 5 * 60_000) return;
     let next = 4_000;
     try {
       next = await this.liveState().tick();

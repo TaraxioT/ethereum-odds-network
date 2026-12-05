@@ -8,7 +8,7 @@ test('take an offer and watch it go live', async ({ page }) => {
   await freshBoard(page);
   await signIn(page, 2, '/');
 
-  await page.locator('.post[data-id="o-1001"] [data-action="open-offer"]').click();
+  await page.locator('.card[data-id="o-1001"] [data-action="open-offer"]').click();
   await expect(page).toHaveURL(/\/offer\/o-1001$/);
   await expect(page.locator('.offer-page')).toHaveAttribute('data-state', 'open');
   await expectNoSidewaysScroll(page);
@@ -22,21 +22,24 @@ test('take an offer and watch it go live', async ({ page }) => {
   await take.click();
 
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
+  const betId = page.url().split('/').pop()!;
   await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer: stake $2 to win $5.`);
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
 
-  // The Grid shows the new bet at the top, joined to the offerer's line.
+  // Home pins the bet just taken as a live card, and the offer is gone.
   await page.locator('[data-action="nav-board"]').first().click();
-  await expect(page.locator('.posts .post[data-type="bet"]').first()).toContainText('leo');
+  const pinned = page.locator(`.home-pinned .card[data-variant="live"][data-id="${betId}"]`);
+  await expect(pinned).toContainText('leo');
+  await expect(page.locator('.card[data-variant="odds"][data-id="o-1001"]')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
-test('take open odds inline, from the Grid', async ({ page }) => {
+test('take open odds inline, from home', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 3, '/');
-  const take = page.locator('.post[data-id="o-1007"] [data-action="take"]');
+  const take = page.locator('.card[data-variant="odds"][data-id="o-1007"] [data-action="take"]');
   await expect(take).toHaveAttribute('data-state', 'ready');
   await take.click();
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
@@ -44,16 +47,29 @@ test('take open odds inline, from the Grid', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("accept house's callout inline, from the Grid", async ({ page }) => {
+test("accept house's callout inline, from home", async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, '/');
-  const callout = page.locator('.post[data-type="callout"][data-id="o-1103"]');
+  const callout = page.locator('.card[data-variant="callout"][data-id="o-1103"]');
   await expect(callout).toHaveAttribute('data-hostile', 'true');
   const take = callout.locator('[data-action="take"]');
+  await expect(take).toContainText('Accept');
   await expect(take).toHaveAttribute('data-tone', 'hostile');
   await take.click();
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
   await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
+  expect(errors).toEqual([]);
+});
+
+test("leo sees maya's callout locked until the window closes", async ({ page }) => {
+  const errors = watchConsole(page);
+  await freshBoard(page);
+  await signIn(page, 2, '/');
+  const callout = page.locator('.card[data-variant="callout"][data-id="o-1103"]');
+  await expect(callout.locator('[data-action="take"]')).toHaveCount(0);
+  const locked = callout.locator('[data-action="take-locked"]');
+  await expect(locked).toBeDisabled();
+  await expect(locked).toContainText('Opens to all in');
   expect(errors).toEqual([]);
 });

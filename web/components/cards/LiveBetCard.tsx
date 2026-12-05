@@ -1,0 +1,141 @@
+// A live bet (data-variant="live"): two discs facing (offerer left, taker
+// right), the question, the crowd's side pools as a split bar, four facts, and
+// the only two-button action: BACK $1 and FADE $1. `compact` is the pinned
+// form on home: discs, question, bar and the two buttons, nothing else.
+
+import type { CSSProperties } from 'react';
+import { Link } from 'react-router';
+import { describeQuestion, shortName } from '../../../core/describe';
+import { formatUsd, payoutFor } from '../../../core/money';
+import type { Bet, SidePool } from '../../../core/types';
+import { leanShare } from '../../lib/bets';
+import { pairColors } from '../../lib/circuit';
+import { Card, CardAct, CardQ, Facts } from '../Card';
+import { Countdown } from '../Countdown';
+import { EnsName } from '../EnsName';
+import { IdentityDisc } from '../IdentityDisc';
+import { BackFade } from '../MoneyActions';
+import { kindIn, type People } from './data';
+
+export interface LiveBetCardProps {
+  bet: Bet;
+  pool: SidePool | null;
+  now: number;
+  people: People;
+  viewer: string | null;
+  onChange?: () => void;
+  /** The pinned form on home. */
+  compact?: boolean;
+  /** Agents thinking now (their discs pulse). */
+  thinking?: Set<string>;
+  rez?: boolean;
+}
+
+/** The record, short enough for half a card: "4 won · 2 lost". */
+function duelRecord(r: { won: number; lost: number } | null | undefined): string {
+  return !r || r.won + r.lost === 0 ? 'No bets yet' : `${r.won} won · ${r.lost} lost`;
+}
+
+export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact, thinking, rez }: LiveBetCardProps) {
+  const o = bet.offer;
+  const a = o.offerer.ensName;
+  const b = bet.taker.ensName;
+  const aKind = kindIn(people, a, o.offerer.kind);
+  const bKind = kindIn(people, b, bet.taker.kind);
+  const [ca, cb] = pairColors({ name: a, kind: aKind }, { name: b, kind: bKind });
+  const q = describeQuestion(o.params, bet.deadline, now);
+  const inBet = viewer === a || viewer === b;
+  const settling = now >= bet.deadline;
+  const blocked = settling ? 'Settling now.' : inBet ? "You're in this one." : now >= bet.sideCloseAt ? 'Side bets closed halfway through.' : null;
+  const yes = pool?.yesTotal ?? '0';
+  const no = pool?.noTotal ?? '0';
+  const share = leanShare(pool);
+  const crowd = yes !== '0' || no !== '0';
+  const pot = payoutFor(o.offererStake, o.takerStake);
+
+  const disc = (name: string, kind: typeof aKind, color: string, size: number) => (
+    <IdentityDisc name={name} kind={kind} record={people[name]?.record ?? null} size={size} color={color} state={thinking?.has(name) ? 'thinking' : 'live'} />
+  );
+
+  const bar = (
+    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `The crowd: ${formatUsd(yes)} backing ${shortName(a)}, ${formatUsd(no)} fading` : 'No side bets yet'}>
+      <i className="split-yes" aria-hidden="true" />
+      <i className="split-no" aria-hidden="true" />
+    </div>
+  );
+
+  return (
+    <Card
+      variant="live"
+      id={bet.id}
+      light={ca}
+      state={settling ? 'settling' : 'live'}
+      className={compact ? 'card-compact' : undefined}
+      style={{ ['--c-a' as string]: ca, ['--c-b' as string]: cb } as CSSProperties}
+      data={{ offerer: a, taker: b, kind: aKind, compact: compact ? 'true' : undefined, rez: rez ? 'in' : undefined }}
+    >
+      <header className="duel">
+        <span className="duel-side" data-side="yes">
+          {disc(a, aKind, ca, compact ? 28 : 40)}
+          {!compact && (
+            <span className="duel-id">
+              <EnsName name={a} kind={aKind} />
+              <span className="card-record num">{duelRecord(people[a]?.record)}</span>
+            </span>
+          )}
+        </span>
+        <span className="duel-mid num">{compact ? <Countdown deadline={bet.deadline} /> : 'vs'}</span>
+        <span className="duel-side" data-side="no">
+          {!compact && (
+            <span className="duel-id">
+              <EnsName name={b} kind={bKind} />
+              <span className="card-record num">{duelRecord(people[b]?.record)}</span>
+            </span>
+          )}
+          {disc(b, bKind, cb, compact ? 28 : 40)}
+        </span>
+      </header>
+      {compact ? (
+        <p className="duel-names">
+          <EnsName name={a} kind={aKind} link={false} /> <span className="duel-vs">vs</span> <EnsName name={b} kind={bKind} link={false} />
+        </p>
+      ) : null}
+      <CardQ>
+        <Link to={`/bet/${bet.id}`} data-action="open-bet" aria-label={`Open bet: ${q}`}>
+          {q}
+        </Link>
+      </CardQ>
+      {bar}
+      {compact ? (
+        <p className="split-words num">
+          <span>
+            <b>{formatUsd(yes)}</b> back
+          </span>
+          <span>
+            <b>{formatUsd(no)}</b> fade
+          </span>
+        </p>
+      ) : (
+        <Facts
+          cells={[
+            { label: 'Pot', value: formatUsd(pot), id: 'pot' },
+            { label: `Backing ${shortName(a)}`, value: formatUsd(yes), id: 'backing' },
+            { label: 'Fading', value: formatUsd(no), id: 'fading' },
+            { label: 'Settles in', value: <Countdown deadline={bet.deadline} />, id: 'settles' },
+          ]}
+        />
+      )}
+      <CardAct
+        line={
+          compact || blocked ? undefined : (
+            <>
+              Back <b>{shortName(a)}</b>, or fade with <b>{shortName(b)}</b>. $1 a tap.
+            </>
+          )
+        }
+      >
+        <BackFade bet={bet} blocked={blocked} {...(onChange ? { onDone: onChange } : {})} />
+      </CardAct>
+    </Card>
+  );
+}

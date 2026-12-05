@@ -1,1 +1,451 @@
-/* home (D58). Tokens and shared parts are in web/theme.css. */
+/* Home (the Odds tab) and the Live tab (D58). Tokens and the card skeleton
+   are in web/theme.css; this file only lays out the page and the variant
+   parts the cards add (the duel, the split bar, the ENS diff, the reply). */
+
+.home,
+.live-page {
+  display: grid;
+  gap: 18px;
+}
+
+.home section {
+  display: grid;
+  gap: 10px;
+}
+
+/* ---------- the filter row ---------- */
+.home-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.home-bar .chips {
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+
+.home-bar .chips button {
+  flex: 1 0 auto;
+  justify-content: center;
+  padding: 0 7px;
+  letter-spacing: 0.08em;
+}
+
+/* theme.css makes .card-buttons two columns when it holds .back-fade, and
+   .back-fade is two columns itself; one column here so both buttons get half. */
+.card[data-variant='live'] .card-buttons {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.card[data-variant='live'] .back-fade > .tx-wrap {
+  min-width: 0;
+}
+
+.live-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-2);
+}
+
+.live-dot[data-state='live'] {
+  background: var(--win);
+  box-shadow: 0 0 8px var(--win);
+}
+
+.live-dot[data-state='offline'] {
+  background: var(--hostile);
+}
+
+/* ---------- section heads ---------- */
+.home-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.home-head .section-head {
+  margin: 0;
+}
+
+.home-more {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.home-more:hover {
+  color: var(--text-1);
+}
+
+.home-count {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+/* ---------- pinned live bets: two side by side ---------- */
+.home-pinned {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.home-pinned[data-n='1'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- the duel (live bets) ---------- */
+.duel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.duel-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.duel-side[data-side='no'] {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.duel-id {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+
+.duel-id .ens {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.duel-mid {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+
+.duel-names {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--fs-13);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.duel-names .ens {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.duel-names .ens-parent {
+  display: none;
+}
+
+.duel-vs {
+  flex: none;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+/* the crowd's side pools: backers (cyan, like BACK) vs faders (like FADE) */
+.split {
+  display: flex;
+  height: 6px;
+  gap: 2px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+
+.split-yes {
+  flex: var(--yes) 0 0;
+  min-width: 2px;
+  background: var(--cta);
+}
+
+.split-no {
+  flex: calc(1 - var(--yes)) 0 0;
+  min-width: 2px;
+  background: var(--line-2);
+}
+
+.split-words {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.split-words b {
+  color: var(--money);
+  font-weight: 600;
+}
+
+/* the compact (pinned) live card */
+.card-compact .card-body {
+  gap: 8px;
+  padding: 12px 10px 10px;
+}
+
+.card-compact .duel {
+  gap: 4px;
+}
+
+.card-compact .duel-mid {
+  font-size: var(--fs-13);
+  color: var(--text-1);
+  text-transform: none;
+}
+
+.card-compact .card-q {
+  font-size: var(--fs-13);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: calc(2 * 1.3em);
+}
+
+.card-compact .back-fade {
+  gap: 6px;
+}
+
+.card-compact .btn {
+  min-height: 36px;
+  padding: 0 6px;
+  gap: 5px;
+  font-size: var(--fs-11);
+  letter-spacing: 0.08em;
+}
+
+.card-compact .btn .num {
+  font-size: var(--fs-13);
+}
+
+.card-compact .card-note {
+  font-size: var(--fs-11);
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+}
+
+/* ---------- callouts ---------- */
+.card[data-variant='callout'] .card-vs {
+  font-size: var(--fs-13);
+}
+
+.card[data-variant='callout'] .card-quote {
+  border-left-color: var(--hostile);
+}
+
+.card-reply {
+  display: grid;
+  gap: 4px;
+}
+
+.card-reply-by {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.card[data-variant='callout'] .card-reply .card-quote {
+  border-left-color: var(--reply, var(--line-2));
+}
+
+.card-title-match {
+  font-size: var(--fs-13);
+  color: var(--gold);
+}
+
+.card-title-match a {
+  color: var(--gold);
+  text-decoration: underline;
+}
+
+.card[data-variant='callout'][data-state='declined'],
+.card[data-variant='callout'][data-state='expired'] {
+  background: color-mix(in srgb, var(--hostile-surface) 60%, var(--surface-2));
+}
+
+/* ---------- results ---------- */
+.result-who {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.result-line {
+  min-width: 0;
+  font-size: var(--fs-15);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.result-line .ens-parent {
+  display: none;
+}
+
+.result-and {
+  color: var(--text-3);
+  font-size: var(--fs-13);
+}
+
+.card[data-variant='result'] .card-q {
+  font-size: var(--fs-15);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.result-paid {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.result-ago {
+  color: var(--text-3);
+}
+
+.ens-diff {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  padding: 8px 10px;
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.ens-diff-name {
+  font-family: var(--font-name);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.ens-diff-key {
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.ens-diff-before {
+  color: var(--text-3);
+}
+
+.ens-diff-arrow {
+  color: var(--text-3);
+}
+
+.ens-diff-after {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.ens-diff .tx-link,
+.card .tx-link {
+  margin-left: auto;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  text-decoration: underline;
+}
+
+/* ---------- champions ---------- */
+.champion-name {
+  font-size: var(--fs-11);
+  color: var(--gold);
+  word-break: break-all;
+}
+
+/* ---------- loading skeletons ---------- */
+.card-skeleton .card-body {
+  gap: 12px;
+}
+
+.sk {
+  display: block;
+  border-radius: var(--r-cell);
+  background: linear-gradient(90deg, var(--surface-2), var(--surface-3), var(--surface-2));
+  background-size: 200% 100%;
+  animation: sk-sweep 1.4s linear infinite;
+}
+
+.sk-who {
+  height: 40px;
+  width: 60%;
+}
+
+.sk-q {
+  height: 22px;
+}
+
+.sk-facts {
+  height: 48px;
+}
+
+.sk-btn {
+  height: 44px;
+}
+
+@keyframes sk-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.load-error {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.home .empty,
+.live-page .empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk {
+    animation: none;
+  }
+}
+
+/* full live card: label only (the full name is the link's title), record may wrap */
+.duel-id .ens-parent {
+  display: none;
+}
+
+.duel-id .card-record {
+  white-space: normal;
+  line-height: 1.3;
+}
+
+@media (max-width: 420px) {
+  .home-bar .chips button {
+    padding: 0 6px;
+    letter-spacing: 0.04em;
+  }
+}

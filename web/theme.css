@@ -1126,7 +1126,6 @@ a.ens:hover .ens-label {
   gap: 8px;
 }
 
-.card-buttons:has(> .back-fade),
 .back-fade {
   display: grid;
   grid-template-columns: 1fr 1fr;

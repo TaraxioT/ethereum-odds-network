@@ -161,7 +161,7 @@ export async function getMeWithName(request: Request, env: Env): Promise<Respons
 export async function devIssueName(request: Request, env: Env): Promise<Response> {
   if (!testLoginEnabled(env)) return error(404, 'not found');
   if (!(await bearerMatches(request, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
-  let body: { n?: unknown; keyIndex?: unknown; handle?: unknown };
+  let body: { n?: unknown; keyIndex?: unknown; handle?: unknown; label?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
@@ -174,6 +174,16 @@ export async function devIssueName(request: Request, env: Env): Promise<Response
     address = (await ensureWallet(env, testUserLabel(n), 'test-user')).address;
   } catch (err) {
     return error(502, `could not open the test wallet: ${String(err).slice(0, 200)}`);
+  }
+  // `label` (admin only) issues exactly that label, reserved words included (the test people maya, leo,
+  // priya and noor), and replaces a finished name the wallet already had.
+  if (body.label !== undefined) {
+    if (typeof body.label !== 'string' || !/^[a-z0-9]([a-z0-9-]{1,30}[a-z0-9])?$/.test(body.label)) return error(400, 'label must be 3-32 lowercase letters, digits or hyphens');
+    try {
+      return json({ ok: true, name: await names(env).replace({ address, label: body.label, held: true }) });
+    } catch (err) {
+      return error(409, (err instanceof Error ? err.message : String(err)).slice(0, 200));
+    }
   }
   const name = await names(env).ensure({
     address,

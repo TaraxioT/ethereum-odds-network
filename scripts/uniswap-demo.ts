@@ -9,7 +9,8 @@
 //   pref      set payment-preference on probe.odds-zzcvgh.eth to native ETH on Sepolia
 //   payout    sepolia-deployer (probe's address): claim if anything is claimable, then swap
 //             1 USDC of winnings into the preferred token
-// Env: UNISWAP_API_KEY, SEPOLIA_RPC_URL, AGENT_MNEMONIC, PYTH_API_KEY (from ENV_FILE, .dev.vars or .env).
+// Env: UNISWAP_API_KEY, SEPOLIA_RPC_URL, UNISWAP_DEMO_KEY (a throwaway plain key for the test swapper), PYTH_API_KEY
+// (from ENV_FILE, .dev.vars or .env).
 // Needs foundry's `cast` and the `sepolia-deployer` keystore (empty password). Never prints keys.
 import { execFileSync } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
@@ -26,11 +27,12 @@ import {
   zeroAddress,
   type Account,
   type Hash,
+  type Hex,
 } from 'viem';
-import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
+import { privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { oddsBookAbi } from '../core/abi';
-import { AtTimeKind, KEY_INDEX, SEPOLIA, encodeAtTime, price18 } from '../core/chain';
+import { AtTimeKind, SEPOLIA, encodeAtTime, price18 } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import {
   NATIVE,
@@ -57,7 +59,6 @@ const need = (k: string) => {
   return v;
 };
 
-const TEST_USER = Number(process.env.DEMO_TEST_USER ?? 10); // index 1010; 1000-1004 belong to other demos
 const PROBE_NAME = 'probe.odds-zzcvgh.eth';
 const PROBE_RESOLVER = '0xf1ad7D5F95f7C5756b3ad750E1d47ebA69154277';
 const STAKE = 2_000_000n; // 2 USDC
@@ -135,10 +136,10 @@ async function findOpenOffer(me: `0x${string}`): Promise<{ offerId: bigint; take
 }
 
 const deployer = deployerAccount();
-const user = mnemonicToAccount(need('AGENT_MNEMONIC'), { addressIndex: KEY_INDEX.testUser(TEST_USER) });
+const user = privateKeyToAccount(need('UNISWAP_DEMO_KEY') as Hex);
 log.deployer = deployer.address;
-log.testUser = { index: KEY_INDEX.testUser(TEST_USER), address: user.address };
-say(`deployer ${deployer.address}; test user ${KEY_INDEX.testUser(TEST_USER)} ${user.address}`);
+log.testUser = { address: user.address };
+say(`deployer ${deployer.address}; test swapper ${user.address}`);
 
 if (steps.includes('fund')) {
   const bal = await publicClient.getBalance({ address: user.address });

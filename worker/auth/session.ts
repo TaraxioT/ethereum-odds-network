@@ -9,7 +9,7 @@ import type { Hex } from '../../core/types';
 import { getMe } from '../api';
 import { NAMES_NAME } from '../durable/names';
 import { bearerMatches, error, json } from '../http';
-import { derivedAddress } from '../live/clients';
+import { ensureWallet, testUserLabel } from '../wallets';
 import { balancesOf } from '../live/pay';
 import { testLoginEnabled } from '../session';
 import { checkPersonLabel } from '../names/label';
@@ -145,32 +145,32 @@ export async function getMeWithName(request: Request, env: Env): Promise<Respons
 }
 
 /**
- * POST /dev/issue-name { keyIndex, handle?, noDrip? } (test login on, ADMIN_TOKEN bearer):
- * issue a name for the seed-derived address at keyIndex, exactly as a first Privy sign-in does.
+ * POST /dev/issue-name { n, handle? } (test login on, ADMIN_TOKEN bearer): issue a name for test
+ * user n's Privy server wallet `test-<n>`, as a first sign-in does (the relayer holds the token).
+ * `keyIndex: 1000 + n` is still accepted.
  * Call again to read progress.
  */
 export async function devIssueName(request: Request, env: Env): Promise<Response> {
   if (!testLoginEnabled(env)) return error(404, 'not found');
   if (!(await bearerMatches(request, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
-  let body: { keyIndex?: unknown; handle?: unknown; noDrip?: unknown };
+  let body: { n?: unknown; keyIndex?: unknown; handle?: unknown };
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return error(400, 'expected a JSON body');
   }
-  const idx = body.keyIndex;
-  if (typeof idx !== 'number' || !Number.isInteger(idx) || idx < 1000 || idx > 1999) return error(400, 'keyIndex must be a test index (1000-1999)');
+  const n = typeof body.n === 'number' ? body.n : typeof body.keyIndex === 'number' ? body.keyIndex - 1000 : NaN;
+  if (!Number.isInteger(n) || n < 0 || n > 999) return error(400, 'n must be a test user number (0-999)');
   let address: Hex;
   try {
-    address = derivedAddress(env, idx);
-  } catch {
-    return error(500, 'AGENT_MNEMONIC is not set');
+    address = (await ensureWallet(env, testUserLabel(n), 'test-user')).address;
+  } catch (err) {
+    return error(502, `could not open the test wallet: ${String(err).slice(0, 200)}`);
   }
   const name = await names(env).ensure({
     address,
     handle: typeof body.handle === 'string' ? body.handle : null,
-    keyIndex: idx,
-    noDrip: body.noDrip === true,
+    held: true,
   });
   return json({ ok: true, name });
 }

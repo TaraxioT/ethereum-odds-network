@@ -14,7 +14,8 @@ import { IdentityDisc } from '../components/IdentityDisc';
 import { PriceTrail } from '../components/PriceTrail';
 import { ApiError, useLive } from '../lib/api';
 import { useActions } from '../live/actions';
-import { PaySteps, swapWords, useEthQuote, usePayDefault } from '../live/pay';
+import { swapWords } from '../live/pay';
+import { TxStrip, isRunning, useTxProgress } from '../live/progress';
 import { usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -131,12 +132,8 @@ export function ComposePage() {
   const [search] = useSearchParams();
   const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
   const [busy, setBusy] = useState(false);
-  const [pay, setPay] = useState<'usdc' | 'eth'>('usdc');
-  const [payTouched, setPayTouched] = useState(false);
-  const [payStep, setPayStep] = useState(0);
+  const tx = useTxProgress();
   const live = me?.data === 'live';
-  usePayDefault(me, usdUnits(you), payTouched, setPay);
-  const ethQuote = useEthQuote(live && pay === 'eth' ? usdUnits(you) : null, me?.user?.address ?? null);
 
   useEffect(() => {
     if (board.state === 'ready') syncClock(board.value.now);
@@ -202,18 +199,17 @@ export function ComposePage() {
       deadline,
       expiresAt: expiry,
       ...(challenge ? { challengeTo: challenge } : {}),
-      ...(live && pay === 'eth' ? { pay } : {}),
     };
     try {
-      setPayStep(1);
-      const r = await actions.post<{ offer: Offer; swap?: TakeResponse['swap'] }>('/api/offers', req, (n) => setPayStep(n));
+      const r = await actions.post<{ offer: Offer; swap?: TakeResponse['swap'] }>('/api/offers', req, tx.onProgress, 'Post the offer');
       announce(`${swapWords(r.swap)}Offer posted: ${question}. You stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}; the winner gets ${formatUsd(pot)}.${challenge ? ` Challenge sent to ${challenge}.` : ''}`);
       navigate(`/offer/${r.offer.id}`);
     } catch (err) {
-      announce(`Not posted: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, 'Post the offer');
+      announce(`Not posted: ${why}`, 'error');
     } finally {
       setBusy(false);
-      setPayStep(0);
     }
   }
 
@@ -501,37 +497,14 @@ export function ComposePage() {
                 </div>
               )}
             </dl>
-            {live && (
-              <div className="field compose-pay">
-                <span className="field-label" id="compose-pay-label">
-                  Pay with
-                </span>
-                <div className="segmented" role="group" aria-labelledby="compose-pay-label">
-                  <button type="button" aria-pressed={pay === 'usdc'} data-action="pay-with" data-pay="usdc" aria-label="Pay with USDC" onClick={() => (setPay('usdc'), setPayTouched(true))}>
-                    USDC
-                  </button>
-                  <button type="button" aria-pressed={pay === 'eth'} data-action="pay-with" data-pay="eth" aria-label="Pay with ETH, swapped to USDC through Uniswap" onClick={() => (setPay('eth'), setPayTouched(true))}>
-                    ETH via Uniswap
-                  </button>
-                </div>
-                {pay === 'eth' && (
-                  <>
-                    <p className="hint">
-                      About <b className="num">{ethQuote ? ethQuote.eth : '…'} ETH</b> <span className="rate-label">({ethQuote?.rateLabel ?? 'testnet rate'})</span> swaps to exactly{' '}
-                      <b className="num">{formatUsd(usd(you))}</b> USDC on Uniswap, then your offer is posted.
-                    </p>
-                    <PaySteps steps={['Swap ETH → USDC on Uniswap', 'Post the offer']} current={busy ? payStep : 0} />
-                  </>
-                )}
-              </div>
-            )}
             <button
               type="button"
               className="post-button"
               data-action="post-offer"
-              data-state={closed ? 'blocked' : busy ? 'busy' : 'ready'}
-              disabled={busy || !params || Boolean(closed)}
-              aria-label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}${live && pay === 'eth' ? `, paying about ${ethQuote ? ethQuote.eth : ''} ETH through Uniswap (${ethQuote?.rateLabel ?? 'testnet rate'})` : ''}`}
+              data-state={closed ? 'blocked' : (tx.progress?.phase ?? (busy ? 'busy' : 'ready'))}
+              disabled={busy || isRunning(tx.progress) || !params || Boolean(closed)}
+              aria-busy={busy || isRunning(tx.progress)}
+              aria-label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}`}
               onClick={post}
             >
               <span>Post offer</span>
@@ -539,6 +512,7 @@ export function ComposePage() {
                 you stake <b className="num">{formatUsd(usd(you))}</b> to win <b className="num">{formatUsd(pot)}</b>
               </small>
             </button>
+            <TxStrip progress={tx.progress} action="post" />
             {closed && <p className="closed-note">Market closed: this can't be posted now.</p>}
           </div>
         </aside>

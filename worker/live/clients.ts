@@ -1,9 +1,9 @@
-// Chain clients and the keys the Worker holds: the relayer (names, gas drips,
-// keeper) and seed-derived keys (test users 1000+n now, agents in S4).
+// Chain clients and the one plain key the Worker holds: the relayer (names, records,
+// keeper). Every other wallet is a Privy server wallet (worker/wallets, decision D50).
 // Keys never leave this module's callers; nothing here logs a key or the RPC URL.
 
 import { createPublicClient, createWalletClient, http, type Account, type PublicClient, type Transport, type Chain } from 'viem';
-import { mnemonicToAccount, privateKeyToAccount, type HDAccount, type PrivateKeyAccount } from 'viem/accounts';
+import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import type { Hex } from '../../core/types';
 
@@ -33,22 +33,4 @@ export function relayerAccount(env: Env): PrivateKeyAccount {
   if (!key) throw new Error('RELAYER_PRIVATE_KEY is not set');
   if (relayerCache?.key !== key) relayerCache = { key, account: privateKeyToAccount(key as Hex) };
   return relayerCache.account;
-}
-
-const derived = new Map<number, HDAccount>();
-
-/** The account at HD index `index` of AGENT_MNEMONIC (decision D41 ranges in core/chain.ts KEY_INDEX). */
-export function derivedAccount(env: Env, index: number): HDAccount {
-  if (!env.AGENT_MNEMONIC) throw new Error('AGENT_MNEMONIC is not set');
-  if (!Number.isInteger(index) || index < 0) throw new Error(`bad key index ${index}`);
-  let a = derived.get(index);
-  if (!a) {
-    a = mnemonicToAccount(env.AGENT_MNEMONIC, { addressIndex: index });
-    derived.set(index, a);
-  }
-  return a;
-}
-
-export function derivedAddress(env: Env, index: number): Hex {
-  return derivedAccount(env, index).address;
 }

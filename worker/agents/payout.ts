@@ -2,8 +2,8 @@
 // bet's winner in USDC at settlement; when an agent's ENSIP-31
 // `payment-preference` names another token on Sepolia (native ETH), the
 // claim step swaps that bet's payout into it through Uniswap: the calls
-// payoutInPreferred sends, from the agent's key, through the serialized
-// sender. The house and specialists stay on USDC by default (their bankroll).
+// payoutInPreferred sends, from the agent's Privy server wallet (sponsored,
+// one batch), through the serialized sender. The house and specialists stay on USDC by default (their bankroll).
 
 import { encodeFunctionData } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
@@ -12,7 +12,8 @@ import { formatEth, formatUsd } from '../../core/money';
 import type { Bet, Hex } from '../../core/types';
 import { publicClient } from '../live/clients';
 import { preferenceOf, wonBet } from '../live/pay';
-import { sendAs, type Call } from '../live/tx';
+import type { Call } from '../live/tx';
+import { sendFrom, type ServerWallet } from '../wallets';
 import { NATIVE, PAYMENT_PREFERENCE_KEY, createTradingApi, encodePaymentEntry, payoutCalls, type TradingApi } from '../uniswap';
 import { resolverAbi } from './ens';
 
@@ -41,10 +42,10 @@ export interface AgentPayout {
 }
 
 /**
- * Pay out `betId` (which `name` at key `idx` won) in the token `name` prefers.
+ * Pay out `betId` (which `name`, sending from `wallet`, won) in the token `name` prefers.
  * Returns token USDC with no transactions when the preference is USDC.
  */
-export async function payoutForAgent(env: Env, idx: number, name: string, address: Hex, betId: string): Promise<AgentPayout> {
+export async function payoutForAgent(env: Env, wallet: ServerWallet | string, name: string, address: Hex, betId: string): Promise<AgentPayout> {
   const { payout } = await wonBet(env, betId, address);
   const pref = await preferenceOf(env, name);
   if (pref.token.toLowerCase() !== NATIVE) {
@@ -53,9 +54,9 @@ export async function payoutForAgent(env: Env, idx: number, name: string, addres
   const pc = publicClient(env);
   const claimable = await pc.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [address] });
   const { calls, quote } = await payoutCalls(pc, agentApi(env), address, { preference: pref, amount: payout, claimable });
-  const sent = await sendAs(
+  const sent = await sendFrom(
     env,
-    idx,
+    wallet,
     calls.map((c): Call => ({ to: c.to, data: c.data, value: c.value > 0n ? c.value.toString() : undefined, label: c.label })),
   );
   const ethOut = quote ? formatEth(quote.amountOut) : '0';
@@ -69,7 +70,7 @@ export async function payoutForAgent(env: Env, idx: number, name: string, addres
   };
 }
 
-/** The call an agent's own key sends to set its payment-preference (it holds that one data role on its resolver). */
+/** The call an agent's own wallet sends to set its payment-preference (it holds that one data role on its resolver). */
 export function preferenceCall(resolver: Hex, name: string, token: 'USDC' | 'ETH'): Call {
   const value = token === 'ETH' ? encodePaymentEntry(SEPOLIA.chainId) : encodePaymentEntry(SEPOLIA.chainId, SEPOLIA.usdc);
   return {

@@ -143,7 +143,7 @@ export const WRITE_TOOLS = {
     schema: z.strictObject({ saw, thought, title: z.string().min(3).max(80), reason: line }),
   },
   rewrite_charter: {
-    description: 'Rewrite your own agent-context record on ENS (ENSIP-26): who you are and how you bet, in your words. Costs gas; do it when you have really changed.',
+    description: 'Rewrite your own agent-context record on ENS (ENSIP-26): who you are and how you bet, in your words. It is an on-chain write (gas is sponsored); do it when you have really changed.',
     schema: z.strictObject({ saw, thought, charter: z.string().min(40).max(600) }),
   },
   remember: {

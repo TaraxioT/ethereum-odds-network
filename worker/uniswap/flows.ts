@@ -172,7 +172,7 @@ export async function swapThenPost(ctx: FlowContext, args: { input: OfferInput; 
 }
 
 // ---- the same steps as calls, for senders that queue their own transactions ----------------
-// The Worker's serialized sender (worker/live/tx.ts sendAs) and the browser's
+// The Worker's serialized sender (worker/wallets sendFrom) and the browser's
 // embedded wallet send calls one by one. These build the exact calls
 // swapThenTake / swapThenPost / payoutInPreferred send, without sending them.
 

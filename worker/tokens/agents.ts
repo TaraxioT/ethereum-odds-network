@@ -1,19 +1,20 @@
 // People's own agents in DATA=live (same routes and shapes as the fixtures ones in worker/social.ts):
 //   GET  /api/agents/connect      -> ConnectResponse (agent: name, address, USDC and ETH balances, name progress)
 //   GET  /api/agents/check?label= -> NameCheckResponse for <label>.agent.odds-zzcvgh.eth
-//   POST /api/agents { label }    -> AgentResponse: wallet KEY_INDEX.userAgent(n) and <label>.agent.odds-zzcvgh.eth
-//                                    issued by the Names object in the nested agent registry: its own resolver
-//                                    with class=Agent, ENSIP-26 agent-context and agent-endpoint[mcp|a2a|web],
-//                                    ENSIP-28 accounts + the agent's signed consent, ENSIP-31 payment preference
-//                                    (USDC), the odds-record role for the hook, the hook link, record-edit roles
-//                                    for the agent's wallet (the network keeps the name token), and 0.01 ETH gas
+//   POST /api/agents { label }    -> AgentResponse: Privy server wallet user-agent-<n> (sponsored gas, D50) and
+//                                    <label>.agent.odds-zzcvgh.eth issued by the Names object in the nested agent
+//                                    registry: its own resolver with class=Agent, ENSIP-26 agent-context and
+//                                    agent-endpoint[mcp|a2a|web], ENSIP-28 accounts + the consent signed by the
+//                                    agent's Privy wallet, ENSIP-31 payment preference (USDC), the odds-record
+//                                    role for the hook, the hook link, and record-edit roles for the agent's
+//                                    wallet (the network keeps the name token). No ETH drip: gas is sponsored.
 //   POST /api/agents/:name/fund   -> test sessions: USDC from the person's key to the agent's wallet.
 //                                    Privy sessions send it from their own wallet (the address is shown).
 
 import { encodeFunctionData } from 'viem';
 import type { AgentResponse, ConnectResponse, NameCheckResponse, OwnAgent } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
-import { KEY_INDEX, SEPOLIA } from '../../core/chain';
+import { SEPOLIA } from '../../core/chain';
 import { SPAWN_QUEUE } from '../../core/fixtures';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import type { Hex } from '../../core/types';
@@ -21,10 +22,9 @@ import { readSession } from '../auth/cookie';
 import { NAMES_NAME, type NameInfo } from '../durable/names';
 import { error, json } from '../http';
 import { publicClient } from '../live/clients';
-import { sendAs } from '../live/tx';
 import { accountsKey, accountsValue, consentKey, consentTypedData, consentValue, CONSENT_FOR, paymentPreference, webUrl } from '../agents/records';
-import { derivedAccount } from '../live/clients';
 import { agentLabel, fullName, placeOf } from '../names/issue';
+import { sendFrom, signTypedData, testUserLabel } from '../wallets';
 import { sessionUser } from '../session';
 import { fixtureAgentLabelFree } from '../social';
 import { mcpUrlFor, tokens } from './routes';
@@ -50,15 +50,16 @@ export function agentTexts(ownerName: string, name: string): Record<string, stri
 
 /**
  * ENSIP-24 data records on a person's agent name: ENSIP-28 accounts with the agent wallet's
- * EIP-712 consent to being listed, and ENSIP-31 payment preference (USDC on this chain).
+ * EIP-712 consent to being listed (signed by its Privy server wallet), and ENSIP-31 payment
+ * preference (USDC on this chain).
  */
-export async function agentData(env: Env, keyIndex: number, name: string): Promise<Record<string, Hex>> {
-  const account = derivedAccount(env, keyIndex);
+export async function agentData(env: Env, wallet: string, address: Hex, name: string): Promise<Record<string, Hex>> {
   const expiresAt = BigInt(Math.floor(Date.now() / 1000)) + CONSENT_FOR;
-  const signature = await account.signTypedData(consentTypedData(name, CHAIN_ID, CHAIN_ID, account.address, expiresAt));
+  // Signed by the agent's Privy server wallet (its policy allows ENSIP-28 typed data on this chain).
+  const signature = await signTypedData(env, wallet, consentTypedData(name, CHAIN_ID, CHAIN_ID, address, expiresAt));
   return {
-    [accountsKey(CHAIN_ID)]: accountsValue([account.address]),
-    [consentKey(CHAIN_ID, account.address)]: consentValue(expiresAt, signature),
+    [accountsKey(CHAIN_ID)]: accountsValue([address]),
+    [consentKey(CHAIN_ID, address)]: consentValue(expiresAt, signature),
     'payment-preference': paymentPreference([{ chainId: CHAIN_ID, token: SEPOLIA.usdc }]),
   };
 }
@@ -102,7 +103,7 @@ async function balances(env: Env, address: Hex): Promise<{ usdc: bigint; eth: bi
   return { usdc, eth };
 }
 
-type LiveOwnAgent = OwnAgent & { eth: string; keyIndex: number; nameStatus: NameInfo['status'] | 'unknown'; nameProgress: NameInfo | null };
+type LiveOwnAgent = OwnAgent & { eth: string; wallet: string; nameStatus: NameInfo['status'] | 'unknown'; nameProgress: NameInfo | null };
 
 async function ownAgent(env: Env, row: UserAgentRow): Promise<LiveOwnAgent> {
   const [b, name] = await Promise.all([balances(env, row.address), names(env).get(row.address)]);
@@ -111,7 +112,7 @@ async function ownAgent(env: Env, row: UserAgentRow): Promise<LiveOwnAgent> {
     address: row.address,
     balance: b.usdc.toString(),
     eth: (Number(b.eth) / 1e18).toFixed(5),
-    keyIndex: row.keyIndex,
+    wallet: row.wallet,
     nameStatus: name?.status ?? 'unknown',
     nameProgress: name,
   };
@@ -172,9 +173,9 @@ export async function liveClaimAgent(request: Request, env: Env): Promise<Respon
       address: row.address,
       label: row.label,
       kind: 'agent',
-      keyIndex: row.keyIndex,
+      held: true,
       texts: agentTexts(user.ensName, name),
-      data: await agentData(env, row.keyIndex, name),
+      data: await agentData(env, row.wallet, row.address, name),
     });
   } catch (err) {
     await tokens(env).release(row.n);
@@ -202,12 +203,12 @@ export async function liveFundAgent(request: Request, env: Env, name: string): P
   }
   if (amount < 1_000_000n || amount > 100_000_000n) return error(400, 'fund $1 to $100 at a time');
   if (session.k !== 'test') {
-    return error(409, `send ${Number(amount) / 1e6} USDC (and a little Sepolia ETH for gas) from your wallet to ${row.address}; its balance updates when it lands`);
+    return error(409, `send ${Number(amount) / 1e6} USDC from your wallet to ${row.address}; its balance updates when it lands (gas is covered by the network)`);
   }
   const mine = await publicClient(env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
   if (mine < amount) return error(409, `not enough USDC: you have ${Number(mine) / 1e6}`);
   try {
-    await sendAs(env, KEY_INDEX.testUser(session.n), [
+    await sendFrom(env, testUserLabel(session.n), [
       { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [row.address, amount] }), label: 'fund-agent' },
     ]);
   } catch (err) {

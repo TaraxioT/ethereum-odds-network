@@ -9,15 +9,18 @@
 //   4. link      EnsRecordHook.link(user, resolver, dns)
 //   5. grants    people's agents only: the agent's wallet gets the setter roles for its own keys
 //                (agent-context, agent-endpoint[*], payment-preference); nothing else on its name
-//   6. gas       0.01 Sepolia ETH to the user, once
+//   6. gas       nothing now: gas is sponsored by Privy (D50); kept so stored rows resume
 //
 // A stored label is the part before the parent: "quiet-otter" is quiet-otter.odds-zzcvgh.eth in the
 // parent's UserRegistry; "scout.agent" is scout.agent.odds-zzcvgh.eth in the nested agent registry,
 // where the network (relayer) keeps the name token and the agent holds only record-edit roles.
+// Names for any wallet the Worker holds (`holder`: fleet agents, test users) also go to the
+// relayer: an EIP-7702 wallet reverted when it was sent a name token. addr(60), the hook link
+// and the record roles still point at the wallet.
 //
 // Every step first checks the chain and skips work already done, so a retry resumes.
 
-import { encodeFunctionData, keccak256, parseAbi, parseEther, toBytes, type Hex as ViemHex } from 'viem';
+import { encodeFunctionData, keccak256, parseAbi, toBytes, type Hex as ViemHex } from 'viem';
 import { ensRecordHookAbi } from '../../core/abi';
 import { SEPOLIA, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
@@ -56,7 +59,6 @@ export const RESOLVER_ROOT_ROLES = (() => {
 const ROLE_SET_TEXT = 16n;
 const ROLE_SET_DATA = 1n << 24n;
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
-export const GAS_DRIP = parseEther('0.01');
 const YEAR = 365n * 24n * 3600n;
 
 export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'gas'] as const;
@@ -115,8 +117,12 @@ export interface IssueState {
   address: Hex;
   resolver?: Hex | null;
   dripTx?: Hex | null;
-  /** Skip the gas drip (e.g. test users that are funded already). */
+  /** Unused since D50 (no ETH drips); kept for stored rows. */
   noDrip?: boolean;
+  /** Who holds the name token (default: `address`). The relayer for wallets the Worker holds. */
+  holder?: Hex;
+  /** Accept an existing registration whoever holds it (fleet agents registered before D50 by their old key). */
+  adopt?: boolean;
   /** ENSIP-27 class written at deploy (default "Person"; fleet agents use "Agent"). */
   className?: string;
   /** Lease length in seconds (default one year; fleet specialists get short leases the network renews). */
@@ -145,7 +151,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
   const dns = dnsEncode(name);
   const place = placeOf(s.label);
   // Names in the agent namespace stay with the network; the agent edits only its own records.
-  const tokenOwner = place.namespaced ? relayer.address : s.address;
+  const tokenOwner = s.holder ?? (place.namespaced ? relayer.address : s.address);
   const send = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((t) => t.hash);
 
   const resolver =
@@ -183,7 +189,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
     case 'register': {
       const owner = await pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getOwner', args: [labelHash(place.leaf)] });
       const txs: Hex[] = [];
-      if (!same(owner, tokenOwner)) {
+      if (!same(owner, tokenOwner) && !same(owner, s.address) && !(s.adopt && !same(owner, ZERO))) {
         if (!same(owner, ZERO)) throw new Error(`${name} is already registered to ${owner}`);
         const block = await pc.getBlock();
         txs.push(
@@ -236,10 +242,8 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       ]);
       return { step, txs, resolver };
     }
-    case 'gas': {
-      if (s.noDrip || s.dripTx) return { step, txs: [], resolver };
-      const txs = await send([{ to: s.address, data: '0x', value: GAS_DRIP.toString(), label: `${s.label}:gas` }]);
-      return { step, txs, resolver, dripTx: txs[0]! };
-    }
+    case 'gas':
+      // Gas is sponsored by Privy for every wallet (D50): no drip.
+      return { step, txs: [], resolver };
   }
 }

@@ -1,30 +1,34 @@
 // DATA=live writes: POST /api/offers, /api/offers/:id/take, /api/offers/:id/cancel,
 // /api/bets/:id/side, /api/claim (same bodies as fixtures mode) and POST /api/tx.
-// Test-login sessions: the Worker signs with key 1000+n (approve once, then the call)
-// and answers LiveTxResponse. Privy sessions: the Worker answers { sign } and the
-// browser signs with the embedded wallet, then reports the hash to POST /api/tx.
+// The payment route comes from the person's ENS name, not from the UI (payRoute in
+// pay.ts): their ENSIP-31 payment-preference if set and payable, else USDC if the
+// balance covers the stake, else ETH swapped to exactly the stake through Uniswap.
+// Test-login sessions: the Worker sends from the Privy server wallet test-<n>, gas
+// sponsored, as one batch (swap, approve once, the call) and answers LiveTxResponse.
+// Privy sessions: the Worker answers { sign } and the browser sends each step
+// sponsored with no wallet pop-up, then reports the hash to POST /api/tx.
 
 import { encodeFunctionData, parseEventLogs } from 'viem';
 import type { LiveAction, LiveTxResponse, SignRequest, TxReport } from '../../core/api';
-import { erc20Abi, oddsBookAbi } from '../../core/abi';
-import { KEY_INDEX, SEPOLIA } from '../../core/chain';
+import { oddsBookAbi } from '../../core/abi';
+import { SEPOLIA } from '../../core/chain';
 import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
 import { error, json } from '../http';
 import { partyOf } from '../session';
 import { publicClient } from './clients';
 import { ensAddress } from './ens';
-import { BadRequest, betKey, buildOfferInput, chainId, checkClaim, checkPay, checkSide, checkTake, offerKey, type Pay } from './params';
-import { checkSwapTx, planEthSwap } from './pay';
-import { approvalCalls, revertReason, sendAs, type Call } from './tx';
+import { BadRequest, betKey, buildOfferInput, chainId, checkClaim, checkSide, checkTake, offerKey } from './params';
+import { checkSwapTx, payRoute } from './pay';
+import { sendFrom, testUserLabel } from '../wallets';
+import { approvalCalls, revertReason, type Call } from './tx';
+import { isUserOpTx, sentBy } from '../../core/userop';
 
 interface Planned {
   action: LiveAction;
   call: Call;
   /** USDC the call pulls from the sender (0 for cancel and claim). */
   spend: bigint;
-  /** "eth": swap ETH to exactly `spend` USDC through Uniswap first. */
-  pay?: Pay;
 }
 
 async function readBody(request: Request): Promise<unknown> {
@@ -77,10 +81,12 @@ export const friendly = (reason: string) => FRIENDLY[reason] ?? reason;
 export async function describeTx(env: Env, hash: Hex, from?: Hex): Promise<LiveTxResponse> {
   const pc = publicClient(env);
   const receipt = await pc.waitForTransactionReceipt({ hash, timeout: 90_000, pollingInterval: 2_000 });
-  if (from && receipt.from.toLowerCase() !== from.toLowerCase()) throw new BadRequest(403, 'that transaction was not sent by you');
-  if (receipt.to?.toLowerCase() !== SEPOLIA.oddsBook.toLowerCase()) throw new BadRequest(400, 'that transaction is not an odds book call');
+  // Sponsored sends arrive as a user operation inside a bundler's transaction (D50).
+  if (from && !sentBy(receipt, from)) throw new BadRequest(403, 'that transaction was not sent by you');
+  const bookLogs = receipt.logs.filter((l) => l.address.toLowerCase() === SEPOLIA.oddsBook.toLowerCase());
+  if (receipt.to?.toLowerCase() !== SEPOLIA.oddsBook.toLowerCase() && !(isUserOpTx(receipt) && bookLogs.length > 0)) throw new BadRequest(400, 'that transaction is not an odds book call');
   if (receipt.status !== 'success') throw new BadRequest(409, `transaction ${hash} reverted`);
-  const logs = parseEventLogs({ abi: oddsBookAbi, logs: receipt.logs.filter((l) => l.address.toLowerCase() === SEPOLIA.oddsBook.toLowerCase()) });
+  const logs = parseEventLogs({ abi: oddsBookAbi, logs: bookLogs });
   const out: LiveTxResponse = { ok: true, txHash: hash };
   for (const log of logs) {
     const args = log.args as Record<string, unknown>;
@@ -103,15 +109,12 @@ async function execute(request: Request, env: Env, plan: (user: Party) => Promis
     const { session, user } = signedIn(request, env);
     const p = await plan(user);
     const pc = publicClient(env);
-    const swap = p.pay === 'eth' && p.spend > 0n ? await planEthSwap(env, user.address, p.spend) : null;
-    if (p.spend > 0n && !swap) {
-      const balance = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
-      if (balance < p.spend) return error(409, `not enough USDC: you have ${Number(balance) / 1e6}, this needs ${Number(p.spend) / 1e6}`);
-    }
+    // null: pay in USDC; otherwise swap ETH to exactly the stake first.
+    const swap = p.spend > 0n ? await payRoute(env, user, p.spend) : null;
     const approve = await approvalCalls(env, user.address, p.spend);
 
     if (session.k === 'test') {
-      const sent = await sendAs(env, KEY_INDEX.testUser(session.n), [...(swap ? [swap.call] : []), ...approve, p.call]);
+      const sent = await sendFrom(env, testUserLabel(session.n), [...(swap ? [swap.call] : []), ...approve, p.call]);
       const body = await describeTx(env, sent.at(-1)!.hash);
       if (swap) body.swap = { ...swap.info, txHash: sent[0]!.hash };
       return json(body, { status: p.action === 'post' || p.action === 'take' || p.action === 'side' ? 201 : 200 });
@@ -165,7 +168,6 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
     return {
       action: 'post',
       spend: input.offererStake,
-      pay: checkPay(body),
       call: bookCall('postOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [input] })),
     };
   });
@@ -175,8 +177,8 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
 export function liveTakeOffer(request: Request, env: Env, id: string): Promise<Response> {
   return execute(request, env, async () => {
     const offerId = needId(id, 'o');
-    const { amount, pay } = checkTake(await readBody(request));
-    return { action: 'take', spend: amount, pay, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
+    const { amount } = checkTake(await readBody(request));
+    return { action: 'take', spend: amount, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
   });
 }
 

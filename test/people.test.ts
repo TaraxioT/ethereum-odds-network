@@ -272,7 +272,7 @@ describe('config and dev routes', () => {
   });
 
   it('POST /dev/issue-name needs the admin token', async () => {
-    const res = await fetchApi('/dev/issue-name', { method: 'POST', body: JSON.stringify({ keyIndex: 1009 }) });
+    const res = await fetchApi('/dev/issue-name', { method: 'POST', body: JSON.stringify({ n: 9 }) });
     expect(res.status).toBe(401);
   });
 

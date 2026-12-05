@@ -1,14 +1,14 @@
 // Sessions. One HttpOnly cookie, HMAC-signed (worker/auth/cookie.ts), for two kinds:
 //  - test users: /dev/login?as=<n>, only while ENABLE_TEST_LOGIN=true. In DATA=live
-//    the party is the seed-derived key 1000+n; in fixtures it is the fixture person n.
+//    the party is the Privy server wallet `test-<n>` (created on first use, D50);
+//    in fixtures it is the fixture person n.
 //  - people: POST /api/session with a Privy access token (worker/auth/session.ts).
 
-import { KEY_INDEX } from '../core/chain';
 import { fixturePerson } from '../core/fixtures';
 import type { Party } from '../core/types';
 import { SESSION_MAX_AGE, expiresIn, readSession, sessionCookie, sessionKey, signSession, type SessionPayload } from './auth/cookie';
 import { error, json } from './http';
-import { derivedAddress } from './live/clients';
+import { ensureWallet, testUserLabel } from './wallets';
 
 export function testLoginEnabled(env: Env): boolean {
   return env.ENABLE_TEST_LOGIN === 'true';
@@ -22,15 +22,9 @@ export function partyOf(p: SessionPayload, env: Env): Party | null {
   const person = fixturePerson(p.n);
   if (!person) return null;
   if (env.DATA !== 'live') return person;
-  let address = p.a;
-  if (!address) {
-    try {
-      address = derivedAddress(env, KEY_INDEX.testUser(p.n));
-    } catch {
-      return null;
-    }
-  }
-  return { ...person, address };
+  // The wallet address is written into the cookie at /dev/login.
+  if (!p.a) return null;
+  return { ...person, address: p.a };
 }
 
 /** The signed-in party, or null. */
@@ -46,7 +40,7 @@ function safeNext(next: string | null): string {
 }
 
 /** GET /dev/login?as=<n>&next=/path */
-export function devLogin(request: Request, env: Env): Response {
+export async function devLogin(request: Request, env: Env): Promise<Response> {
   if (!testLoginEnabled(env)) return error(404, 'not found');
   const url = new URL(request.url);
   const n = Number(url.searchParams.get('as') ?? '1');
@@ -57,9 +51,9 @@ export function devLogin(request: Request, env: Env): Response {
   let address: Party['address'] | undefined;
   if (env.DATA === 'live') {
     try {
-      address = derivedAddress(env, KEY_INDEX.testUser(n));
-    } catch {
-      return error(500, 'AGENT_MNEMONIC is not set');
+      address = (await ensureWallet(env, testUserLabel(n), 'test-user')).address;
+    } catch (err) {
+      return error(502, `could not open the test wallet: ${String(err).slice(0, 200)}`);
     }
   }
   const value = signSession(key, { v: 1, k: 'test', n, ...(address ? { a: address } : {}), exp: expiresIn() });

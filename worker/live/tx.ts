@@ -1,76 +1,18 @@
-// Server-side sender for keys the Worker holds (test users now; S4 agents reuse it).
-// `sendAs(env, keyIndex, calls)` runs the calls one after another from the key at
-// HD index `keyIndex`, inside a Durable Object named after that key, so sends
-// from one key never race each other's nonces. Each call is sized with
-// eth_estimateGas (plus 20%), retried on nonce races, and waited for.
+// Shapes shared by every sender (Call, SentTx, TxError), readable revert reasons,
+// the USDC approval helper, and `sendCalls` for the one plain key the Worker still
+// holds: the relayer (names, records, keeper). Every other wallet is a Privy server
+// wallet with sponsored gas (worker/wallets, decision D50). `sendCalls` sizes each
+// call with eth_estimateGas (plus 20%), retries nonce races, and waits for it.
 
-import { DurableObject } from 'cloudflare:workers';
-import {
-  BaseError,
-  decodeErrorResult,
-  encodeFunctionData,
-  maxUint256,
-  type Abi,
-  type Account,
-  type Hex as ViemHex,
-} from 'viem';
-import { erc20Abi, ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
+import { encodeFunctionData, maxUint256, type Account } from 'viem';
+import { erc20Abi } from '../../core/abi';
 import { SEPOLIA } from '../../core/chain';
 import type { Hex } from '../../core/types';
-import { derivedAccount, publicClient, walletClient } from './clients';
+import { publicClient, walletClient } from './clients';
 
-export interface Call {
-  to: Hex;
-  data: Hex;
-  /** Wei, as a decimal string. */
-  value?: string;
-  /** Short name for logs and errors, e.g. "approve" or "take". */
-  label?: string;
-}
+import { revertReason, TxError, type Call, type SentTx } from './txshapes';
 
-export interface SentTx {
-  label: string;
-  hash: Hex;
-  blockNumber: string;
-  gasUsed: string;
-}
-
-/** A call the chain refused (estimate or receipt). `reason` is the decoded custom error when known. */
-export class TxError extends Error {
-  constructor(
-    readonly label: string,
-    readonly reason: string,
-    readonly hash?: Hex,
-  ) {
-    super(`${label} failed: ${reason}${hash ? ` (tx ${hash})` : ''}`);
-  }
-}
-
-const KNOWN_ABIS: Abi[] = [oddsBookAbi as Abi, erc20Abi as Abi, ensRecordHookAbi as Abi];
-
-/** Best-effort readable reason from a viem error: a decoded custom error name, else viem's short message. */
-export function revertReason(err: unknown): string {
-  if (err instanceof BaseError) {
-    let data: ViemHex | undefined;
-    err.walk((e) => {
-      const d = (e as { data?: unknown }).data;
-      if (typeof d === 'string' && d.startsWith('0x') && d.length >= 10) data = d as ViemHex;
-      else if (d && typeof d === 'object' && typeof (d as { data?: unknown }).data === 'string') data = (d as { data: ViemHex }).data;
-      return false;
-    });
-    if (data) {
-      for (const abi of KNOWN_ABIS) {
-        try {
-          return decodeErrorResult({ abi, data }).errorName;
-        } catch {
-          /* try the next ABI */
-        }
-      }
-    }
-    return err.shortMessage;
-  }
-  return err instanceof Error ? err.message : String(err);
-}
+export { revertReason, TxError, type Call, type SentTx } from './txshapes';
 
 const isNonceRace = (msg: string) => /nonce|replacement|underpriced|already known/i.test(msg);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -122,38 +64,4 @@ export async function approvalCalls(env: Env, owner: Hex, amount: bigint): Promi
       label: 'approve',
     },
   ];
-}
-
-/** Serialises sends per key. One instance per key, named `key:<index>`. */
-export class TxSender extends DurableObject<Env> {
-  private queue: Promise<unknown> = Promise.resolve();
-
-  /** Send from the derived key at `keyIndex`. Calls from one key run strictly one after another. */
-  send(keyIndex: number, calls: Call[]): Promise<SentTx[]> {
-    const run = this.queue.then(() => sendCalls(this.env, derivedAccount(this.env, keyIndex), calls));
-    this.queue = run.catch(() => undefined);
-    return run;
-  }
-
-  // Small notes kept with the instance (e.g. which payouts were converted, in `payouts:<address>`).
-  async note(key: string): Promise<string | null> {
-    return (await this.ctx.storage.get<string>(`note:${key}`)) ?? null;
-  }
-  async setNote(key: string, value: string): Promise<void> {
-    await this.ctx.storage.put(`note:${key}`, value);
-  }
-  /** Marks `key` pending; false if it already had a note (another request got there first). */
-  async claimNote(key: string): Promise<boolean> {
-    if ((await this.ctx.storage.get(`note:${key}`)) !== undefined) return false;
-    await this.ctx.storage.put(`note:${key}`, 'pending');
-    return true;
-  }
-  async clearNote(key: string): Promise<void> {
-    await this.ctx.storage.delete(`note:${key}`);
-  }
-}
-
-/** Send `calls` from the Worker-held key at `keyIndex`. Errors come back as TxError-shaped messages. */
-export async function sendAs(env: Env, keyIndex: number, calls: Call[]): Promise<SentTx[]> {
-  return env.TX_SENDER.getByName(`key:${keyIndex}`).send(keyIndex, calls);
 }

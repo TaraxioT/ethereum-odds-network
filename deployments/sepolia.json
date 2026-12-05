@@ -1,5 +1,34 @@
 {
   "chainId": 11155111,
-  "ensParent": null,
-  "contracts": {}
+  "ensParent": {
+    "name": "odds-zzcvgh.eth",
+    "registry": "0xA1D318a2C62E08901631041699Ffe64c9B027D70",
+    "resolver": "0x4A832dfB395aD561Ae78E0dD9713c12B11056385",
+    "expiry": 1827973968
+  },
+  "contracts": {},
+  "tokens": {
+    "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
+  },
+  "pyth": "0xDd24F84d36BF92C65F92307595335bdFab5Bbd21",
+  "ens": {
+    "rootRegistry": "0xb458d6a3a77919449d03e7a6903c26827c1ec43f",
+    "ethRegistry": "0xd4ebcbbdf463c9c45784603db0ddd499bc44a8b4",
+    "ethRegistrar": "0xf633e7fc17e2bbe0d0965d18ec1821dcb754a3d3",
+    "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+    "verifiableFactory": "0xda70306c98e97ece36f997a21368e53298572991",
+    "permissionedResolverImpl": "0x115eb53f0c60696633855f90b138178fb40b2b2c",
+    "userRegistryImpl": "0x0822d199699f0a9d378617817a1439663234a126",
+    "universalHelper": "0xd453e5bdb62cc3bea84341b1e306319c8ffd7dfe",
+    "mockUsdc": "0x240b0316df57887dbbe58b586508b19e633a14aa"
+  },
+  "agents": {
+    "house": {
+      "name": "house.odds-zzcvgh.eth",
+      "index": 0,
+      "owner": "0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C",
+      "resolver": "0x3a1699768416456870499294554da8654C824789",
+      "expiry": 1799030100
+    }
+  }
 }

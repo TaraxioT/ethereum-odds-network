@@ -15,7 +15,7 @@ describe('/api/health', () => {
       network: 'sepolia',
       chainId: 11155111,
       contracts: {},
-      ensParent: null,
+      ensParent: 'odds-zzcvgh.eth',
     });
     expect(body.rpcBlock === null || typeof body.rpcBlock === 'number').toBe(true);
     expect(typeof body.hermes).toBe('boolean');

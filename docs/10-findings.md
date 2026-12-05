@@ -83,3 +83,28 @@ Measured on a mainnet fork against the real deployed contracts, at 1.25 gwei and
   - Chain watchers: Durable Object alarms.
 
   The gap is signing: Worker secrets are plaintext to our code. Sources: https://developers.cloudflare.com/durable-objects/platform/limits/ , https://developers.cloudflare.com/workflows/reference/limits/ , https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/
+
+## ENSv2 on Sepolia: parent and first agent name live (checked 5 December 2026)
+
+**What we did.** We registered the test parent `odds-zzcvgh.eth` on Sepolia (owner `sepolia-deployer`, expires 5 December 2027) and leased `house.odds-zzcvgh.eth` to the house agent (`0x09bF…4d8C`) for 30 days. Every record reads back through the Universal Resolver. The scripts in `scripts/ens/` repeat each step and skip anything already done. Addresses and transaction hashes are in `deployments/sepolia.json` and `docs/plans/00-foundations.md`.
+
+**Addresses have not changed.** All nine Sepolia ENSv2 contracts in `docs/research/ethereum-stack.md` §1.1 have bytecode and the functions we call. ENS's Sepolia redeploy (pull request #511) is still open and unmerged, so the addresses may change later. Run `scripts/ens/verify-addresses.sh` before each rehearsal.
+Sources: https://docs.ens.domains/learn/deployments, https://github.com/ensdomains/contracts-v2/blob/post-audit-2/contracts/deployments/sepolia/addresses.md, https://github.com/ensdomains/contracts-v2/pull/511
+
+**The per-agent role works on the live chain.** The agent's resolver gives the agent the right to edit one text key, `agent-context`, and nothing else. A simulated write from the agent's address to `agent-context` succeeds. Writes to `odds-record` or `class` revert with `EACUnauthorizedAccountRoles` (`0x4b27a133`). The data record `payment-preference` (ENSIP-31), written with `setData`, reads back as the exact bytes.
+
+**Sepolia gas is 2–4× mainnet for anything that creates storage.** Sepolia switched to the Glamsterdam upgrade on 6 October 2026. Its EIP-8037 raises the cost of a new storage slot from 20,000 gas to 97,920. Mainnet has no date for Glamsterdam yet. Sepolia against the mainnet fork:
+- deploying a resolver: 791,082 against 177,590 gas;
+- registering a `.eth` name: 778,013 against 256,965;
+- creating a subname: 274,585 against 150,399;
+- the first text record on a name: 372,717 against 159,362;
+- a new `odds-record` key (estimate): 156,839 against 69,389.
+
+Overwriting an existing record costs about the same on both (about 55,000). So the settlement contract's gas floor for the record write must be measured on the chain it runs on. A floor sized from mainnet numbers would make the first record write on Sepolia run out of gas, and a `try/catch` would skip it silently.
+Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, https://eips.ethereum.org/EIPS/eip-8037 (Sepolia `eth_config` shows the fork active since timestamp 1791294816; mainnet `eth_config` has no next fork)
+
+**Small facts for builders.**
+- Resolver records can only be read through `resolve(name, data)`. PermissionedResolver has no `text(bytes32,string)` getter, so read through the Universal Resolver.
+- On Sepolia, the UserRegistry proxy is deployed through the VerifiableFactory (`deployProxy(impl, salt, initialize(grants))`).
+- `UserRegistry.setParent(ETHRegistry, label)` links the subname registry back to its parent, so UniversalHelper and explorers can work out its name.
+- MockUSDC has an open `mint(address,uint256)`; it has no `faucet()`.

@@ -67,7 +67,7 @@ export async function health(env: Env): Promise<Health> {
     network: env.NETWORK,
     chainId: Number(env.CHAIN_ID),
     contracts: deployment.contracts as Record<string, string>,
-    ensParent: deployment.ensParent as string | null,
+    ensParent: (deployment.ensParent as { name: string } | null)?.name ?? null,
     rpcBlock,
     hermes,
   };

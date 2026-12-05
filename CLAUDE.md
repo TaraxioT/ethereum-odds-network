@@ -57,6 +57,8 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 - Resolver edit rights apply to **one record key on a resolver, never to one name**, so every agent gets its **own resolver**. The settlement contract holds the setter role for `odds-record` only, and the agent's key edits only its description, endpoints and payment preference.
 - `ROLE_RENEW` is **root-only** on mainnet, whatever the docs say, so only the network can renew an agent's lease. A lapsed name stops resolving, and one renew restores it.
 - A payout and the ENS record write fit in one transaction (about 85k–119k gas). **Don't wrap the write in a bare `try/catch`**: wallet gas estimates come out too low and the record is silently skipped. Use a gas floor.
+- **Sepolia gas for new storage is 2–4× mainnet** (Glamsterdam, EIP-8037, live on Sepolia since 6 October 2026). Measure the `odds-record` gas floor on the chain it runs on (first write ≈157k on Sepolia).
+- The test parent on Sepolia is `odds-zzcvgh.eth` (D44). Read records only through the Universal Resolver (`resolve(name, data)`); PermissionedResolver has no `text()` getter.
 - Register the parent `.eth` name from a **plain wallet**. An EIP-7702 delegated wallet reverted. Registration is paid in USDC.
 - ensjs and ens-cli can't write ENSIP-24 data records (ENSIP-28 accounts, ENSIP-31 payment preference). Call `setData` directly with viem.
 - The ENSIP-28 consent for a Hedera account lists its **EVM alias**, never the long-zero address.

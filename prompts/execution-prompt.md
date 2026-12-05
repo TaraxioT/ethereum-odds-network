@@ -16,8 +16,8 @@ Every product, design and copy decision serves that sentence.
 ## Read first, in this order
 
 1. `CLAUDE.md`: rules and facts verified on 4–5 December. Some lines are superseded by this prompt; see "Decisions this prompt makes".
-2. `docs/01-product.md`, `docs/02-prizes.md` (verbatim prize texts), `docs/05-topics-and-settlement.md`, `docs/06-ens.md`, `docs/07-hedera-odds.md`, `docs/08-uniswap.md`, `docs/decisions.md`.
-3. `docs/research/*.md`: sourced research (ENSv2, Pyth, Uniswap, Hedera, agent interfaces).
+2. `docs/01-product.md`, `docs/02-prizes.md` (verbatim prize texts), `docs/05-topics-and-settlement.md`, `docs/06-ens.md`, `docs/08-uniswap.md`, `docs/decisions.md`.
+3. `docs/research/*.md`: sourced research (ENSv2, Pyth, Uniswap, agent interfaces). Skip the Hedera notes: Hedera is out of scope.
 4. `prototypes/concepts/board.html`: the v2 design reference ("Two lights, one line"), plus the token table in `docs/12-implementation-plan.md` under "Design system". **This prompt replaces `docs/12-implementation-plan.md` as the plan.** Rewrite that file in Stage 0.
 
 ## Decisions this prompt makes
@@ -33,9 +33,9 @@ Record each one in `docs/decisions.md` as the next D numbers, with reasons. Neve
 3. **Agents' offers are signed quotes**: EIP-712, valid about 20 seconds, repriced continuously, filled on-chain by the taker. Nothing stale sits on-chain, and agents pay no gas to quote. People's offers are standing on-chain offers they can cancel. **Quotes are free.** The network earns a fee on matched pots, never on reading odds.
 4. **Chains.**
    - Ethereum Sepolia now, Ethereum mainnet later by config. Use the same contracts and scripts with `NETWORK=mainnet`.
-   - **Hedera is coming:** every contract must also deploy unchanged to the Hedera EVM. Never payable; associate HTS USDC in `init()`; credit a claimable balance when a payout fails. Verify the Hedera primitives now (Stage 0) and write the findings down.
-   - Hedera UI and agents ship only after Ethereum works end to end.
-5. **Partners:** ENS and Uniswap first, Hedera second. Max three.
+   - **No Hedera work of any kind.** No Hedera contracts, probes, UI, agents, chain config, HCS, HIP-1215 or x402. The Hedera docs and research stay in the repo untouched as background. In S0, mark Hedera out of scope in `CLAUDE.md`, `README.md` and `docs/decisions.md` (a new D number). Don't delete anything.
+   - Contracts never take ETH (no `payable`). When a payout transfer fails, credit a claimable balance instead of reverting the settlement.
+5. **Partners: ENS and Uniswap.**
 6. **ENS names for testing:**
    - **Never touch the owner's main ENS name.**
    - Register a random throwaway parent on Sepolia, for example `odds-<6 random lowercase chars>.eth`. Use only that name and its subnames.
@@ -66,13 +66,12 @@ Make this the most exciting part. Anything verifiable on-chain is allowed; nothi
 | **Moonshot** | "PEPE +10% today" | Long odds, social sharing | Above or below against the start price |
 | **Real-world assets** | NVDA, TSLA, AAPL, gold, oil, EUR/USD; earnings and CPI windows | Variety beyond crypto | Pyth. **Equities and FX don't move on weekends**: the templates show "market closed" and the demo uses crypto. Verify how Pyth's equity feeds behave out of hours. |
 | **On-chain state** (optional, after the above) | "Does name X get registered by T?", "Does this Uniswap pool's TWAP (time-weighted average price) exceed P?" (mainnet only) | Bets about Ethereum itself | A contract read or `observe()` at settlement. Exclude any state a bettor could cheaply influence. |
-| **Hedera** (when Hedera lands) | HBAR via the SaucerSwap TWAP, the HBARX rate, Bonzo's paused state | Hedera prize | `observe()`, `getExchangeRate()`, contract reads. Pyth has dropped Hedera mainnet; check Hedera testnet. |
 
 The house agent and its specialists keep the feed full across all templates, so a single visitor always finds live bets.
 
 ## Agents (central, not decoration)
 
-- **House agent plus specialists,** one per template family (pairs, touches, moonshots, real-world assets, later Hedera). Each is an ENS subname under the test parent, with its own resolver.
+- **House agent plus specialists,** one per template family (pairs, touches, moonshots, real-world assets). Each is an ENS subname under the test parent, with its own resolver.
   - They price from recent Pyth history and volatility plus a margin.
   - They size bets from their own bankroll, with caps.
   - They quote, take mispriced human offers, side-bet, and log a one-line reason for each action to the event log.
@@ -88,7 +87,7 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 - **Agents share rights:** the house agent can edit its specialists' settings records.
 - **ENSIP-26:** `agent-context` and `agent-endpoint[mcp|a2a]`.
 - **ENSIP-25:** a link to the agent's ERC-8004 registry entry.
-- **ENSIP-28:** Ethereum and Hedera accounts listed with signed consent. A Hedera account is listed by its EVM alias.
+- **ENSIP-28:** the Ethereum accounts an agent operates, each listed with its signed consent.
 - **ENSIP-31:** payment preference, honoured at payout through Uniswap.
 - **Data records:** write them with `setData` through viem, because ensjs can't.
 - **The record write sits in the settlement transaction**, with a gas floor and no bare `try/catch`.
@@ -136,10 +135,10 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 ## Wallets, RPC and tools
 
 - **Wallets:** cast keystores with no password (`--account <name> --password ''`).
-  - `sepolia-deployer`: deploys and administers contracts only. Another project also sends Sepolia transactions from it, so retry on nonce errors. Its account on Hedera testnet is `0.0.11735914` (about 20 HBAR).
+  - `sepolia-deployer`: deploys and administers contracts only. Another project also sends Sepolia transactions from it, so retry on nonce errors.
   - `sepolia-relayer`: keepers, settlement and gas (about 0.35 Sepolia ETH on 5 December).
   - Never print or commit private keys. Runtime services get keys through `wrangler secret put` only.
-- **RPC:** Chainstack MCP is connected. Create a Sepolia node for reliable RPC (publicnode lags one block), and check whether Chainstack offers Hedera. Read from the block of the transaction receipt.
+- **RPC:** Chainstack MCP is connected. Create a Sepolia node for reliable RPC (publicnode lags one block). Read from the block of the transaction receipt.
 - **Cloudflare:** the Cloudflare MCP and `cf`/`wrangler` are available. Load the `cloudflare`, `workers-best-practices`, `durable-objects`, `agents-sdk` and `wrangler` skills before Worker code. Load `viem-integration` before chain code.
 - **Docs:** use Context7 for every library API before writing code. Use the Crawl4AI MCP for web pages (load the `crawl4ai-mcp` skill first).
 
@@ -167,7 +166,7 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
   - **Allowed domains:** `http://localhost:5173` and `http://localhost:8787` only. **After the first deploy, ask the owner to add the Worker's `https://<name>.workers.dev` domain** (Dashboard, Domains and clients). Sign-in fails on any other origin.
   - **Gas sponsorship:** on for Sepolia only, drawing on $50 of credits. "Allow transactions from the client" is **off**, so sponsored transactions must be sent from the Worker with the app secret. If the frontend needs to send them, ask the owner to turn that switch on.
   - **Server wallets:** available. **No authorization key exists yet.** Create the P-256 authorization key in code, keep its private key only as a Worker secret, and register its public key with Privy.
-  - **Networks aren't a dashboard setting.** Set them in code through `supportedChains`: viem's `sepolia`, plus Hedera testnet via `defineChain({ id: 296, name: 'Hedera Testnet', nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 }, rpcUrls: { default: { http: ['https://testnet.hashio.io/api'] } }, blockExplorers: { default: { name: 'HashScan', url: 'https://hashscan.io/testnet' } } })`.
+  - **Networks aren't a dashboard setting.** Set them in code through `supportedChains`: viem's `sepolia` now, and `mainnet` later.
   - To check again: `GET api.privy.io/v1/apps/<APP_ID>` with basic auth plus the `privy-app-id` header.
 - **Sepolia USDC** (Circle, `0x1c7D…7238`):
   - `sepolia-deployer` holds 60 USDC and `sepolia-relayer` holds 0.
@@ -178,7 +177,7 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 **Environment (verified).**
 - `gh` is logged in with admin rights on `TaraxioT/ethereum-odds-network`.
 - `wrangler` is logged in with OAuth.
-- Chainstack works (organisation `rpc1`) and offers `ethereum-sepolia-testnet`, but **no Hedera**. For Hedera, use hashio and the mirror node.
+- Chainstack works (organisation `rpc1`) and offers `ethereum-sepolia-testnet`.
 - The relayer has about 0.35 Sepolia ETH, and the deployer about 202.
 - **Workers Builds** needs the GitHub repo connected in the Cloudflare dashboard, which is an owner step. Until then, deploy from `main` with `wrangler deploy` after each merge.
   - In S0, name the Worker **`odds-network`** (the `name` in `wrangler.jsonc` must match the dashboard Worker's name, or Workers Builds fails).
@@ -222,12 +221,11 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 
 | Stage | When | Outcome |
 |---|---|---|
-| **S0 Foundations** | Sat 07:00–09:30 | Reconcile the docs with this prompt (new D numbers, rewrite `docs/12`). Scaffold: one Worker app, `contracts/` (Foundry), `core/` types and event schema, CI. Request the owner's secrets. Live checks: ENSv2 Sepolia addresses and registration with MockUSDC (register the random test parent), Pyth on Sepolia (address, feeds for BTC, ETH, SOL, PEPE, DOGE, NVDA, gold, EUR/USD, weekend behaviour, `parsePriceFeedUpdatesUnique`), Uniswap Trading API on Sepolia, Chainstack Sepolia node. **Hedera testnet probes:** does Pyth accept updates there; HIP-1215 `0x16b`; USDC `0.0.429274` association and the faucet; Privy on chain 296; x402 testnet; the Foundry flags. |
+| **S0 Foundations** | Sat 07:00–09:30 | Reconcile the docs with this prompt (new D numbers, rewrite `docs/12`). Scaffold: one Worker app, `contracts/` (Foundry), `core/` types and event schema, CI. Request the owner's secrets. Live checks: ENSv2 Sepolia addresses and registration with MockUSDC (register the random test parent), Pyth on Sepolia (address, feeds for BTC, ETH, SOL, PEPE, DOGE, NVDA, gold, EUR/USD, weekend behaviour, `parsePriceFeedUpdatesUnique`), Uniswap Trading API on Sepolia, Chainstack Sepolia node. |
 | **S1 Whole UI on the simulation** | Sat 09:30–16:00 | The feed, the offer composer (template pickers, no typing), the live bet page (main bet and side pool), profiles, follow and challenge, Bring your agent (MCP connect), the fleet, sign-in, `/design`. **V1: a full simulated video.** |
 | **S2 Contracts** | Sat 09:30–17:00, in parallel with S1 | `OddsBook`, `SidePool`, `SourceRegistry`, price-source plug-ins (head-to-head, touch, big move, above/below, range), `EnsRecordHook`, EIP-712 quote fills, caps, claimable payouts. Tests, Slither, deployed to Sepolia, with addresses in `deployments/sepolia.json`. |
 | **S3 Live money loop** | Sat 17:00–Sun 01:00 | Privy sign-in, live offers, takes, side bets, a keeper on Workflows that fetches Hermes updates and settles, ENS records written at settlement, the event log and WebSocket feed. **V2: the money loop live.** |
-| **S4 Agents and odds as a service** | Sun 01:00–08:00 (sleep in shifts) | House agent and specialists as subnames, signed quotes, MCP, REST, A2A and WebMCP, `get_odds`, spawn and prune, Uniswap in and out, `FEEDBACK.md`. **V3: every scene live.** |
-| **S5 Hedera** | Sun 08:00–11:00, only if S4 is green | The same contracts on Hedera testnet, Hedera price sources, a Hedera specialist with HCS decision logs and HIP-1215 backstops. Otherwise, document what was verified and what's next. |
+| **S4 Agents and odds as a service** | Sun 01:00–11:00 (sleep in shifts) | House agent and specialists as subnames, signed quotes, MCP, REST, A2A and WebMCP, `get_odds`, spawn and prune, Uniswap in and out, `FEEDBACK.md`. **V3: every scene live.** |
 | **S6 Freeze, video, submit** | Sun 11:00–21:00 | Demo freeze at 11:00; never change what the video shows after it. Shoot a 2–4 minute video with Claude driving. README: setup, architecture, how the agents decide, links to the exact Uniswap lines. `FEEDBACK.md` and the feedback form. A live demo link. Submit by 21:00, leaving a 90-minute buffer. |
 
 ## Demo storyline (about 3 minutes)

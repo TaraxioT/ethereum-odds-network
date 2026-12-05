@@ -10,7 +10,7 @@ import { EnsName } from './EnsName';
 
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
-/** One progress line: "Minting maya.odds-zzcvgh.eth, step 2 of 6: Registering the name", with the latest tx. */
+/** One progress line: "Minting maya.oddsdesk.eth, step 2 of 6: Registering the name", with the latest tx. */
 export function TxProgressLine({ progress, what }: { progress: TxProgress; what: string }) {
   const words =
     progress.phase === 'confirmed'

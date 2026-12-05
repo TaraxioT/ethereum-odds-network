@@ -1,11 +1,11 @@
-// One full title cycle on Sepolia, on the ten-minute title sol-sprint.title.odds-zzcvgh.eth (OddsBook v2 + Titles):
+// One full title cycle on Sepolia, on the ten-minute title sol-sprint.title.oddsdesk.eth (OddsBook v2 + Titles):
 //
 //   A. won       maya offers "SOL above $1 at the deadline" (an open offer); leo takes; maya wins and, the title
 //                being vacant, claims it.
 //   B. defended  leo calls maya out on "SOL above $1,000,000", flagged as a title match; maya takes and wins:
 //                defence 1. The callout also writes marked-by = maya on leo's own name.
 //   C. crowned   the same again: defence 2 reaches the title's crownAt (2), so maya enters the Hall as
-//                sol-sprint-<n>.hall.odds-zzcvgh.eth, a name that never expires.
+//                sol-sprint-<n>.hall.oddsdesk.eth, a name that never expires.
 //   D. lapsed    nobody defends: at the lease end the ENS name stops resolving; Titles.vacate records it.
 //
 // Reads .env (AGENT_MNEMONIC, SEPOLIA_RPC_URL, PYTH_API_KEY). Never prints keys or the RPC URL.
@@ -167,7 +167,7 @@ async function main() {
   if (resume.length < 1 || (await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [a.betId] })).status === 1) await settle('A won', a);
   log('after A:', await ensView(TITLE_NAME));
   await settle('B defended', b);
-  log('after B:', await ensView(TITLE_NAME), 'leo marked-by:', await readText(pub as never, 'leo.odds-zzcvgh.eth', 'marked-by').catch(() => null));
+  log('after B:', await ensView(TITLE_NAME), 'leo marked-by:', await readText(pub as never, 'leo.oddsdesk.eth', 'marked-by').catch(() => null));
   await settle('C crowned', c);
   log('after C:', await ensView(TITLE_NAME));
 

@@ -19,7 +19,7 @@ import { useSession } from '../lib/session';
 import { useWallet, type LoginMethod } from '../live/wallet';
 
 const TEST_USERS = ['maya', 'leo', 'priya', 'noor'];
-const PARENT = 'odds-zzcvgh.eth';
+const PARENT = 'oddsdesk.eth';
 
 function safeNext(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/\\') ? next : '/';

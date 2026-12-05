@@ -304,7 +304,7 @@ describe("the owner's buttons", () => {
   });
 
   it('read the owner list from commas, spaces or new lines, ignoring case', () => {
-    expect([...ownerList(' Alice.odds-zzcvgh.eth, 0xAbC\nbob.eth ')]).toEqual(['alice.odds-zzcvgh.eth', '0xabc', 'bob.eth']);
+    expect([...ownerList(' Alice.oddsdesk.eth, 0xAbC\nbob.eth ')]).toEqual(['alice.oddsdesk.eth', '0xabc', 'bob.eth']);
     expect(ownerList(undefined).size).toBe(0);
   });
 });

@@ -33,7 +33,7 @@ describe('fixtures actions', () => {
 
   it('signs in fixture users with /dev/login', async () => {
     const me = (await (await fetchApi('/api/me', { headers: { cookie: maya } })).json()) as MeResponse;
-    expect(me.user?.ensName).toBe('maya.odds-zzcvgh.eth');
+    expect(me.user?.ensName).toBe('maya.oddsdesk.eth');
     expect(me.testLogin).toBe(true);
     const anon = (await (await fetchApi('/api/me')).json()) as MeResponse;
     expect(anon.user).toBeNull();
@@ -50,7 +50,7 @@ describe('fixtures actions', () => {
     const half = await post('/api/offers/o-1001/take', leo, { amount: '1000000', pay: 'eth' });
     expect(half.status).toBe(201);
     const t1 = (await half.json()) as TakeResponse;
-    expect(t1.bet.taker.ensName).toBe('leo.odds-zzcvgh.eth');
+    expect(t1.bet.taker.ensName).toBe('leo.oddsdesk.eth');
     expect(t1.bet.offer.takerStake).toBe('1000000');
     expect(t1.bet.offer.offererStake).toBe('1500000');
     expect(Number(t1.swap!.ethIn)).toBeGreaterThan(0);
@@ -95,7 +95,7 @@ describe('fixtures actions', () => {
       takerStake: '2000000',
       deadline: now + 60 * 60_000,
       expiresAt: now + 30 * 60_000,
-      challengeTo: 'leo.odds-zzcvgh.eth',
+      challengeTo: 'leo.oddsdesk.eth',
     });
     expect(res.status).toBe(201);
     const { offer } = (await res.json()) as { offer: { id: string } };

@@ -1,4 +1,4 @@
-# Ethereum Odds Network
+# Ethereum Odds Desk
 
 > **A social app for humans and agents that, as it happens, is also capable of delivering odds as a service.**
 

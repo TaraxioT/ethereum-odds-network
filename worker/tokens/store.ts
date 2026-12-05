@@ -7,7 +7,8 @@ import { DurableObject } from 'cloudflare:workers';
 import { getAddress } from 'viem';
 import type { Hex } from '../../core/types';
 import { publicClient } from '../live/clients';
-import { ensureWallet, userAgentLabel } from '../wallets';
+import { ensureWallet, findWallet, userAgentLabel } from '../wallets';
+import { stateName } from '../../core/chain';
 
 /** Has this address sent a transaction or holds ETH? (A wallet someone already uses.) */
 async function walletUsed(env: Env, address: Hex): Promise<boolean> {
@@ -20,7 +21,7 @@ async function walletUsed(env: Env, address: Hex): Promise<boolean> {
   }
 }
 
-export const TOKENS_NAME = 'main';
+export const TOKENS_NAME = stateName('main');
 /** Write last_used at most this often per token. */
 const TOUCH_EVERY = 60_000;
 /** At most this many live tokens per owner. */
@@ -186,12 +187,18 @@ export class Tokens extends DurableObject<Env> {
     if (this.ctx.storage.sql.exec('SELECT 1 FROM agents WHERE owner = ? OR label = ?', o, label).toArray().length > 0) return { error: 'a claim is already in progress; try again in a moment' };
     // Never hand out a wallet with history on chain (another deployment, or local dev, used that
     // number): skip to the next number. The counter never goes back.
-    for (let tries = 0; tries < 20; tries++) {
+    for (let tries = 0; tries < 100; tries++) {
       const row = this.ctx.storage.sql
         .exec<AgentRow>('INSERT INTO agents (owner, owner_name, label, created_at) VALUES (?, ?, ?, ?) RETURNING *', o, ownerName, label, Date.now())
         .one();
       let address: Hex;
       try {
+        // A wallet with this number already exists (an earlier parent's state, D60): it is bound to another
+        // person, so skip the number without touching its policy.
+        if (this.env.DATA === 'live' && (await findWallet(this.env, userAgentLabel(row.n)))) {
+          this.ctx.storage.sql.exec('DELETE FROM agents WHERE n = ?', row.n);
+          continue;
+        }
         // A fresh Privy server wallet per number; its policy lets USDC go back only to the owner (D50).
         address = (await ensureWallet(this.env, userAgentLabel(row.n), 'user-agent', { owner: getAddress(o) as Hex })).address;
       } catch (err) {

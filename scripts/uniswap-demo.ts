@@ -6,7 +6,7 @@
 //   take      test user: swap ETH -> exact USDC, then take an offer (the deployer posts one if none is open)
 //   batch     /swap_5792 calls + approve + postOffer as one batch; probes wallet_sendCalls,
 //             then sends the same calls one by one from the plain EOA
-//   pref      set payment-preference on probe.odds-zzcvgh.eth to native ETH on Sepolia
+//   pref      set payment-preference on probe.oddsdesk.eth to native ETH on Sepolia
 //   payout    sepolia-deployer (probe's address): claim if anything is claimable, then swap
 //             1 USDC of winnings into the preferred token
 // Env: UNISWAP_API_KEY, SEPOLIA_RPC_URL, UNISWAP_DEMO_KEY (a throwaway plain key for the test swapper), PYTH_API_KEY
@@ -59,7 +59,7 @@ const need = (k: string) => {
   return v;
 };
 
-const PROBE_NAME = 'probe.odds-zzcvgh.eth';
+const PROBE_NAME = 'probe.oddsdesk.eth';
 const PROBE_RESOLVER = '0xf1ad7D5F95f7C5756b3ad750E1d47ebA69154277';
 const STAKE = 2_000_000n; // 2 USDC
 const LOG_FILE = process.env.DEMO_LOG ?? 'uniswap-demo.log.json';

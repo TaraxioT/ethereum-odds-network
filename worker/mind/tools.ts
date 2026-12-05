@@ -32,7 +32,7 @@ const money = (what: string, max = 50) => z.number().min(0.5).max(max).describe(
 const saw = z.string().min(8).max(400).describe('What you noticed that led here, in plain words and money');
 const thought = z.string().min(8).max(700).describe('What you decided and why, in plain words and money. Never percentages or "x to 1".');
 const why = z.string().min(8).max(300).optional().describe('Required when your stake is more than a couple of cents per dollar away from fair_price: why you price away from it');
-const ensName = z.string().min(3).max(80).describe('An ENS name, e.g. "touch.odds-zzcvgh.eth" or "maya.odds-zzcvgh.eth" (a bare label like "touch" also works)');
+const ensName = z.string().min(3).max(80).describe('An ENS name, e.g. "touch.oddsdesk.eth" or "maya.oddsdesk.eth" (a bare label like "touch" also works)');
 const line = z.string().min(4).max(280);
 
 export const READ_TOOLS = {

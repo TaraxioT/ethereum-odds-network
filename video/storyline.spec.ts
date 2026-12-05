@@ -2,7 +2,7 @@
 // only real buttons, by aria-label / data-action. Works on fixtures (V1); live scenes replace steps later.
 import { expect, test, type Page } from '@playwright/test';
 
-const PARENT = 'odds-zzcvgh.eth';
+const PARENT = 'oddsdesk.eth';
 const beat = (page: Page, ms = 1600) => page.waitForTimeout(ms);
 async function glide(page: Page, px: number, steps = 6) {
   for (let i = 0; i < steps; i++) {

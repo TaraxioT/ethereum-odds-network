@@ -19,9 +19,9 @@ describe('/api/health', () => {
         headToHeadSource: '0x1DB7974D05F9A0b5ae0F98E8311B85EC9491Cfff',
         atTimeSource: '0x8B481a35E266C40A98ec57cD2B022140e4E07C9D',
         touchSource: '0x49e5669AA21Ca61F86d1Fe54c4F5e68aC08E372f',
-        ensRecordHook: '0x23698D63aD0F6B6c8f2834D5B6fDF709279A3F98',
+        ensRecordHook: '0x8482df3f9d18fBE9C234CDBbF978156Ec8dcfe60',
       },
-      ensParent: 'odds-zzcvgh.eth',
+      ensParent: 'oddsdesk.eth',
     });
     expect(body.rpcBlock === null || typeof body.rpcBlock === 'number').toBe(true);
     expect(typeof body.hermes).toBe('boolean');
@@ -68,7 +68,7 @@ describe('fixtures API', () => {
     expect(((await bet.json()) as { bet: { id: string } }).bet.id).toBe('b-2001');
     expect((await exports.default.fetch(`${BASE}/api/bets/nope`)).status).toBe(404);
 
-    const profile = await exports.default.fetch(`${BASE}/api/profiles/house.odds-zzcvgh.eth`);
+    const profile = await exports.default.fetch(`${BASE}/api/profiles/house.oddsdesk.eth`);
     expect(profile.status).toBe(200);
     expect((await exports.default.fetch(`${BASE}/api/profiles/nobody.eth`)).status).toBe(404);
   });

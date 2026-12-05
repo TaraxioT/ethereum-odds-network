@@ -4,7 +4,7 @@
 # chain state first and skips what is already done.
 #
 # Usage: scripts/ens/register-parent.sh <label> [duration-seconds] [description]
-#   e.g. scripts/ens/register-parent.sh odds-zzcvgh
+#   e.g. scripts/ens/register-parent.sh oddsdesk
 # Output: scripts/ens/.state/<label>.eth.json (addresses, expiry) and txlog.tsv (step, hash, gas).
 #
 # Signatures used:
@@ -22,7 +22,7 @@
 
 LABEL="${1:?usage: register-parent.sh <label> [duration] [description]}"
 DURATION="${2:-31536000}"
-DESCRIPTION="${3:-Ethereum Odds Network test parent (Sepolia)}"
+DESCRIPTION="${3:-Ethereum Odds Desk (Sepolia)}"
 NAME="$LABEL.eth"
 DNS=$(dns_encode "$NAME")
 SECRET_FILE="$STATE_DIR/$NAME.secret"

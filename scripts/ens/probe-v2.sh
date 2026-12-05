@@ -14,8 +14,8 @@
 
 . "$(dirname "$0")/lib.sh"
 
-PARENT=odds-zzcvgh.eth
-PARENT_REGISTRY=0xA1D318a2C62E08901631041699Ffe64c9B027D70
+PARENT=oddsdesk.eth
+PARENT_REGISTRY=0x2e8a1bCbBa61D22c9cB31c615db42CE5C919Ce33
 RELAYER=$(cast wallet address --account sepolia-relayer --password '')
 ZERO=0x0000000000000000000000000000000000000000
 RUN="probe-$(date +%s)"

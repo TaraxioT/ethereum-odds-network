@@ -8,7 +8,7 @@ These are things to check, not tasks to schedule. Each says what it decides.
 - **Minimum pot on Ethereum.** Gas per settlement suggests a floor of a few dollars.
 - **"Anything" questions.** Bond size, challenge window and the second check when an answer is challenged.
 
-## Ethereum Odds Network
+## Ethereum Odds Desk
 - ~~Can the settlement contract write the ENS record during payout?~~ Yes: shown on a mainnet fork.
 - Gas for the base-fee header check and for the full ENSIP record set in one call.
 - ~~Uniswap Trading API: supported chains, whether a contract can be the swapper, and the in-and-out flow.~~ Answered: in and out both run live on Sepolia from Worker-held keys (see [10-findings.md](10-findings.md), Uniswap).

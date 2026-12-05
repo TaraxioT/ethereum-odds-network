@@ -4,7 +4,7 @@ import type { AgentResponse, BetResponse, BoardResponse, ConnectResponse, FeedRe
 
 const BASE = 'http://example.com';
 const fetchApi = (path: string, init?: RequestInit) => exports.default.fetch(`${BASE}${path}`, init);
-const P = (label: string) => `${label}.odds-zzcvgh.eth`;
+const P = (label: string) => `${label}.oddsdesk.eth`;
 
 async function login(n: number): Promise<string> {
   const res = await fetchApi(`/dev/login?as=${n}&next=/`, { redirect: 'manual' });

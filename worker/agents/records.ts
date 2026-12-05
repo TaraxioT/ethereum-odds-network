@@ -132,7 +132,7 @@ export type RecordSpec =
   | { kind: 'addr'; coinType: 60; value: Hex; writer: Writer };
 
 export interface AgentIdentity {
-  /** Full ENS name, e.g. "pairs.odds-zzcvgh.eth". */
+  /** Full ENS name, e.g. "pairs.oddsdesk.eth". */
   name: string;
   address: Hex;
   /** One paragraph: what it does and how to bet against it. */
@@ -198,8 +198,8 @@ export function agentSchema(): Record<string, unknown> {
   return {
     $schema: 'https://json-schema.org/draft/2020-12/schema',
     $id: SCHEMA_URL,
-    title: 'Ethereum Odds Network agent',
-    description: 'Custom ENS records on an Ethereum Odds Network agent name (class=Agent). Standard keys (ENSIP-25, 26, 28, 31) are not repeated here.',
+    title: 'Ethereum Odds Desk agent',
+    description: 'Custom ENS records on an Ethereum Odds Desk agent name (class=Agent). Standard keys (ENSIP-25, 26, 28, 31) are not repeated here.',
     type: 'object',
     properties: {
       'odds-record': {

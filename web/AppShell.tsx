@@ -91,9 +91,9 @@ export function AppShell() {
       </a>
       <div className="col">
         <header className="top">
-          <Link to="/" className="mark" aria-label="Ethereum Odds Network: go to the odds" data-action="nav-home">
+          <Link to="/" className="mark" aria-label="Ethereum Odds Desk: go to the odds" data-action="nav-home">
             <Mark />
-            <span className="mark-word">Odds Network</span>
+            <span className="mark-word">Odds Desk</span>
           </Link>
           <DataMode />
           <Link to="/hedera" className="top-link" data-action="nav-hedera" aria-label="Show the Hedera duel: the formula versus the AI agent">

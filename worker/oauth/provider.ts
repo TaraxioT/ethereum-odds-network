@@ -79,7 +79,7 @@ export function providerFor(origin: string, app: ExportedHandler<Env>): OAuthPro
     clientIdMetadataDocumentEnabled: false,
     accessTokenTTL: 3600,
     refreshTokenTTL: 30 * 24 * 3600,
-    resourceMetadata: { resource, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Ethereum Odds Network' },
+    resourceMetadata: { resource, authorization_servers: [origin], bearer_methods_supported: ['header'], resource_name: 'Ethereum Odds Desk' },
     // The API tokens issued on /agents/connect keep working on /mcp.
     resolveExternalToken: async ({ token, env }) => {
       const owner = await lookupApiToken(env as Env, token);

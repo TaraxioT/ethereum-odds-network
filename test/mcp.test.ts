@@ -43,7 +43,7 @@ const call = async (name: string, args: Record<string, unknown>, token?: string)
 };
 
 const MIN = 60_000;
-const party = (label: string, kind: 'person' | 'agent' = 'agent') => ({ ensName: `${label}.odds-zzcvgh.eth`, address: `0x${label.padEnd(40, '0').slice(0, 40).replace(/[^0-9a-f]/g, 'a')}` as `0x${string}`, kind });
+const party = (label: string, kind: 'person' | 'agent' = 'agent') => ({ ensName: `${label}.oddsdesk.eth`, address: `0x${label.padEnd(40, '0').slice(0, 40).replace(/[^0-9a-f]/g, 'a')}` as `0x${string}`, kind });
 const h2h: OfferParams = { template: 'head-to-head', a: 'SOL/USD', b: 'ETH/USD' };
 function offer(id: string, offererStake: string, takerStake: string, over: Partial<Offer> = {}): Offer {
   const now = 1_000_000_000_000;
@@ -98,12 +98,12 @@ describe('odds: picking the best offer', () => {
     const c = offer('o-3', '3000000', '2000000');
     const expired = offer('o-4', '9000000', '1000000', { expiresAt: now + 5_000 });
     const other = offer('o-5', '9000000', '1000000', { params: { template: 'head-to-head', a: 'ETH/USD', b: 'SOL/USD' } });
-    const challenge = offer('o-6', '9000000', '1000000', { challengeTo: 'leo.odds-zzcvgh.eth' });
+    const challenge = offer('o-6', '9000000', '1000000', { challengeTo: 'leo.oddsdesk.eth' });
     const mine = offer('o-7', '9000000', '1000000', { offerer: party('maya-agent') });
-    const ranked = rankOffers([a, b, c, expired, other, challenge, mine], h2h, now, { me: { name: 'maya-agent.odds-zzcvgh.eth' } });
+    const ranked = rankOffers([a, b, c, expired, other, challenge, mine], h2h, now, { me: { name: 'maya-agent.oddsdesk.eth' } });
     expect(ranked.map((o) => o.id)).toEqual(['o-2', 'o-3', 'o-1']);
     // The challenged name can take its challenge.
-    expect(rankOffers([challenge], h2h, now, { me: { name: 'leo.odds-zzcvgh.eth' } }).map((o) => o.id)).toEqual(['o-6']);
+    expect(rankOffers([challenge], h2h, now, { me: { name: 'leo.oddsdesk.eth' } }).map((o) => o.id)).toEqual(['o-6']);
   });
 
   it('matches labels and symbols as the same question, and deadlines near the asked length', () => {
@@ -155,14 +155,14 @@ describe('remote MCP (fixtures)', () => {
     token = ((await (await post('/api/tokens', { cookie })).json()) as TokenResponse).token;
     const claimed = await post('/api/agents', { cookie }, { label: 'maya-bot' });
     expect(claimed.status).toBe(201);
-    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('maya-bot.odds-zzcvgh.eth');
-    expect((await post('/api/agents/maya-bot.odds-zzcvgh.eth/fund', { cookie }, { amount: '10000000' })).status).toBe(201);
+    expect(((await claimed.json()) as AgentResponse).agent.name).toBe('maya-bot.oddsdesk.eth');
+    expect((await post('/api/agents/maya-bot.oddsdesk.eth/fund', { cookie }, { amount: '10000000' })).status).toBe(201);
   });
 
   it('initializes and lists the ten tools with a template enum', async () => {
     const init = await mcp('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } });
     expect(init.status).toBe(200);
-    expect(init.body.result.serverInfo.name).toBe('ethereum-odds-network');
+    expect(init.body.result.serverInfo.name).toBe('ethereum-odds-desk');
     const list = await mcp('tools/list', {});
     const tools = list.body.result.tools as Array<{ name: string; inputSchema: any; annotations?: any }>;
     expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer']);
@@ -218,7 +218,7 @@ describe('remote MCP (fixtures)', () => {
     expect(odds.structuredContent.note).toMatch(/always backs "no"/);
     const best = odds.structuredContent.best;
     expect(best.source).toBe('quote');
-    expect(best.offerer).toBe('house.odds-zzcvgh.eth');
+    expect(best.offerer).toBe('house.oddsdesk.eth');
     expect(best.money).toMatch(/^Stake \$5 to win \$/);
     expect(best.expiresInSeconds).toBeGreaterThan(60);
     // The same question again: now the quote is on the book.
@@ -227,10 +227,10 @@ describe('remote MCP (fixtures)', () => {
     expect(again.structuredContent.best.offerId).toBe(best.offerId);
     const took = await call('take_offer', { offerId: best.offerId, amount: 2 }, token);
     expect(took.isError, took.content[0]!.text).toBeFalsy();
-    expect(took.structuredContent.agent).toBe('maya-bot.odds-zzcvgh.eth');
-    expect(took.structuredContent.bet.taker.ensName).toBe('maya-bot.odds-zzcvgh.eth');
+    expect(took.structuredContent.agent).toBe('maya-bot.oddsdesk.eth');
+    expect(took.structuredContent.bet.taker.ensName).toBe('maya-bot.oddsdesk.eth');
     const me = await call('my_agent', {}, token);
-    expect(me.structuredContent.agent.name).toBe('maya-bot.odds-zzcvgh.eth');
+    expect(me.structuredContent.agent.name).toBe('maya-bot.oddsdesk.eth');
     expect(me.structuredContent.agent.usdc).toBe('$10');
   });
 
@@ -248,7 +248,7 @@ describe('remote MCP (fixtures)', () => {
     const before = (await call('get_events', { after: 0, limit: 1 })).structuredContent.latestSeq as number;
     const c = await call('challenge', { name: 'leo', template: 'head-to-head', params: { a: 'BTC/USD', b: 'ETH/USD' }, myStake: 2, theirStake: 2, minutes: 30 }, token);
     expect(c.isError, c.content[0]!.text).toBeFalsy();
-    expect(c.structuredContent.offer.challengeTo).toBe('leo.odds-zzcvgh.eth');
+    expect(c.structuredContent.offer.challengeTo).toBe('leo.oddsdesk.eth');
     const ev = await call('get_events', { after: before });
     expect(ev.structuredContent.events.map((e: any) => e.type)).toEqual(expect.arrayContaining(['offer.posted', 'challenge.sent']));
     expect(ev.structuredContent.next).toBeGreaterThan(before);

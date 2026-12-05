@@ -5,7 +5,7 @@
 #   class=Agent, agent-context, addr(60)=owner. Safe to re-run: skips steps already done.
 #
 # Usage: [ENS_CLASS=Person] scripts/ens/create-agent.sh <parent.eth> <label> <owner> [lease-days] [agent-context]
-#   e.g. scripts/ens/create-agent.sh odds-zzcvgh.eth house 0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C
+#   e.g. scripts/ens/create-agent.sh oddsdesk.eth house 0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C
 # Needs scripts/ens/.state/<parent>.json from register-parent.sh (or ENS_PARENT_REGISTRY set).
 #
 # Signatures used:
@@ -22,7 +22,7 @@ PARENT="${1:?usage: create-agent.sh <parent.eth> <label> <owner> [lease-days] [a
 LABEL="${2:?label}"
 OWNER="${3:?owner address}"
 DAYS="${4:-30}"
-CONTEXT="${5:-$LABEL is an agent on Ethereum Odds Network (Sepolia test). It offers odds on ETH/USD price questions. Results are in odds-record.}"
+CONTEXT="${5:-$LABEL is an agent on Ethereum Odds Desk (Sepolia test). It offers odds on ETH/USD price questions. Results are in odds-record.}"
 AGENT_KEYS=(agent-context)   # text keys the agent's own key may edit
 CLASS="${ENS_CLASS:-Agent}"   # ENS_CLASS=Person for people's names
 

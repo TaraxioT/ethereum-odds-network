@@ -11,4 +11,4 @@ await r(c.readContract({ address: SEPOLIA.atTimeSource, abi: pythAtTimeSourceAbi
 await r(c.readContract({ address: SEPOLIA.headToHeadSource, abi: pythHeadToHeadSourceAbi, functionName: 'checkParams', args: [encodeHeadToHead('SOL', 'ETH')] }), 'h2h');
 await r(c.readContract({ address: SEPOLIA.touchSource, abi: pythTouchSourceAbi, functionName: 'checkParams', args: [encodeTouch('BTC', TouchKind.TouchAbove, price18(44500))] }), 'touch');
 await r(c.readContract({ address: SEPOLIA.touchSource, abi: pythTouchSourceAbi, functionName: 'checkParams', args: [encodeTouch('ETH', TouchKind.MoveEitherPct, 200n)] }), 'bigmove');
-console.log(dnsEncode('house.odds-zzcvgh.eth'));
+console.log(dnsEncode('house.oddsdesk.eth'));

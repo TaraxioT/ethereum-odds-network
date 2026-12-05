@@ -8,7 +8,7 @@ export function NotFound() {
     <article className="acct notfound" data-state="not-found">
       <Card variant="plain" id="not-found" as="article" label="Nothing at this address">
         <div className="notfound-disc" aria-hidden="true">
-          <IdentityDisc name="nobody.odds-zzcvgh.eth" kind="person" size={72} state="dark" />
+          <IdentityDisc name="nobody.oddsdesk.eth" kind="person" size={72} state="dark" />
         </div>
         <h1 className="page-title">Nothing here</h1>
         <p className="card-means">

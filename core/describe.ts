@@ -117,7 +117,7 @@ export function describeOtherSide(params: OfferParams): string {
   }
 }
 
-/** The first label of an ENS name: "maya.odds-zzcvgh.eth" -> "maya". */
+/** The first label of an ENS name: "maya.oddsdesk.eth" -> "maya". */
 export function shortName(ens: string): string {
   return ens.split('.')[0] ?? ens;
 }

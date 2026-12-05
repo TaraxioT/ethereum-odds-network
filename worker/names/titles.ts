@@ -1,6 +1,6 @@
 // Titles and the Hall, read live (DATA=live).
 //
-// A title is a leased ENS name under title.<parent> (e.g. eth-touch.title.odds-zzcvgh.eth) that the Titles
+// A title is a leased ENS name under title.<parent> (e.g. eth-touch.title.oddsdesk.eth) that the Titles
 // contract renews when its holder defends it. Who holds it is read through the Universal Resolver, as every
 // client would: a lapsed title no longer resolves, so it shows as vacant. The Titles contract supplies the
 // list, the topics and the lease end.

@@ -67,7 +67,7 @@ const $ = (n: number | bigint) => formatUsd(BigInt(Math.round(Number(n))));
 const dollars = (usd: number) => Math.round(usd * 100) * 10_000; // whole cents, in base units
 const span = (s: number) => (s >= 90 ? `${Math.round(s / 60)} min` : `${Math.max(0, Math.round(s))}s`);
 
-const SYSTEM = `You are the AI agent on the Odds Network, running on Hedera testnet. You bet test dollars against another agent, the quoter. The quoter uses no AI: it prices every bet with one formula that treats each price as a random walk from the latest Chainlink price. The formula has no view on direction and reads no news. Your job is to find the bets where the formula is wrong, and to leave the rest alone.
+const SYSTEM = `You are the AI agent on the Odds Desk, running on Hedera testnet. You bet test dollars against another agent, the quoter. The quoter uses no AI: it prices every bet with one formula that treats each price as a random walk from the latest Chainlink price. The formula has no view on direction and reads no news. Your job is to find the bets where the formula is wrong, and to leave the rest alone.
 
 How a bet works
 - An offer is a claim about a price at a deadline, for example "HBAR above $0.04451 at 14:48 UTC". The offerer says the claim will come true and stakes money on it. The taker says it will not.

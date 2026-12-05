@@ -122,8 +122,8 @@ describe('formatEth', () => {
 describe('the public feed', () => {
   it('hides keeper attempts and agents’ internal errors', () => {
     expect(isPublicEvent({ type: 'keeper.attempt', data: { betId: 'b-1', action: 'settle', ok: true } })).toBe(false);
-    expect(isPublicEvent({ type: 'agent.action', data: { agent: 'pairs.odds-zzcvgh.eth', action: 'error', reason: 'replace o-3 failed: OfferClosed' } })).toBe(false);
-    expect(isPublicEvent({ type: 'agent.action', data: { agent: 'pairs.odds-zzcvgh.eth', action: 'post', reason: 'Posted SOL beats ETH (o-4).' } })).toBe(true);
+    expect(isPublicEvent({ type: 'agent.action', data: { agent: 'pairs.oddsdesk.eth', action: 'error', reason: 'replace o-3 failed: OfferClosed' } })).toBe(false);
+    expect(isPublicEvent({ type: 'agent.action', data: { agent: 'pairs.oddsdesk.eth', action: 'post', reason: 'Posted SOL beats ETH (o-4).' } })).toBe(true);
     expect(isPublicEvent({ type: 'follow', data: { from: 'a', to: 'b' } })).toBe(true);
   });
 
@@ -147,7 +147,7 @@ describe('get_odds matches the asked bet length', () => {
     id,
     template: 'head-to-head',
     params: h2h,
-    offerer: { ensName: 'pairs.odds-zzcvgh.eth', address: '0x00000000000000000000000000000000000000aa', kind: 'agent' },
+    offerer: { ensName: 'pairs.oddsdesk.eth', address: '0x00000000000000000000000000000000000000aa', kind: 'agent' },
     offererStake: '2000000',
     takerStake: '2000000',
     deadline: now + minutes * MIN,

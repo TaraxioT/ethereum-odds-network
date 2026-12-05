@@ -10,9 +10,10 @@ import type { Hex, PartyKind } from '../../core/types';
 import { EVENT_LOG_NAME } from './event-log';
 import { pickLabel } from '../names/label';
 import { STEPS, fullName, labelTakenOnChain, runStep, type IssueStep } from '../names/issue';
+import { stateName } from '../../core/chain';
 import { relayerAccount } from '../live/clients';
 
-export const NAMES_NAME = 'main';
+export const NAMES_NAME = stateName('main');
 const MAX_ATTEMPTS = 6;
 
 export type NameStatus = 'pending' | 'ready' | 'failed';

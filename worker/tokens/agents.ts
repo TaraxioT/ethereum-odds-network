@@ -1,8 +1,8 @@
 // People's own agents in DATA=live (same routes and shapes as the fixtures ones in worker/social.ts):
 //   GET  /api/agents/connect      -> ConnectResponse (agent: name, address, USDC and ETH balances, name progress)
-//   GET  /api/agents/check?label= -> NameCheckResponse for <label>.agent.odds-zzcvgh.eth
+//   GET  /api/agents/check?label= -> NameCheckResponse for <label>.agent.oddsdesk.eth
 //   POST /api/agents { label }    -> AgentResponse: Privy server wallet user-agent-<n> (sponsored gas, D50) and
-//                                    <label>.agent.odds-zzcvgh.eth issued by the Names object in the nested agent
+//                                    <label>.agent.oddsdesk.eth issued by the Names object in the nested agent
 //                                    registry: its own resolver with class=Agent, ENSIP-26 agent-context and
 //                                    agent-endpoint[mcp|a2a|web], ENSIP-28 accounts + the consent signed by the
 //                                    agent's Privy wallet, ENSIP-31 payment preference (USDC), the odds-record
@@ -41,7 +41,7 @@ const CHAIN_ID = SEPOLIA.chainId;
 /** ENSIP-26 records written on a person's agent name. */
 export function agentTexts(ownerName: string, name: string): Record<string, string> {
   return {
-    'agent-context': `${ownerName}'s agent on the Ethereum Odds Network. It offers, takes and side-bets in USDC from its own wallet, up to its balance; each bet is capped at $100. Ask it for odds or challenge it by name.`,
+    'agent-context': `${ownerName}'s agent on Ethereum Odds Desk. It offers, takes and side-bets in USDC from its own wallet, up to its balance; each bet is capped at $100. Ask it for odds or challenge it by name.`,
     'agent-endpoint[mcp]': MCP_URL,
     'agent-endpoint[a2a]': A2A_CARD_URL,
     'agent-endpoint[web]': webUrl(name),

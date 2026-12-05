@@ -114,7 +114,7 @@ describe('agent tick decisions', () => {
       id: 'o-9',
       template: 'above-below',
       params: { template: 'above-below', feed: 'ETH/USD', lineCents: 150_000, side: 'above' },
-      offerer: { ensName: 'maya.odds-zzcvgh.eth', address: '0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000', kind: 'person' },
+      offerer: { ensName: 'maya.oddsdesk.eth', address: '0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000', kind: 'person' },
       // Maya stakes $2 to win $3 that ETH is above $1,500 in 30 minutes: a long shot priced like a near-even bet.
       offererStake: '2000000',
       takerStake: '1000000',
@@ -140,7 +140,7 @@ describe('agent tick decisions', () => {
       id: 'o-3',
       template: 'above-below',
       params: { template: 'above-below', feed: 'ETH/USD', lineCents: 145_000, side: 'above' },
-      offerer: { ensName: 'maya.odds-zzcvgh.eth', address: '0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000', kind: 'person' },
+      offerer: { ensName: 'maya.oddsdesk.eth', address: '0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000', kind: 'person' },
       offererStake: '1000000',
       takerStake: '1000000',
       deadline: NOW + 30 * 60_000,
@@ -151,7 +151,7 @@ describe('agent tick decisions', () => {
     const bet: Bet = {
       id: 'b-12',
       offer,
-      taker: { ensName: 'leo.odds-zzcvgh.eth', address: '0x0000000000000000000000000000000000000002', kind: 'person' },
+      taker: { ensName: 'leo.oddsdesk.eth', address: '0x0000000000000000000000000000000000000002', kind: 'person' },
       startAt: NOW + 15_000,
       deadline: NOW + 30 * 60_000,
       sideCloseAt: NOW + 15 * 60_000,

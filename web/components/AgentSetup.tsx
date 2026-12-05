@@ -1,6 +1,6 @@
 // Your agent's name and wallet, on the consent screen and on /agents/connect,
 // as two numbered step cards.
-// Name: mint <label>.agent.odds-zzcvgh.eth (the network sends every transaction).
+// Name: mint <label>.agent.oddsdesk.eth (the network sends every transaction).
 // Fund: USDC from your own wallet to the agent's; its balance is its spending limit.
 //   test sessions: the Worker sends it from the test key
 //   Privy sessions: the embedded wallet sends one USDC transfer (no pop-up when the wallet layer sponsors gas)
@@ -45,7 +45,7 @@ export function AgentSetup({ connect, reload, start = 2 }: { connect: ConnectRes
   const [busy, setBusy] = useState<string | null>(null);
   const agent = connect?.agent ?? null;
   const funded = agent ? BigInt(agent.balance) > 0n : false;
-  const parent = connect?.agentParent ?? connect?.parent ?? 'agent.odds-zzcvgh.eth';
+  const parent = connect?.agentParent ?? connect?.parent ?? 'agent.oddsdesk.eth';
   const progress = agent?.nameProgress ?? null;
   const cap = connect ? formatUsd(connect.perBetCap) : '$100';
 

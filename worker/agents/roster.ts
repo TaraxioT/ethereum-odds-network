@@ -77,7 +77,7 @@ export function familyOf(template: TemplateId, symbols: string[]): Family {
 export function agentContext(def: { label: string; settings: AgentSettings; topic: string; parent: string | null }): string {
   const who =
     def.parent === null
-      ? 'The house agent of Ethereum Odds Network on Sepolia. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists under it.'
-      : `A specialist of Ethereum Odds Network on Sepolia for ${def.topic}, spawned by ${fullName(def.parent)}.`;
+      ? 'The house agent of Ethereum Odds Desk on Sepolia. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists under it.'
+      : `A specialist of Ethereum Odds Desk on Sepolia for ${def.topic}, spawned by ${fullName(def.parent)}.`;
   return `${who} Prices come from recent Pyth prices and volatility plus a margin. Settings: ${formatSettings(def.settings)}. Bet against it by taking its open offers on the board, over MCP or REST. Its results are in odds-record, written only by the settlement contract.`;
 }

@@ -19,7 +19,7 @@ const OFFERER = getAddress('0xb2b6b4ba36abda4c1c0f4bdbe2b5f3c5ba14c30e');
 const TAKER = getAddress('0x7a2cb4f1f2be2a19b0e3db9c6aaa3e2b4cc9d111');
 const BETTOR = '0x1111111111111111111111111111111111111111' as Hex;
 const RESOLVER = getAddress('0xf1ad7d5f95f7c5756b3ad750e1d47eba69154277');
-const NAME = 'probe.odds-zzcvgh.eth';
+const NAME = 'probe.oddsdesk.eth';
 const T0 = 1_796_440_000;
 const RECORD = 'v1 bets=1 won=1 lost=0 net=+0.98';
 
@@ -298,13 +298,13 @@ const titlesLog = (name: string, args: Record<string, unknown>, block: number, t
 
 function titleLogs(): RawLog[] {
   return [
-    hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.odds-zzcvgh.eth') }, 100, 'link-maya'),
-    hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.odds-zzcvgh.eth') }, 100, 'link-leo', 1),
+    hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya'),
+    hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.oddsdesk.eth') }, 100, 'link-leo', 1),
     titlesLog('TitleCreated', { id: TITLE_ID, label: 'sol-sprint', topic: 'Best on where SOL closes', source: SEPOLIA.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
     titlesLog('TitleWon', { id: TITLE_ID, betId: 1_000_000n, holder: MAYA, from: '0x0000000000000000000000000000000000000000', expiry: BigInt(T0 + 600) }, 102, 'won'),
-    hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.odds-zzcvgh.eth', written: true }, 103, 'defend', 0),
+    hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.oddsdesk.eth', written: true }, 103, 'defend', 0),
     titlesLog('TitleDefended', { id: TITLE_ID, betId: 1_000_001n, holder: MAYA, defences: 2, expiry: BigInt(T0 + 900) }, 103, 'defend', 1),
-    titlesLog('ChampionCrowned', { id: TITLE_ID, hallLabel: 'sol-sprint-1', holder: MAYA, defences: 2, citation: 'maya.odds-zzcvgh.eth: 2 straight defences of sol-sprint.title.odds-zzcvgh.eth' }, 103, 'defend', 2),
+    titlesLog('ChampionCrowned', { id: TITLE_ID, hallLabel: 'sol-sprint-1', holder: MAYA, defences: 2, citation: 'maya.oddsdesk.eth: 2 straight defences of sol-sprint.title.oddsdesk.eth' }, 103, 'defend', 2),
     titlesLog('TitleLapsed', { id: TITLE_ID, holder: MAYA, defences: 2, expiredAt: BigInt(T0 + 900) }, 104, 'vacate'),
   ];
 }
@@ -315,16 +315,16 @@ describe('indexer: titles, the Hall and marks', () => {
     const res = await runInDurableObject(log, async (i: EventLog) => {
       const live = i.liveState({ chain: fakeChain(titleLogs()), fetcher: fakeHermes(() => T0), deployBlock: 100n });
       const step = await live.indexer.step({ deployBlock: 100n, now: (T0 + 100) * 1000 });
-      return { types: step.events.map((e) => e.type), first: step.events[0]!.data, champions: await live.champions(), marks: await live.marks('leo.odds-zzcvgh.eth'), moments: await live.titleMoments() };
+      return { types: step.events.map((e) => e.type), first: step.events[0]!.data, champions: await live.champions(), marks: await live.marks('leo.oddsdesk.eth'), moments: await live.titleMoments() };
     });
     expect(res.types).toEqual(['title.won', 'mark.written', 'title.defended', 'champion.crowned', 'title.lapsed']);
-    expect(res.first).toMatchObject({ title: 'sol-sprint.title.odds-zzcvgh.eth', holder: 'maya.odds-zzcvgh.eth', from: null, betId: 'b-1000000' });
-    expect(res.champions.champions.map((c) => c.name)).toEqual(['sol-sprint-1.hall.odds-zzcvgh.eth']);
-    expect(res.marks.marks.map((m) => [m.on, m.by, m.betId])).toEqual([['leo.odds-zzcvgh.eth', 'maya.odds-zzcvgh.eth', 'b-1000001']]);
+    expect(res.first).toMatchObject({ title: 'sol-sprint.title.oddsdesk.eth', holder: 'maya.oddsdesk.eth', from: null, betId: 'b-1000000' });
+    expect(res.champions.champions.map((c) => c.name)).toEqual(['sol-sprint-1.hall.oddsdesk.eth']);
+    expect(res.marks.marks.map((m) => [m.on, m.by, m.betId])).toEqual([['leo.oddsdesk.eth', 'maya.oddsdesk.eth', 'b-1000001']]);
     expect(res.moments.map((x) => [x.kind, x.holder, x.from])).toEqual([
-      ['lapsed', null, 'maya.odds-zzcvgh.eth'],
-      ['defended', 'maya.odds-zzcvgh.eth', null],
-      ['won', 'maya.odds-zzcvgh.eth', null],
+      ['lapsed', null, 'maya.oddsdesk.eth'],
+      ['defended', 'maya.oddsdesk.eth', null],
+      ['won', 'maya.oddsdesk.eth', null],
     ]);
   });
 });

@@ -26,13 +26,13 @@ const titles = (n: string, a: Record<string, unknown>, b: number, tx: string, i 
 
 function logs(): RawLog[] {
   return [
-    hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.odds-zzcvgh.eth') }, 100, 'link-maya'),
-    hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.odds-zzcvgh.eth') }, 100, 'link-leo', 1),
+    hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya'),
+    hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.oddsdesk.eth') }, 100, 'link-leo', 1),
     titles('TitleCreated', { id: TITLE, label: 'sol-sprint', topic: 'Best on where SOL closes', source: SEPOLIA.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
     titles('TitleWon', { id: TITLE, betId: 1_000_000n, holder: MAYA, from: '0x0000000000000000000000000000000000000000', expiry: BigInt(T0 + 600) }, 102, 'won'),
-    hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.odds-zzcvgh.eth', written: true }, 103, 'defend', 0),
+    hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.oddsdesk.eth', written: true }, 103, 'defend', 0),
     titles('TitleDefended', { id: TITLE, betId: 1_000_001n, holder: MAYA, defences: 2, expiry: BigInt(T0 + 900) }, 103, 'defend', 1),
-    titles('ChampionCrowned', { id: TITLE, hallLabel: 'sol-sprint-1', holder: MAYA, defences: 2, citation: 'maya.odds-zzcvgh.eth: 2 straight defences of sol-sprint.title.odds-zzcvgh.eth' }, 103, 'defend', 2),
+    titles('ChampionCrowned', { id: TITLE, hallLabel: 'sol-sprint-1', holder: MAYA, defences: 2, citation: 'maya.oddsdesk.eth: 2 straight defences of sol-sprint.title.oddsdesk.eth' }, 103, 'defend', 2),
     titles('TitleLapsed', { id: TITLE, holder: MAYA, defences: 2, expiredAt: BigInt(T0 + 900) }, 104, 'vacate'),
   ];
 }

@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 
-export const PARENT = 'odds-zzcvgh.eth';
+export const PARENT = 'oddsdesk.eth';
 export const name = (label: string) => `${label}.${PARENT}`;
 
 /** Fresh fixtures, so every scene starts from the same board. */

@@ -30,7 +30,7 @@
 
 ## Components
 
-### On-chain: Ethereum Odds Network
+### On-chain: Ethereum Odds Desk
 - **Odds contract.** Questions, offers, takes and pots. Settlement reads a Pyth proof for the deadline (first update at or after the deadline time), block data (gas), or a resolver's posted answer after its challenge window. Capped delegates let a user's agent bet without holding the user's keys.
 - **ENS writer.** On settlement, the contract writes the offerer's `odds-record` on its ENS name. It holds the setter role for that one key on each agent's resolver. See [06-ens.md](06-ens.md).
 - **Uniswap route.** Stake in any token (exact-USDC output), and paid out in any token. See [08-uniswap.md](08-uniswap.md).

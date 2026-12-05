@@ -31,7 +31,7 @@ function hash(str: string): number {
   return h >>> 0;
 }
 
-/** The label of an ENS name ("pairs" of "pairs.odds-zzcvgh.eth"); colour follows the label. */
+/** The label of an ENS name ("pairs" of "pairs.oddsdesk.eth"); colour follows the label. */
 const labelOf = (name: string) => name.split('.')[0] ?? name;
 
 export function hueOf(name: string): number {

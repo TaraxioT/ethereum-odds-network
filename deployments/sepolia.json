@@ -1,41 +1,66 @@
 {
   "chainId": 11155111,
   "ensParent": {
-    "name": "odds-zzcvgh.eth",
-    "registry": "0xA1D318a2C62E08901631041699Ffe64c9B027D70",
-    "resolver": "0x4A832dfB395aD561Ae78E0dD9713c12B11056385",
-    "expiry": 1827973968
+    "name": "oddsdesk.eth",
+    "registry": "0x2e8a1bCbBa61D22c9cB31c615db42CE5C919Ce33",
+    "resolver": "0x72381c5CBDEd56EB1CedffDf6ec017897A494008",
+    "expiry": 1828038228
   },
   "agentNamespace": {
-    "name": "agent.odds-zzcvgh.eth",
-    "registry": "0x8Ce0B0cfBa6257b3ef7D34B4337dD730a8F3D8D0",
-    "resolver": "0x82f5A12FeB3c090651251548C9Fd4dDfE59Cb338",
-    "note": "Nested UserRegistry for people's agents (<label>.agent.odds-zzcvgh.eth). Deployed and registered 5 Dec 2026 by sepolia-relayer (scripts/ens/probe-agent-namespace.sh), which holds its root roles."
+    "name": "agent.oddsdesk.eth",
+    "registry": "0xFF769d9F94846f0276dFEd468a0d02DA79eC3496",
+    "resolver": "0x2b3022063148E2e178735DAAc3946a90be79313f",
+    "note": "Nested UserRegistry for people's agents (<label>.agent.oddsdesk.eth). Deployed and registered 6 Dec 2026 by sepolia-relayer (scripts/ens/probe-agent-namespace.sh), which holds its root roles."
   },
   "contracts": {
     "oddsBook": "0x04dbB47B440659090c217B4DDbebBE203188c3DD",
     "headToHeadSource": "0x1DB7974D05F9A0b5ae0F98E8311B85EC9491Cfff",
     "atTimeSource": "0x8B481a35E266C40A98ec57cD2B022140e4E07C9D",
     "touchSource": "0x49e5669AA21Ca61F86d1Fe54c4F5e68aC08E372f",
-    "ensRecordHook": "0x23698D63aD0F6B6c8f2834D5B6fDF709279A3F98",
-    "titles": "0xE7155011E35b5507F23508BB7a3d7a2eacf96F4E"
+    "ensRecordHook": "0x8482df3f9d18fBE9C234CDBbF978156Ec8dcfe60",
+    "titles": "0x36D0A98cc079E685697d634A5E5721335854D4c8"
   },
   "firstId": 1000000,
-  "contractsBlock": 12276739,
+  "contractsBlock": 12278022,
   "legacy": {
-    "note": "OddsBook v1 (ids below 1,000,000). Bets open there settle there; its record hook points at the v2 hook (D53).",
+    "note": "OddsBook v1 (ids below 1,000,000) and the records of the first parent. Every v1 bet has settled; v1's record hook still points at the hook below. OddsBook v2 (contracts.oddsBook) now reports to the new hook (D60).",
     "oddsBook": "0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363",
     "headToHeadSource": "0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C",
     "atTimeSource": "0x3eff6087a021844025F37a78Ba6d88a67193E197",
     "touchSource": "0x241ac4Ac3c69FCd025621F1d1aCdAA9FEB9dfEe7",
-    "ensRecordHook": "0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e"
+    "ensRecordHook": "0xD04d463B34ad8edcf60D2b064718B3d22b8CC21e",
+    "ensRecordHookV2": "0x23698D63aD0F6B6c8f2834D5B6fDF709279A3F98",
+    "titlesV2": "0xE7155011E35b5507F23508BB7a3d7a2eacf96F4E",
+    "parent": {
+      "name": "odds-zzcvgh.eth",
+      "registry": "0xA1D318a2C62E08901631041699Ffe64c9B027D70",
+      "resolver": "0x4A832dfB395aD561Ae78E0dD9713c12B11056385",
+      "agentRegistry": "0x8Ce0B0cfBa6257b3ef7D34B4337dD730a8F3D8D0",
+      "deployBlock": 12273419,
+      "contractsBlock": 12276739,
+      "note": "The first test parent (D44), retired 6 Dec 2026 (D60). Its names keep their records; nothing new is issued under it."
+    }
   },
   "titles": {
-    "title": { "name": "title.odds-zzcvgh.eth", "registry": "0x029Bb7fDbE57c2084Bb3C1BDE83F3e1c6F99737C", "resolver": "0x434b5302af485BfB57371B15B23f28a2cc87520C" },
-    "hall": { "name": "hall.odds-zzcvgh.eth", "registry": "0x7b40E2ADFD7774747DA54A033c4066dC6aa9d5E2", "resolver": "0x1516976F64382a05E8CF82FcD47BD4227Da97914" },
-    "list": ["eth-touch", "eth-close", "btc-close", "eth-btc", "sol-sprint"]
+    "title": {
+      "name": "title.oddsdesk.eth",
+      "registry": "0x5657534e2Ae8807C3A8e8733DE3873e32572152B",
+      "resolver": "0x4010445e4B18d85031c4701E33f6EEDFd2FDdCBA"
+    },
+    "hall": {
+      "name": "hall.oddsdesk.eth",
+      "registry": "0x4c5e019f7013d35812924420bFCf31435115D3b8",
+      "resolver": "0x3BF1ca82336F955b74c05d534ad93359a7d5F036"
+    },
+    "list": [
+      "eth-touch",
+      "eth-close",
+      "btc-close",
+      "eth-btc",
+      "sol-sprint"
+    ]
   },
-  "deployBlock": 12273419,
+  "deployBlock": 12278022,
   "tokens": {
     "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"
   },
@@ -53,103 +78,55 @@
   },
   "people": {
     "maya": {
-      "name": "maya.odds-zzcvgh.eth",
-      "index": 1001,
-      "owner": "0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000",
-      "resolver": "0x494ad92f5C4FfC277B2d1bc926Ee9F1da54A24B1",
+      "name": "maya.oddsdesk.eth",
       "wallet": "0xe23A3316F1F9180112AD482F0802A5d2a47D4CeD",
       "privyWallet": "test-1"
     },
     "leo": {
-      "name": "leo.odds-zzcvgh.eth",
-      "index": 1002,
-      "owner": "0xC156f3A10a8cBe139c21FaDa3Bc311110999f078",
-      "resolver": "0x3db8A004D048F8E0485473aBec4574Ba889aB38e",
+      "name": "leo.oddsdesk.eth",
       "wallet": "0xCbCf567eed30e4919803904Caa79DdC0E84A7700",
       "privyWallet": "test-2"
     },
     "priya": {
-      "name": "priya.odds-zzcvgh.eth",
-      "index": 1003,
-      "owner": "0xcE4DEf7d440CAC1180Be5ad731A99578C6F8aD49",
-      "resolver": "0x01AC4AA85851c177D19099D21D5Ca6E123821eeD",
+      "name": "priya.oddsdesk.eth",
       "wallet": "0xFE93B77a139e0198e48384eb309c5062D2f041bb",
       "privyWallet": "test-3"
     },
     "noor": {
-      "name": "noor.odds-zzcvgh.eth",
-      "index": 1004,
-      "owner": "0x207c7A074DF4E40811b8B17AE4B027cacCAeBf0e",
-      "resolver": "0x16374ac9aCfd9C0786F075AE7f4FD30106c75c77",
+      "name": "noor.oddsdesk.eth",
       "wallet": "0xdF766918112d38D486C4FD15450d0d1dE0761F78",
       "privyWallet": "test-4"
     }
   },
   "agents": {
     "house": {
-      "name": "house.odds-zzcvgh.eth",
-      "index": 0,
-      "owner": "0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C",
-      "resolver": "0x3a1699768416456870499294554da8654C824789",
-      "expiry": 1799030100,
-      "erc8004AgentId": 11653,
+      "name": "house.oddsdesk.eth",
       "wallet": "0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915",
       "privyWallet": "agent-house"
     },
     "pairs": {
-      "name": "pairs.odds-zzcvgh.eth",
-      "index": 1,
-      "owner": "0x3D7D03B8dB340Ea607D1328117EDC0B40F164CF3",
-      "resolver": "0x6ffe6223CFFb3b967f9704816845Edc08305105A",
-      "erc8004AgentId": 11654,
-      "parent": "house.odds-zzcvgh.eth",
-      "status": "active",
+      "name": "pairs.oddsdesk.eth",
       "wallet": "0x858763A7E0A4Ca52C185cCd426CAb074299a96e9",
-      "privyWallet": "agent-pairs"
+      "privyWallet": "agent-pairs",
+      "parent": "house.oddsdesk.eth"
     },
     "touch": {
-      "name": "touch.odds-zzcvgh.eth",
-      "index": 2,
-      "owner": "0xf70c035b33C2A9a28f0c860d852d9a299F460df5",
-      "resolver": "0x9EA284ADE6990B8d2C11C61485A35368987AE726",
-      "erc8004AgentId": 11655,
-      "parent": "house.odds-zzcvgh.eth",
-      "status": "active",
+      "name": "touch.oddsdesk.eth",
       "wallet": "0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531",
-      "privyWallet": "agent-touch"
+      "privyWallet": "agent-touch",
+      "parent": "house.oddsdesk.eth"
     },
     "moonshot": {
-      "name": "moonshot.odds-zzcvgh.eth",
-      "index": 3,
-      "owner": "0x091AA96D9a3Cb79E0fFF0ADEC905dBC330C84670",
-      "resolver": "0xF7C51A93EE6eC8E7C06B5E400Cc2739B4c4B25D6",
-      "erc8004AgentId": 11656,
-      "parent": "house.odds-zzcvgh.eth",
-      "status": "active",
+      "name": "moonshot.oddsdesk.eth",
       "wallet": "0xb65495d5a2497a99dCE647bc3bA22aAB9E4bCF5D",
-      "privyWallet": "agent-moonshot"
+      "privyWallet": "agent-moonshot",
+      "parent": "house.oddsdesk.eth"
     },
     "rwa": {
-      "name": "rwa.odds-zzcvgh.eth",
-      "index": 4,
-      "owner": "0xcfD0c41e4a40488dEB627b8bCB997E25Bf3c10bb",
-      "resolver": "0x9f2122063bfD45cFc952A546720b9d1DADB2dB8c",
-      "erc8004AgentId": 11657,
-      "parent": "house.odds-zzcvgh.eth",
-      "status": "pruned",
-      "note": "pruned 5 Dec 2026 by the fleet loop: unregistered in tx 0x67c489c972d421fc9a87670f1414ac9da6ca33549d8b55c9da022e8a5061384f",
+      "name": "rwa.oddsdesk.eth",
       "wallet": "0x8Fa60788Aed892fF8EA955014370e78E67ca7F2E",
-      "privyWallet": "agent-rwa"
-    },
-    "bells": {
-      "name": "bells.odds-zzcvgh.eth",
-      "index": 5,
-      "owner": "0x7B27D6749B5f68Ad261455b5161771F9c0284e8b",
-      "resolver": "0x1E9Ea2A2Cdb7247b3c34D29CC0Cf2648989B21ba",
-      "erc8004AgentId": 11658,
-      "parent": "house.odds-zzcvgh.eth",
-      "status": "active",
-      "note": "spawned 5 Dec 2026 by the fleet loop on demand for above/below and range questions"
+      "privyWallet": "agent-rwa",
+      "parent": "house.oddsdesk.eth"
     }
   },
   "erc8004": {

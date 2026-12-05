@@ -5,6 +5,7 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
 import {IRecordHook} from "../interfaces/IRecordHook.sol";
+import {ITitles, INameBook} from "../interfaces/ITitles.sol";
 import {Outcome} from "../interfaces/ISettlementSource.sol";
 
 /// @notice The one ENSv2 PermissionedResolver setter the hook uses. Names are in DNS wire format.
@@ -12,16 +13,30 @@ interface ITextSetter {
     function setText(bytes calldata name, string calldata key, string calldata value) external;
 }
 
-/// @title EnsRecordHook
+/// @notice The record view of the hook this one replaces.
+interface IPriorRecords {
+    function records(address account)
+        external
+        view
+        returns (uint32 bets, uint32 won, uint32 lost, uint32 refunded, int128 netMicroUsdc);
+}
+
+/// @title EnsRecordHook (v2)
 /// @notice Keeps each offerer's betting record and writes it as the text record `odds-record` on the offerer's
 /// own ENS resolver, e.g. `v1 bets=17 won=12 lost=5 net=+31.20` (bets counts refunds too; net is in USDC after
-/// fees). The hook holds only the `odds-record` setter role on each agent's resolver.
-/// @dev Stats are kept even when the write fails (unlinked name, missing role), so a later write or `sync`
-/// catches the text up.
-contract EnsRecordHook is IRecordHook, Ownable2Step {
+/// fees). When a callout settles (a directed offer taken by its target), the winner's ENS name is written as
+/// `marked-by` on the loser's own resolver. Every settled bet is reported to the titles.
+/// @dev The hook holds only the `odds-record` and `marked-by` setter roles on each resolver. It serves two books:
+/// `BOOK` (v2, `onBetSettled`) and `LEGACY_BOOK` (v1, `onSettled`), both fixed at deploy, so the owner can never
+/// feed it a result. Records carry on from `PRIOR`, the hook it replaces: an account's stats are imported on its
+/// first settlement here. Stats are kept even when a write fails (unlinked name, missing role), so a later write
+/// or `sync` catches the text up.
+contract EnsRecordHook is IRecordHook, INameBook, Ownable2Step {
     using Strings for uint256;
+    using Strings for address;
 
     string public constant KEY = "odds-record";
+    string public constant MARK_KEY = "marked-by";
 
     struct Link {
         address resolver;
@@ -32,27 +47,44 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
         uint32 bets;
         uint32 won;
         uint32 lost;
-        uint32 refunded;
+        uint24 refunded;
+        bool imported; // stats from PRIOR were added
         int128 netMicroUsdc;
     }
 
-    /// @notice The only caller of `onSettled`.
+    /// @notice OddsBook v2: the caller of `onBetSettled`.
     address public immutable BOOK;
+    /// @notice The first OddsBook (0 if none): the caller of `onSettled` for bets still open there.
+    address public immutable LEGACY_BOOK;
+    /// @notice The hook this one replaces (0 if none); its stats are the starting point here.
+    IPriorRecords public immutable PRIOR;
+
+    /// @notice The titles contract, set once.
+    ITitles public titles;
 
     mapping(address account => Link) internal _links;
-    mapping(address account => Record) public records;
+    mapping(address account => Record) internal _records;
 
     event Linked(address indexed account, address indexed resolver, bytes dnsName);
     event Unlinked(address indexed account);
     event RecordUpdated(address indexed account, string text, bool written);
+    /// @notice A callout settled: `winner`'s name was written as `marked-by` on `loser`'s resolver.
+    event MarkWritten(uint256 indexed betId, address indexed loser, address indexed winner, string by, bool written);
+    event TitlesSet(address indexed titles);
+    event TitlesCallFailed(uint256 indexed betId);
 
     error OnlyBook();
     error ZeroAddress();
+    error TitlesAlreadySet();
 
-    constructor(address book, address owner_) Ownable(owner_) {
+    constructor(address book, address legacyBook, IPriorRecords prior, address owner_) Ownable(owner_) {
         if (book == address(0)) revert ZeroAddress();
         BOOK = book;
+        LEGACY_BOOK = legacyBook;
+        PRIOR = prior;
     }
+
+    // ---------------------------------------------------------------- owner
 
     /// @notice Called by the network when it issues a name: `account`'s record goes to `dnsName` on `resolver`.
     function link(address account, address resolver, bytes calldata dnsName) external onlyOwner {
@@ -66,9 +98,80 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
         emit Unlinked(account);
     }
 
+    /// @notice Wires the titles contract. Once only, so results can't be routed elsewhere later.
+    function setTitles(ITitles titles_) external onlyOwner {
+        if (address(titles) != address(0)) revert TitlesAlreadySet();
+        if (address(titles_) == address(0)) revert ZeroAddress();
+        titles = titles_;
+        emit TitlesSet(address(titles_));
+    }
+
+    // ---------------------------------------------------------------- views
+
     function linkOf(address account) external view returns (address resolver, bytes memory dnsName) {
         Link storage l = _links[account];
         return (l.resolver, l.dnsName);
+    }
+
+    /// @inheritdoc INameBook
+    function nameOf(address account) public view returns (string memory) {
+        return _dotted(_links[account].dnsName);
+    }
+
+    /// @notice `account`'s record, including what it carried over from `PRIOR`.
+    function records(address account)
+        public
+        view
+        returns (uint32 bets, uint32 won, uint32 lost, uint32 refunded, int128 netMicroUsdc)
+    {
+        Record memory r = _records[account];
+        (bets, won, lost, refunded, netMicroUsdc) = (r.bets, r.won, r.lost, r.refunded, r.netMicroUsdc);
+        if (!r.imported && address(PRIOR) != address(0)) {
+            (uint32 b, uint32 w, uint32 l, uint32 rf, int128 n) = PRIOR.records(account);
+            (bets, won, lost, refunded, netMicroUsdc) = (bets + b, won + w, lost + l, refunded + rf, netMicroUsdc + n);
+        }
+    }
+
+    /// @notice The text the hook writes for `account`.
+    function recordText(address account) public view returns (string memory) {
+        (uint32 bets, uint32 won, uint32 lost,, int128 net) = records(account);
+        return string.concat(
+            "v1 bets=",
+            uint256(bets).toString(),
+            " won=",
+            uint256(won).toString(),
+            " lost=",
+            uint256(lost).toString(),
+            " net=",
+            _usd(net)
+        );
+    }
+
+    // ----------------------------------------------------------- settlement
+
+    /// @inheritdoc IRecordHook
+    function onBetSettled(Settlement calldata s) external returns (bool written) {
+        if (msg.sender != BOOK) revert OnlyBook();
+        _count(s.offerer, s.outcome, s.offererStake, s.takerStake, s.fee);
+        written = _write(s.offerer);
+
+        if (s.outcome == Outcome.Yes || s.outcome == Outcome.No) {
+            // A mark only when the callout's target itself took it.
+            if (s.challengeTo != address(0) && s.challengeTo == s.taker) {
+                (address winner, address loser) = s.outcome == Outcome.Yes ? (s.offerer, s.taker) : (s.taker, s.offerer);
+                _mark(s.betId, loser, winner);
+            }
+        }
+
+        ITitles t = titles;
+        if (address(t) != address(0) && s.outcome != Outcome.Refund) {
+            // The book's gas floor sizes the whole hook call, so a failure here is a real revert (for example a
+            // missing role), never a short gas estimate. It must not undo the record written above.
+            try t.onBet(s.title, s.betId, s.offerer, s.taker, s.outcome, s.source, s.params) {}
+            catch {
+                emit TitlesCallFailed(s.betId);
+            }
+        }
     }
 
     /// @inheritdoc IRecordHook
@@ -80,8 +183,32 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
         uint256 takerStake,
         uint256 fee
     ) external returns (bool written) {
-        if (msg.sender != BOOK) revert OnlyBook();
-        Record storage r = records[offerer];
+        if (msg.sender != LEGACY_BOOK) revert OnlyBook(); // never address(0), so an unset LEGACY_BOOK blocks all
+        _count(offerer, outcome, offererStake, takerStake, fee);
+        return _write(offerer);
+    }
+
+    /// @notice Re-write `account`'s current record text (for example after linking a name). Anyone may call it;
+    /// it only writes derived state.
+    function sync(address account) external returns (bool written) {
+        return _write(account);
+    }
+
+    // -------------------------------------------------------------- internal
+
+    function _count(address offerer, Outcome outcome, uint256 offererStake, uint256 takerStake, uint256 fee) internal {
+        Record storage r = _records[offerer];
+        if (!r.imported) {
+            r.imported = true;
+            if (address(PRIOR) != address(0)) {
+                (uint32 b, uint32 w, uint32 l, uint32 rf, int128 n) = PRIOR.records(offerer);
+                r.bets += b;
+                r.won += w;
+                r.lost += l;
+                r.refunded += uint24(rf);
+                r.netMicroUsdc += n;
+            }
+        }
         r.bets += 1;
         if (outcome == Outcome.Yes) {
             r.won += 1;
@@ -92,39 +219,52 @@ contract EnsRecordHook is IRecordHook, Ownable2Step {
         } else {
             r.refunded += 1;
         }
-        return _write(offerer);
-    }
-
-    /// @notice Re-write `account`'s current record text (for example after linking a name). Anyone may call it;
-    /// it only writes derived state.
-    function sync(address account) external returns (bool written) {
-        return _write(account);
-    }
-
-    /// @notice The text the hook writes for `account`.
-    function recordText(address account) public view returns (string memory) {
-        Record memory r = records[account];
-        return string.concat(
-            "v1 bets=",
-            uint256(r.bets).toString(),
-            " won=",
-            uint256(r.won).toString(),
-            " lost=",
-            uint256(r.lost).toString(),
-            " net=",
-            _usd(r.netMicroUsdc)
-        );
     }
 
     function _write(address account) internal returns (bool written) {
         Link storage l = _links[account];
         string memory text = recordText(account);
         if (l.resolver != address(0)) {
+            // Covered by the book's gas floor (see OddsBook.settle), so this catch only sees real reverts.
             try ITextSetter(l.resolver).setText(l.dnsName, KEY, text) {
                 written = true;
             } catch {}
         }
         emit RecordUpdated(account, text, written);
+    }
+
+    function _mark(uint256 betId, address loser, address winner) internal {
+        Link storage l = _links[loser];
+        string memory by = nameOf(winner);
+        if (bytes(by).length == 0) by = winner.toHexString();
+        bool written;
+        if (l.resolver != address(0)) {
+            try ITextSetter(l.resolver).setText(l.dnsName, MARK_KEY, by) {
+                written = true;
+            } catch {}
+        }
+        emit MarkWritten(betId, loser, winner, by, written);
+    }
+
+    /// @dev DNS wire format to a dotted name: 0x05686f757365...00 -> "house...". "" for empty input.
+    function _dotted(bytes memory dns) internal pure returns (string memory) {
+        if (dns.length < 2) return "";
+        bytes memory out = new bytes(dns.length - 2);
+        uint256 i;
+        uint256 o;
+        while (i < dns.length) {
+            uint256 len = uint8(dns[i]);
+            if (len == 0 || i + 1 + len > dns.length) break;
+            if (o != 0) out[o++] = ".";
+            for (uint256 j; j < len; ++j) {
+                out[o++] = dns[i + 1 + j];
+            }
+            i += len + 1;
+        }
+        assembly ("memory-safe") {
+            mstore(out, o)
+        }
+        return string(out);
     }
 
     /// @dev Micro-USDC as signed dollars with two decimals, truncated: -1_234_567 -> "-1.23", 0 -> "+0.00".

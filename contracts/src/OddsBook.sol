@@ -44,7 +44,13 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     uint256 public nextOfferId = 1;
     uint256 public nextBetId = 1;
 
+    struct Terms {
+        uint64 exclusiveUntil;
+        bytes32 title;
+    }
+
     mapping(uint256 => Offer) internal _offers;
+    mapping(uint256 offerId => Terms) internal _terms;
     mapping(uint256 => Bet) internal _bets;
     mapping(uint256 betId => mapping(address => uint256)) internal _sideYesOf;
     mapping(uint256 betId => mapping(address => uint256)) internal _sideNoOf;
@@ -70,10 +76,19 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     error FeeTooHigh();
     error ZeroAddress();
     error HookGasTooLow();
+    error NotDirected();
 
-    constructor(IERC20 usdc, address owner_, address treasury_, uint16 feeBps_, uint256 maxPot_, uint256 hookGas)
-        Ownable(owner_)
-    {
+    /// @param firstId First offer and bet id. A redeployed book starts above the old one's ids, so ids never
+    /// collide across books and a client can tell which book holds an id.
+    constructor(
+        IERC20 usdc,
+        address owner_,
+        address treasury_,
+        uint16 feeBps_,
+        uint256 maxPot_,
+        uint256 hookGas,
+        uint256 firstId
+    ) Ownable(owner_) {
         if (address(usdc) == address(0) || treasury_ == address(0)) revert ZeroAddress();
         if (feeBps_ > MAX_FEE_BPS) revert FeeTooHigh();
         USDC = usdc;
@@ -81,6 +96,10 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
         treasury = treasury_;
         feeBps = feeBps_;
         maxPot = maxPot_;
+        if (firstId != 0) {
+            nextOfferId = firstId;
+            nextBetId = firstId;
+        }
         emit FeeSet(feeBps_, treasury_);
         emit MaxPotSet(maxPot_);
     }
@@ -95,6 +114,20 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
     /// @inheritdoc IOddsBook
     function postOffer(OfferInput calldata input) external nonReentrant whenNotPaused returns (uint256 offerId) {
         offerId = _post(input);
+        USDC.safeTransferFrom(msg.sender, address(this), input.offererStake);
+    }
+
+    /// @inheritdoc IOddsBook
+    function postDirectedOffer(OfferInput calldata input, uint64 exclusiveUntil, bytes32 title)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 offerId)
+    {
+        if (input.challengeTo == address(0)) revert NotDirected();
+        offerId = _post(input);
+        _terms[offerId] = Terms(exclusiveUntil, title);
+        emit OfferTerms(offerId, input.challengeTo, exclusiveUntil, title);
         USDC.safeTransferFrom(msg.sender, address(this), input.offererStake);
     }
 
@@ -141,7 +174,11 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
         Offer storage o = _offers[offerId];
         if (!o.open) revert OfferClosed();
         if (block.timestamp > o.expiresAt) revert OfferExpiredErr();
-        if (o.challengeTo != address(0) && o.challengeTo != msg.sender) revert NotChallenged();
+        if (o.challengeTo != address(0) && o.challengeTo != msg.sender) {
+            // Directed: only the target, until the exclusive window (if any) closes.
+            uint64 until = _terms[offerId].exclusiveUntil;
+            if (until == 0 || block.timestamp <= until) revert NotChallenged();
+        }
         if (msg.sender == o.offerer) revert SelfTake();
 
         uint256 takerRemaining = o.takerRemaining;
@@ -263,17 +300,36 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
             if (fee != 0) _pay(treasury, fee);
         }
 
+        _callHook(betId, b, outcome, fee);
+    }
+
+    /// @dev Gas floor: without it a low gas estimate lets the try below run out of gas and silently skip the
+    /// record. With it, eth_estimateGas must size the transaction so the hook gets all of HOOK_GAS (64/63 covers
+    /// the gas a call keeps back).
+    function _callHook(uint256 betId, Bet storage b, Outcome outcome, uint256 fee) internal {
         IRecordHook hook = recordHook;
-        if (address(hook) != address(0)) {
-            // Gas floor: without it a low gas estimate lets the try below run out of gas and silently skip
-            // the record. With it, eth_estimateGas must size the transaction for a full write.
-            if (gasleft() < HOOK_GAS + HOOK_GAS_MARGIN) revert HookGasTooLow();
-            try hook.onSettled{gas: HOOK_GAS}(betId, offerer, outcome, oStake, tStake, fee) returns (bool written) {
-                if (written) emit RecordWritten(betId, offerer);
-                else emit RecordWriteFailed(betId, offerer);
-            } catch {
-                emit RecordWriteFailed(betId, offerer);
-            }
+        if (address(hook) == address(0)) return;
+        uint256 offerId = b.offerId;
+        Offer storage o = _offers[offerId];
+        IRecordHook.Settlement memory s = IRecordHook.Settlement({
+            betId: betId,
+            offerer: b.offerer,
+            taker: b.taker,
+            outcome: outcome,
+            offererStake: b.offererStake,
+            takerStake: b.takerStake,
+            fee: fee,
+            challengeTo: o.challengeTo,
+            title: _terms[offerId].title,
+            source: b.source,
+            params: o.params
+        });
+        if (gasleft() < (HOOK_GAS * 64) / 63 + HOOK_GAS_MARGIN) revert HookGasTooLow();
+        try hook.onBetSettled{gas: HOOK_GAS}(s) returns (bool written) {
+            if (written) emit RecordWritten(betId, s.offerer);
+            else emit RecordWriteFailed(betId, s.offerer);
+        } catch {
+            emit RecordWriteFailed(betId, s.offerer);
         }
     }
 
@@ -327,6 +383,11 @@ contract OddsBook is IOddsBook, Ownable2Step, ReentrancyGuardTransient {
 
     function getBet(uint256 betId) external view returns (Bet memory) {
         return _bets[betId];
+    }
+
+    function offerTerms(uint256 offerId) external view returns (uint64 exclusiveUntil, bytes32 title) {
+        Terms storage t = _terms[offerId];
+        return (t.exclusiveUntil, t.title);
     }
 
     function sideStakeOf(uint256 betId, address bettor) external view returns (uint256 yes, uint256 no) {

@@ -26,7 +26,7 @@ export function FollowButton({ name, following, onChange, sample }: { name: stri
       className="btn follow-button"
       data-action={following ? 'unfollow' : 'follow'}
       data-state={busy ? 'busy' : following ? 'following' : 'not-following'}
-      data-tone={following ? undefined : 'yes'}
+      data-tone={following ? 'quiet' : undefined}
       aria-pressed={following}
       aria-label={label}
       disabled={busy}
@@ -52,7 +52,7 @@ export function FollowButton({ name, following, onChange, sample }: { name: stri
         }
       }}
     >
-      {following ? 'Following ✓' : 'Follow'}
+      {following ? 'Following' : 'Follow'}
     </button>
   );
 }

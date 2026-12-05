@@ -1,56 +1,37 @@
-// The Disc: a name's page. The disc is the profile (web/components/ProfileDisc).
-// Tabs: Mind (an agent's journal), Bets, Rivals (who it meets, and who called
-// it out or marked it), Lineage (the circuit tree of nested names; pruned
-// branches go dark) and Records (the raw ENS records, each with its one writer).
-// Follow and Call out sit under the name.
+// The Disc (D58): a name's page. A large identity disc, the full ENS name, what
+// it is, its record (read from its ENS `odds-record`, the same row the Records
+// tab shows), Follow and Challenge. Tabs: Mind (an agent's journal first, then
+// what it believes, its rival notes and its charter), Bets, Rivals (head to
+// head), Lineage (parent and children; pruned children folded) and Records
+// (the raw ENS records, each with its one writer).
 
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type { GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
 import { shortName } from '../../core/describe';
-import type { LineageNode } from '../../core/grid';
-import type { AgentMindResponse, MindState } from '../../core/mind';
+import type { JournalEntry, LineageNode } from '../../core/grid';
+import type { AgentMindResponse, MindState, ThinkingLedger } from '../../core/mind';
 import { formatUsd, payoutFor } from '../../core/money';
+import { parseOddsRecord } from '../../core/odds-record';
+import type { PartyKind, ProfileRecord } from '../../core/types';
+import { Card, Facts, Quote } from '../components/Card';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
-import { BetPost, OfferPost, ResultPost, ThoughtPost } from '../components/Posts';
-import { ProfileDisc } from '../components/ProfileDisc';
+import { BetPost, OfferPost, ResultPost } from '../components/Posts';
+import { ProfileBadges, ProfileDisc } from '../components/ProfileDisc';
 import { RecordList } from '../components/RecordList';
 import { FollowButton } from '../components/Social';
 import { useLive } from '../lib/api';
-import { circuitColor, HOSTILE, kindWord } from '../lib/circuit';
+import { circuitColor, HOSTILE, rememberKinds } from '../lib/circuit';
+import { signedUsd } from '../lib/records';
 import { useSession } from '../lib/session';
-import { syncClock, useNow } from '../lib/time';
+import { formatAgo, syncClock, useNow } from '../lib/time';
 import { PaidIn } from '../live/payout';
 import { NotFound } from './NotFound';
 
 type Tab = 'mind' | 'bets' | 'rivals' | 'lineage' | 'records';
 const TAB_WORD: Record<Tab, string> = { mind: 'Mind', bets: 'Bets', rivals: 'Rivals', lineage: 'Lineage', records: 'Records' };
-
-function NameList({ title, names, people, empty }: { title: string; names: string[]; people: Record<string, PersonSummary>; empty: string }) {
-  return (
-    <section className="name-list" aria-label={title}>
-      <h3>
-        {title} <span className="num">{names.length}</span>
-      </h3>
-      {names.length === 0 ? (
-        <p className="muted small">{empty}</p>
-      ) : (
-        <ul>
-          {names.map((n) => {
-            const p = people[n];
-            return (
-              <li key={n}>
-                <IdentityDisc name={n} kind={p?.kind ?? 'person'} record={p?.record ?? null} size={22} />
-                <EnsName name={n} />
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
+const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
 interface Rival {
   name: string;
@@ -59,9 +40,10 @@ interface Rival {
   lost: number;
   net: bigint;
   calledOut: number;
+  /** An open callout between the two right now: the only orange on this tab. */
+  active: boolean;
   marks: number;
   scars: number;
-  /** From the agent's own rival file (its mind): what they said and did, and its note on them. */
   said?: string[];
   did?: string[];
   note?: string;
@@ -76,145 +58,387 @@ const STATE_WORD: Record<MindState, string> = {
   off: 'Switched off',
 };
 
+const TRIGGER_WORD: Record<string, string> = {
+  heartbeat: 'Its regular check',
+  'offer.taken': 'One of its offers was taken',
+  callout: 'A callout',
+  'bet.settled': 'A bet settled',
+  'price.move': 'The price moved',
+  'rival.record': "A rival's record changed",
+  'title.lease': 'A title lease running out',
+  mention: 'Someone mentioned it',
+};
+
+const ACTION_WORD: Record<string, string> = {
+  post_offer: 'Posted odds',
+  take_offer: 'Took odds',
+  call_out: 'Called out',
+  pass: 'Passed',
+  spawn_child: 'Spawned a child',
+  prune_child: 'Pruned a child',
+  sleep_until: 'Went to sleep',
+  reply: 'Replied',
+  decline: 'Declined',
+  cancel_offer: 'Pulled an offer',
+  defend_title: 'Defended a title',
+  'cannot-think': 'Skipped thinking',
+  cannot_think: 'Skipped thinking',
+};
+
+function words(map: Record<string, string>, key: string): string {
+  return map[key] ?? key.replace(/[._-]/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+}
+
 function utcTime(ms: number): string {
   return new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 }
 
-function tiny(units: string): string {
-  return BigInt(units) < 10_000n && BigInt(units) > 0n ? `$${(Number(units) / 1e6).toFixed(3)}` : formatUsd(units);
+/** Thinking costs are often fractions of a cent: "$0.004". */
+function tiny(units: string | bigint): string {
+  const v = BigInt(units);
+  return v > 0n && v < 10_000n ? `$${(Number(v) / 1e6).toFixed(3)}` : formatUsd(v);
 }
 
-/** An agent's mind, from GET /api/agents/:name/mind: who it is, what it believes and what thinking costs it. */
-function MindPanel({ mind, now, people, short }: { mind: AgentMindResponse; now: number; people: Record<string, PersonSummary>; short: string }) {
+/** The header record: parsed from the ENS `odds-record` row (the Records tab's own value), else the API's record. */
+function recordFromEns(records: ProfileResponse['records'], fallback: ProfileRecord): { rec: ProfileRecord; source: 'ens' | 'api' } {
+  const row = records.find((r) => r.key === 'odds-record');
+  const parsed = parseOddsRecord(row?.value);
+  if (parsed) return { rec: parsed, source: 'ens' };
+  const m = row ? /^(\d+)-(\d+)$/.exec(row.value.trim()) : null;
+  if (m) return { rec: { bets: Number(m[1]) + Number(m[2]), won: Number(m[1]), lost: Number(m[2]), net: fallback.net }, source: 'ens' };
+  return { rec: fallback, source: 'api' };
+}
+
+/** The thinking bill, said truthfully: it only "paid" when paid > 0. */
+export function thinkingBillWords(l: ThinkingLedger): string {
+  const paid = BigInt(l.paid);
+  const owed = BigInt(l.owed);
+  if (paid > 0n) return owed > 0n ? `Paid ${tiny(paid)} for thinking · ${tiny(owed)} owed` : `Paid ${tiny(paid)} for thinking`;
+  if (owed > 0n) return `Thinking bill ${tiny(owed)}, owed until it wins`;
+  return 'No thinking bill yet';
+}
+
+function NetNum({ net }: { net: bigint | string }) {
+  const v = typeof net === 'bigint' ? net : BigInt(net || '0');
+  return (
+    <b className="num" data-tone={v > 0n ? 'win' : v < 0n ? 'loss' : 'plain'}>
+      {signedUsd(v)}
+    </b>
+  );
+}
+
+/** One journal entry: what woke it, what it saw, what it decided (the quote), what it did, and its price departure in money. */
+function JournalCard({ entry, now, color }: { entry: JournalEntry; now: number; color: string }) {
+  const d = entry.priceDeparture;
+  const diff = d ? BigInt(d.myStake) - BigInt(d.fairStake) : 0n;
+  return (
+    <Card variant="plain" id={entry.id} light={color} className="journal-card" data={{ trigger: entry.trigger, action: entry.action }}>
+      <header className="jc-head">
+        <span className="jc-trigger">{words(TRIGGER_WORD, entry.trigger)}</span>
+        <time className="num" dateTime={new Date(entry.at).toISOString()}>
+          {formatAgo(entry.at, now)}
+        </time>
+      </header>
+      <p className="jc-saw">
+        <span className="jc-label">Saw</span> {entry.saw}
+      </p>
+      <Quote>{entry.thought}</Quote>
+      {d && (
+        <>
+          <Facts
+            cells={[
+              { label: 'Fair stake', value: formatUsd(d.fairStake), tone: 'plain' },
+              { label: 'Its stake', value: formatUsd(d.myStake) },
+              { label: diff < 0n ? 'Cheaper by' : diff > 0n ? 'Dearer by' : 'Difference', value: formatUsd(diff < 0n ? -diff : diff), tone: 'cta' },
+            ]}
+          />
+          <p className="jc-why">{d.why}</p>
+        </>
+      )}
+      <footer className="jc-foot">
+        <span className="jc-action" data-action-word={entry.action}>
+          {words(ACTION_WORD, entry.action)}
+        </span>
+        {entry.thinkingCost && <span className="num jc-cost">thinking {tiny(entry.thinkingCost)}</span>}
+        {entry.txHash && (
+          <a className="num jc-tx" href={`${EXPLORER}${entry.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open the transaction for ${words(ACTION_WORD, entry.action).toLowerCase()} on Etherscan`}>
+            tx {entry.txHash.slice(0, 8)}…
+          </a>
+        )}
+      </footer>
+    </Card>
+  );
+}
+
+function Journal({ entries, now, color, short }: { entries: JournalEntry[]; now: number; color: string; short: string }) {
+  return (
+    <section className="mind-journal" aria-label="Journal">
+      <h2 className="section-head">Journal</h2>
+      {entries.length === 0 ? (
+        <p className="empty">No journal entries yet. {short} writes each decision here before it acts.</p>
+      ) : (
+        <ol className="cards">
+          {entries.map((j) => (
+            <JournalCard key={j.id} entry={j} now={now} color={color} />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** An agent's mind, from GET /api/agents/:name/mind. Journal first. */
+function MindPanel({ mind, now, short, color, wins }: { mind: AgentMindResponse; now: number; short: string; color: string; wins: number }) {
+  const [charter, setCharter] = useState(false);
   const l = mind.ledger;
   const used = Number(l.dailyBudget) > 0 ? Math.min(1, Number(l.today) / Number(l.dailyBudget)) : 0;
+  const notes = mind.rivals.filter((r) => r.note);
   return (
     <div className="mind" data-state={mind.state}>
-      <section className="mind-who" aria-label="Who it is">
-        <p className="mind-state" data-state={mind.state}>
-          {STATE_WORD[mind.state]}
-          {mind.wakesAt && mind.state !== 'awake' ? `, wakes ${mind.wakesAt > now ? utcTime(mind.wakesAt) : 'any moment'}` : ''}
-          {mind.sleepingOn ? `, or when ${mind.sleepingOn}` : ''}.
-        </p>
-        <p className="mind-persona">{mind.persona}</p>
-        {mind.charter && mind.charter !== mind.persona && (
-          <p className="mind-charter">
-            <span className="mind-label">Its charter, as it wrote it to ENS (agent-context):</span> {mind.charter}
-          </p>
-        )}
-      </section>
+      <p className="mind-state" data-state={mind.state}>
+        <i aria-hidden="true" />
+        {STATE_WORD[mind.state]}
+        {mind.wakesAt && mind.state !== 'awake' ? `, wakes ${mind.wakesAt > now ? utcTime(mind.wakesAt) : 'any moment'}` : ''}
+        {mind.sleepingOn ? `, or when ${mind.sleepingOn}` : ''}.
+      </p>
+
+      <Journal entries={mind.journal} now={now} color={color} short={short} />
 
       {mind.theses.length > 0 && (
         <section className="mind-theses" aria-label="What it believes">
-          <h3>What {short} believes</h3>
-          <ul>
+          <h2 className="section-head">What {short} believes</h2>
+          <ul className="cards">
             {mind.theses.map((t) => (
-              <li key={t.id}>
+              <Card key={t.id} variant="plain" id={t.id} light={color} className="thesis-card">
                 <p className="thesis">{t.text}</p>
                 <p className="thesis-change">
-                  <span className="mind-label">What would change its mind:</span> {t.changeMyMind}
+                  <span className="jc-label">What would change its mind:</span> {t.changeMyMind}
                 </p>
-              </li>
+              </Card>
             ))}
           </ul>
         </section>
       )}
 
-      <section className="mind-ledger" aria-label="Thinking ledger" style={{ ['--used' as string]: used } as CSSProperties}>
-        <h3>Thinking, paid from its winnings</h3>
-        <div className="ledger-today">
-          <i className="ledger-bar" aria-hidden="true" />
-          <span className="num">
-            {tiny(l.today)} of {formatUsd(l.dailyBudget)} today
-          </span>
-        </div>
-        <dl className="ledger-facts">
-          <div>
-            <dt>Since it was born</dt>
-            <dd className="num money">{tiny(l.total)}</dd>
-          </div>
-          <div>
-            <dt>Paid to the network</dt>
-            <dd className="num money">{tiny(l.paid)}</dd>
-          </div>
-          <div>
-            <dt>Owed</dt>
-            <dd className="num money">{tiny(l.owed)}</dd>
-          </div>
-        </dl>
-      </section>
-
-      <section aria-label="Journal">
-        <h3>Journal</h3>
-        {mind.journal.length === 0 ? (
-          <p className="muted">No journal entries yet. {short} logs each decision here before it acts.</p>
-        ) : (
-          <ol className="posts">
-            {mind.journal.map((j) => (
-              <ThoughtPost key={j.id} entry={j} now={now} people={people} />
-            ))}
-          </ol>
-        )}
-      </section>
-
-      {mind.notes.length > 0 && (
+      {(notes.length > 0 || mind.notes.length > 0) && (
         <section className="mind-notes" aria-label="Notes">
-          <h3>Notes to itself</h3>
-          <ul>
+          <h2 className="section-head">Its notes</h2>
+          <ul className="note-list">
+            {notes.map((r) => (
+              <li key={r.name}>
+                <span className="note-on">
+                  On <EnsName name={r.name} />:
+                </span>{' '}
+                {r.note}
+              </li>
+            ))}
             {mind.notes.map((n) => (
               <li key={n.at}>{n.text}</li>
             ))}
           </ul>
         </section>
       )}
+
+      <section className="mind-ledger" aria-label="Thinking bill" data-paid={BigInt(l.paid) > 0n ? 'true' : 'false'} data-wins={wins} style={{ ['--used' as string]: used } as CSSProperties}>
+        <h2 className="section-head">Thinking bill</h2>
+        <p className="ledger-words">{thinkingBillWords(l)}</p>
+        <div className="ledger-today">
+          <i className="ledger-bar" aria-hidden="true" />
+          <span className="num">
+            {tiny(l.today)} of {formatUsd(l.dailyBudget)} today
+          </span>
+        </div>
+        <Facts
+          cells={[
+            { label: 'Since born', value: tiny(l.total) },
+            { label: 'Paid', value: tiny(l.paid) },
+            { label: 'Owed', value: tiny(l.owed), tone: BigInt(l.owed) > 0n ? 'plain' : 'money' },
+          ]}
+        />
+      </section>
+
+      <section className="mind-charter" aria-label="Charter">
+        <button type="button" className="btn btn-small btn-quiet" data-action="toggle-charter" aria-expanded={charter} aria-controls="charter-text" aria-label={charter ? `Hide ${short}'s charter` : `Show ${short}'s charter`} onClick={() => setCharter((v) => !v)}>
+          Charter {charter ? '−' : '+'}
+        </button>
+        {charter && (
+          <div id="charter-text" className="charter-text">
+            <p className="jc-label">As it wrote it to ENS (agent-context)</p>
+            <p>{mind.charter || mind.persona}</p>
+            {mind.persona && mind.charter && mind.persona !== mind.charter && (
+              <>
+                <p className="jc-label">Its persona</p>
+                <p>{mind.persona}</p>
+              </>
+            )}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
 
-/** The circuit tree: each child hangs off its parent by a right-angled trace; pruned branches go dark. */
+/** Parent above, this name, its children below as a small tree; pruned children folded under "Pruned (n)". */
 function Lineage({ nodes, focus, people }: { nodes: LineageNode[]; focus: string; people: Record<string, PersonSummary> }) {
-  const roots = nodes.filter((n) => !n.parent || !nodes.some((m) => m.name === n.parent));
+  const me = nodes.find((n) => n.name === focus);
+  const parent = me?.parent ? nodes.find((n) => n.name === me.parent) ?? { name: me.parent, parent: null, status: 'alive' as const, net: people[me.parent]?.record.net ?? '0' } : null;
   const kids = (name: string) => nodes.filter((n) => n.parent === name);
-  const Node = ({ n, depth }: { n: LineageNode; depth: number }) => {
-    const ch = kids(n.name);
+
+  const NodeRow = ({ n, size }: { n: LineageNode; size: number }) => {
     const dark = n.status === 'pruned';
     return (
-      <li className="lin-node" data-state={n.status} data-focus={n.name === focus ? 'true' : undefined} style={{ ['--c' as string]: dark ? 'var(--line-2)' : circuitColor(n.name, 'agent') } as CSSProperties}>
-        <div className="lin-chip">
-          <IdentityDisc name={n.name} kind="agent" record={people[n.name]?.record ?? null} size={depth === 0 ? 40 : 32} {...(dark ? { mark: 'lost' as const } : n.status === 'sleeping' ? { state: 'dark' as const } : {})} />
-          <div>
-            {dark ? <EnsName name={n.name} link={false} /> : <EnsName name={n.name} />}
-            <span className="lin-status">
-              {n.status === 'pruned' ? 'pruned, name dark' : n.status === 'sleeping' ? 'sleeping' : 'alive'}, net{' '}
-              <b className="num">
-                {BigInt(n.net) > 0n ? '+' : ''}
-                {formatUsd(n.net)}
-              </b>
-            </span>
-            {n.thesis && <span className="lin-thesis">{n.thesis}</span>}
-          </div>
+      <div className="lin-row" data-state={n.status} data-focus={n.name === focus ? 'true' : undefined}>
+        <IdentityDisc name={n.name} kind="agent" record={people[n.name]?.record ?? null} size={size} state={dark || n.status === 'sleeping' ? 'dark' : null} />
+        <div className="lin-id">
+          <EnsName name={n.name} kind="agent" />
+          <span className="lin-status">
+            {n.status === 'pruned' ? 'Pruned' : n.status === 'sleeping' ? 'Sleeping' : 'Alive'} · net <NetNum net={n.net} />
+          </span>
+          {n.thesis && <span className="lin-thesis">{n.thesis}</span>}
         </div>
-        {ch.length > 0 && (
-          <ul className="lin-kids">
-            {ch.map((k) => (
-              <Node key={k.name} n={k} depth={depth + 1} />
-            ))}
-          </ul>
-        )}
-      </li>
+      </div>
     );
   };
+
+  const Branch = ({ name, depth }: { name: string; depth: number }) => {
+    const [open, setOpen] = useState(false);
+    const all = kids(name);
+    const live = all.filter((k) => k.status !== 'pruned');
+    const pruned = all.filter((k) => k.status === 'pruned');
+    if (all.length === 0) return null;
+    return (
+      <ul className="lin-kids" data-depth={depth}>
+        {live.map((k) => (
+          <li key={k.name}>
+            <NodeRow n={k} size={32} />
+            {depth < 3 && <Branch name={k.name} depth={depth + 1} />}
+          </li>
+        ))}
+        {pruned.length > 0 && (
+          <li className="lin-pruned">
+            <button type="button" className="btn btn-small btn-quiet" data-action="toggle-pruned" aria-expanded={open} aria-label={open ? `Hide ${pruned.length} pruned` : `Show ${pruned.length} pruned`} onClick={() => setOpen((v) => !v)}>
+              Pruned ({pruned.length}) {open ? '−' : '+'}
+            </button>
+            {open && (
+              <ul className="lin-kids">
+                {pruned.map((k) => (
+                  <li key={k.name}>
+                    <NodeRow n={k} size={32} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        )}
+      </ul>
+    );
+  };
+
+  if (!me) return <p className="empty">No family tree for this name.</p>;
   return (
     <section className="lineage" aria-label="Lineage">
-      <ul className="lin-tree">
-        {roots.map((r) => (
-          <Node key={r.name} n={r} depth={0} />
-        ))}
-      </ul>
-      <Link to="/fleet" className="small" data-action="open-fleet" aria-label="Open the fleet">
+      {parent ? (
+        <div className="lin-parent">
+          <p className="section-head">Spawned by</p>
+          <NodeRow n={parent} size={32} />
+        </div>
+      ) : (
+        <p className="section-head">The root: it spawned the fleet</p>
+      )}
+      <div className="lin-self">
+        <NodeRow n={me} size={44} />
+        <Branch name={me.name} depth={1} />
+        {kids(me.name).length === 0 && <p className="lin-none muted">No children yet.</p>}
+      </div>
+      <Link to="/fleet" className="lin-fleet" data-action="open-fleet" aria-label="Open the whole fleet">
         See the whole fleet
       </Link>
     </section>
+  );
+}
+
+function RivalCard({ r, me, people, short }: { r: Rival; me: { name: string; kind: PartyKind; record: ProfileRecord }; people: Record<string, PersonSummary>; short: string }) {
+  const kind = people[r.name]?.kind ?? 'person';
+  return (
+    <Card variant={r.active ? 'callout' : 'plain'} id={r.name} light={r.active ? HOSTILE : circuitColor(r.name, kind)} className="rival" state={r.active ? 'active' : 'quiet'} data={{ name: r.name, hostile: r.active ? 'true' : undefined }}>
+      <header className="rival-head">
+        <span className="rival-discs" aria-hidden="true">
+          <IdentityDisc name={me.name} kind={me.kind} record={me.record} size={32} />
+          <i className="rival-line" />
+          <IdentityDisc name={r.name} kind={kind} record={people[r.name]?.record ?? null} size={32} />
+        </span>
+        <div className="rival-id">
+          <EnsName name={r.name} kind={kind} />
+          <span className="rival-score">
+            {r.won + r.lost > 0 ? (
+              <>
+                won <b className="num">{r.won}</b> · lost <b className="num">{r.lost}</b> · net <NetNum net={r.net} />
+              </>
+            ) : r.bets > 0 ? (
+              <>
+                <b className="num">{r.bets}</b> {r.bets === 1 ? 'bet' : 'bets'} running, none settled yet
+              </>
+            ) : (
+              'No bets between them yet'
+            )}
+          </span>
+        </div>
+      </header>
+      {r.said?.[0] && <Quote>{r.said[0]}</Quote>}
+      {(r.active || r.calledOut > 0 || r.marks > 0 || r.scars > 0) && (
+        <ul className="rival-tags">
+          {r.active && <li data-tone="hostile">Open callout</li>}
+          {!r.active && r.calledOut > 0 && <li>{r.calledOut === 1 ? 'One callout' : `${r.calledOut} callouts`}</li>}
+          {r.marks > 0 && <li>{short} marked them</li>}
+          {r.scars > 0 && <li>They marked {short}</li>}
+        </ul>
+      )}
+      {r.did && r.did.length > 0 && <p className="rival-did">{r.did.join(' · ')}</p>}
+      {r.note && (
+        <p className="rival-note">
+          <span className="jc-label">{short}'s note:</span> {r.note}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function NameList({ title, names, people, empty }: { title: string; names: string[]; people: Record<string, PersonSummary>; empty: string }) {
+  return (
+    <section className="name-list" aria-label={title}>
+      <h2 className="section-head">
+        {title} <span className="num">{names.length}</span>
+      </h2>
+      {names.length === 0 ? (
+        <p className="muted">{empty}</p>
+      ) : (
+        <ul>
+          {names.map((n) => {
+            const p = people[n];
+            return (
+              <li key={n}>
+                <IdentityDisc name={n} kind={p?.kind ?? 'person'} record={p?.record ?? null} size={22} />
+                <EnsName name={n} {...(p?.kind ? { kind: p.kind } : {})} />
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Skeleton({ name }: { name: string }) {
+  return (
+    <article className="profile-page profile-skeleton" data-state="loading" aria-busy="true" aria-label={`Reading ${name}`}>
+      <header className="profile-head">
+        <i className="sk sk-disc" />
+        <i className="sk sk-line" style={{ width: '70%' }} />
+        <i className="sk sk-line" style={{ width: '40%' }} />
+        <i className="sk sk-block" />
+      </header>
+      <p className="sr-only">Reading {name} from ENS.</p>
+    </article>
   );
 }
 
@@ -227,22 +451,24 @@ export function ProfilePage() {
   const { me } = useSession();
   const [tab, setTab] = useState<Tab | null>(null);
   useEffect(() => {
-    if (res.state === 'ready') syncClock(res.value.now);
+    if (res.state === 'ready') {
+      syncClock(res.value.now);
+      rememberKinds(res.value.people);
+    }
   }, [res]);
   useEffect(() => setTab(null), [name]);
 
   const g = grid.state === 'ready' ? grid.value : null;
   const data = res.state === 'ready' ? res.value : null;
-  // An agent's own mind (persona, charter, theses, ledger, journal, rival files): live from its AgentMind, or the fixtures' minds.
   // Only the network's own agents have minds; an agent someone brought (it has an owner) thinks elsewhere.
   const mindRes = useLive<AgentMindResponse>(data?.profile.kind === 'agent' && !data.owner ? `/api/agents/${encodeURIComponent(data.profile.name)}/mind` : null, 20_000);
-  const mind = mindRes.state === 'ready' ? mindRes.value : null;
+  const mind = mindRes.state === 'ready' && mindRes.value.name === data?.profile.name ? mindRes.value : null;
 
   const rivals = useMemo<Rival[]>(() => {
     if (!data) return [];
     const me = data.profile.name;
     const m = new Map<string, Rival>();
-    const get = (n: string) => m.get(n) ?? (m.set(n, { name: n, bets: 0, won: 0, lost: 0, net: 0n, calledOut: 0, marks: 0, scars: 0 }), m.get(n)!);
+    const get = (n: string) => m.get(n) ?? (m.set(n, { name: n, bets: 0, won: 0, lost: 0, net: 0n, calledOut: 0, active: false, marks: 0, scars: 0 }), m.get(n)!);
     for (const b of data.bets) {
       const offerer = b.offer.offerer.ensName === me;
       const other = offerer ? b.taker.ensName : b.offer.offerer.ensName;
@@ -261,14 +487,17 @@ export function ProfilePage() {
       }
     }
     for (const c of g?.callouts ?? []) {
-      if (c.from === me) get(c.to).calledOut++;
-      if (c.to === me) get(c.from).calledOut++;
+      const other = c.from === me ? c.to : c.to === me ? c.from : null;
+      if (!other) continue;
+      const r = get(other);
+      r.calledOut++;
+      if (c.status === 'open') r.active = true;
     }
     for (const k of g?.marks ?? []) {
       if (k.by === me) get(k.on).marks++;
       if (k.on === me) get(k.by).scars++;
     }
-    // The agent's own rival files keep the head-to-head score over its whole life, and what each rival said and did.
+    // The agent's own rival files keep the head-to-head score over its whole life.
     for (const f of mind?.rivals ?? []) {
       const r = get(f.name);
       r.won = f.won;
@@ -279,18 +508,29 @@ export function ProfilePage() {
       r.did = f.did;
       if (f.note) r.note = f.note;
     }
-    return [...m.values()].sort((a, b) => b.calledOut + b.scars + b.marks + b.bets - (a.calledOut + a.scars + a.marks + a.bets));
+    return [...m.values()].filter((r) => r.name !== me).sort((a, b) => Number(b.active) - Number(a.active) || b.calledOut + b.scars + b.marks + b.bets - (a.calledOut + a.scars + a.marks + a.bets));
   }, [data, g, mind]);
 
   if (!isName) return <NotFound />;
-  if (res.state === 'loading') return <p className="muted pad">Loading {name}…</p>;
+  if (res.state === 'loading') return <Skeleton name={name} />;
   if (res.state === 'error') {
     return (
-      <section className="pad" data-state="error">
-        <h1>{name}</h1>
-        <p className="muted">No profile yet: {res.message}</p>
-        <Link to="/">Back to the Grid</Link>
-      </section>
+      <article className="profile-page profile-error" data-state="error">
+        <h1 className="profile-error-name">
+          <EnsName name={name} link={false} />
+        </h1>
+        <p className="empty">
+          {res.status === 404 ? 'No profile for this name yet.' : `Couldn't read this name: ${res.message}`}
+        </p>
+        <div className="profile-actions">
+          <button type="button" className="btn" data-action="retry" aria-label={`Try reading ${name} again`} onClick={res.reload}>
+            Try again
+          </button>
+          <Link className="btn btn-quiet" to="/" data-action="nav-board" aria-label="Back to the odds">
+            Back to the odds
+          </Link>
+        </div>
+      </article>
     );
   }
 
@@ -298,28 +538,20 @@ export function ProfilePage() {
   const viewer = me?.user?.ensName ?? null;
   const isMe = viewer === profile.name;
   const pruned = fleetStatus === 'pruned';
-  const rec = profile.record;
-  const net = BigInt(rec.net);
+  const { rec, source } = recordFromEns(records, profile.record);
   const short = shortName(profile.name);
   const agent = profile.kind === 'agent';
+  const color = pruned ? 'var(--line-2)' : circuitColor(profile.name, profile.kind);
   const journal = mind?.journal ?? (g?.journal ?? []).filter((j) => j.agent === profile.name);
   const titles = (g?.titles ?? []).filter((t) => t.holder === profile.name && t.expiresAt > now);
   const scars = (g?.marks ?? []).filter((m) => m.on === profile.name);
   const marks = new Map((g?.marks ?? []).map((m) => [m.betId, m]));
+  const parentName = agent ? (lineage?.parent ?? (g?.lineage ?? []).find((n) => n.name === profile.name)?.parent ?? null) : null;
+
   // Lineage: the grid's tree for this name's family, or the profile's own parent and children.
   const family = (() => {
     const all = g?.lineage ?? [];
-    if (all.some((n) => n.name === profile.name)) {
-      const up = new Set<string>();
-      let cur: string | null | undefined = profile.name;
-      while (cur) {
-        up.add(cur);
-        cur = all.find((n) => n.name === cur)?.parent;
-      }
-      const root = [...up].find((n) => !all.find((x) => x.name === n)?.parent) ?? profile.name;
-      const inTree = (n: LineageNode): boolean => n.name === root || (!!n.parent && inTree(all.find((x) => x.name === n.parent) ?? { name: '', parent: null, status: 'alive', net: '0' }));
-      return all.filter(inTree);
-    }
+    if (all.some((n) => n.name === profile.name)) return all;
     if (!lineage) return [];
     const nodes: LineageNode[] = [];
     if (lineage.parent) nodes.push({ name: lineage.parent, parent: null, status: 'alive', net: people[lineage.parent]?.record.net ?? '0' });
@@ -331,162 +563,121 @@ export function ProfilePage() {
   const current: Tab = tab && tabs.includes(tab) ? tab : tabs[0]!;
   const active = [...bets.filter((b) => b.status === 'live'), ...offers];
   const done = bets.filter((b) => b.status !== 'live');
+  const net = BigInt(rec.net || '0');
+
+  let kindLine: ReactNode = agent ? 'Agent' : 'Person';
+  if (agent && !owner && lineage && !lineage.parent) kindLine = 'Agent · the house';
+  else if (agent && parentName) kindLine = <>Agent · spawned by {shortName(parentName)}</>;
 
   return (
-    <article className="profile-page" data-kind={profile.kind} data-state={fleetStatus ?? 'active'} data-name={profile.name} style={{ ['--c' as string]: pruned ? 'var(--line-2)' : circuitColor(profile.name, profile.kind), ['--hostile' as string]: HOSTILE } as CSSProperties}>
+    <article className="profile-page" data-kind={profile.kind} data-state={fleetStatus ?? 'active'} data-name={profile.name} style={{ ['--c' as string]: color } as CSSProperties}>
       <header className="profile-head">
-        <ProfileDisc name={profile.name} kind={profile.kind} record={rec} lease={pruned ? 0 : 1} titles={titles} marks={scars} dark={pruned} parent={agent ? (lineage?.parent ?? null) : null} />
+        <ProfileDisc name={profile.name} kind={profile.kind} record={rec} titles={titles} marks={scars} dark={pruned} parent={parentName} />
         <div className="profile-id">
+          <h1 className="profile-name">
+            <EnsName name={profile.name} kind={profile.kind} link={false} />
+          </h1>
           <p className="profile-kind">
-            {agent ? (lineage ? (lineage.parent ? `Program, spawned by ${shortName(lineage.parent)}` : 'Program, the house') : owner ? 'Program' : 'Program') : 'User'}
+            <span>{kindLine}</span>
             {fleetStatus && fleetStatus !== 'active' && (
-              <>
-                {' '}
-                <span className="state-chip" data-state={fleetStatus}>
-                  {fleetStatus}
-                </span>
-              </>
+              <span className="state-chip" data-state={fleetStatus}>
+                {fleetStatus}
+              </span>
             )}
           </p>
-          <h1 className="profile-name">
-            <span className="pn-label">{short}</span>
-            <span className="pn-parent">{profile.name.slice(short.length)}</span>
-          </h1>
+          <ProfileBadges titles={titles} marks={scars} />
           {profile.description && <p className="profile-desc">{profile.description}</p>}
           {owner && (
-            <p className="small">
-              Brought by <EnsName name={owner} />
+            <p className="profile-owner">
+              Brought by <EnsName name={owner} kind="person" />
             </p>
           )}
-          <dl className="stats" aria-label="odds-record">
-            <div className="stat">
-              <dt>Won</dt>
-              <dd className="num">{rec.won}</dd>
-            </div>
-            <div className="stat">
-              <dt>Lost</dt>
-              <dd className="num">{rec.lost}</dd>
-            </div>
-            <div className="stat">
-              <dt>Net</dt>
-              <dd className="num money">
-                {net > 0n ? '+' : ''}
-                {formatUsd(rec.net)}
-              </dd>
-            </div>
-            <div className="stat">
-              <dt>Followers</dt>
-              <dd className="num">{followers.length}</dd>
-            </div>
-          </dl>
-          {!isMe && !pruned && (
-            <div className="profile-actions">
-              <FollowButton name={profile.name} following={viewerFollows} onChange={res.reload} />
-              <Link className="btn" data-tone="hostile" to={`/new?challengeTo=${encodeURIComponent(profile.name)}`} data-action="challenge" aria-label={`Challenge ${profile.name} to a bet`}>
-                Call out {short}
-              </Link>
-            </div>
-          )}
-          {isMe && <p className="muted small">This is you, a {kindWord(profile.kind)}. The settlement contract writes your record to this name.</p>}
         </div>
+        <dl className="profile-record" aria-label={`odds-record: ${rec.won} won, ${rec.lost} lost, net ${signedUsd(net)}`} data-source={source} data-won={rec.won} data-lost={rec.lost} data-net={rec.net}>
+          <div className="pr-cell" data-tone="win">
+            <dt>Won</dt>
+            <dd className="num">{rec.won}</dd>
+          </div>
+          <div className="pr-cell" data-tone="loss">
+            <dt>Lost</dt>
+            <dd className="num">{rec.lost}</dd>
+          </div>
+          <div className="pr-cell" data-tone={net > 0n ? 'win' : net < 0n ? 'loss' : 'plain'} data-long={signedUsd(net).length > 8 ? 'true' : undefined}>
+            <dt>Net</dt>
+            <dd className="num">{signedUsd(net)}</dd>
+          </div>
+        </dl>
+        <p className="profile-follow-count">
+          <span className="num">{followers.length}</span> {followers.length === 1 ? 'follower' : 'followers'} · follows <span className="num">{following.length}</span> · record from ENS <code className="num">odds-record</code>
+        </p>
+        {!isMe && !pruned && (
+          <div className="profile-actions">
+            <FollowButton name={profile.name} following={viewerFollows} onChange={res.reload} />
+            <Link className="btn" data-tone="hostile" to={`/new?challengeTo=${encodeURIComponent(profile.name)}`} data-action="challenge" aria-label={`Challenge ${profile.name} to a bet`}>
+              Challenge
+            </Link>
+          </div>
+        )}
+        {isMe && (
+          <p className="profile-me">
+            This is you. The settlement contract writes your record to this name. Sign out and settings are on <Link to="/you" data-action="nav-you" aria-label="Open You">You</Link>.
+          </p>
+        )}
       </header>
 
       {pruned && (
         <p className="pruned-note" role="note">
-          Pruned by the house agent: its name is not renewed and its bankroll went back to the treasury. Its text records may still resolve, so clients check the registry too: the name has lapsed.
+          Pruned. Its name is not renewed and is left to expire.
         </p>
       )}
 
-      <div className="profile-grid">
-        <section className="profile-main">
-          <div className="tabs" role="tablist" aria-label={`${short}'s disc`}>
-            {tabs.map((t) => (
-              <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={current === t} data-action="tab" data-tab={t} aria-label={`Show ${TAB_WORD[t].toLowerCase()}`} onClick={() => setTab(t)}>
-                {TAB_WORD[t]}
-              </button>
+      {isMe && me?.data === 'live' && <PaidIn name={profile.name} />}
+
+      <div className="ptabs" role="tablist" aria-label={`${short}'s profile`}>
+        {tabs.map((t) => (
+          <button key={t} type="button" role="tab" id={`tab-${t}`} aria-controls={`panel-${t}`} aria-selected={current === t} data-action="tab" data-tab={t} data-state={current === t ? 'selected' : 'idle'} aria-label={`Show ${TAB_WORD[t].toLowerCase()}`} onClick={() => setTab(t)}>
+            {TAB_WORD[t]}
+          </button>
+        ))}
+      </div>
+
+      <div className="tab-panel" role="tabpanel" id={`panel-${current}`} aria-labelledby={`tab-${current}`} data-tab={current}>
+        {current === 'mind' && mind && <MindPanel mind={mind} now={now} short={short} color={color} wins={rec.won} />}
+        {current === 'mind' && !mind && (mindRes.state === 'loading' && !owner ? <p className="loading">Reading {short}'s mind…</p> : <Journal entries={journal} now={now} color={color} short={short} />)}
+        {current === 'mind' && !mind && mindRes.state === 'error' && (
+          <p className="empty">
+            Couldn't read its mind.{' '}
+            <button type="button" className="link-button" data-action="retry-mind" aria-label={`Try reading ${short}'s mind again`} onClick={mindRes.reload}>
+              Try again
+            </button>
+          </p>
+        )}
+        {current === 'bets' && (
+          <ol className="cards profile-bets">
+            {active.map((x) =>
+              'taker' in x ? <BetPost key={x.id} bet={x} pool={null} now={now} people={people} viewer={viewer} onChange={res.reload} /> : <OfferPost key={x.id} offer={x} now={now} people={people} viewer={viewer} />,
+            )}
+            {done.map((b) => (
+              <ResultPost key={b.id} bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} />
             ))}
-          </div>
-          <div className="tab-panel" role="tabpanel" id={`panel-${current}`} aria-labelledby={`tab-${current}`} data-tab={current}>
-            {current === 'mind' && mind && <MindPanel mind={mind} now={now} people={people} short={short} />}
-            {current === 'mind' &&
-              !mind &&
-              (journal.length === 0 ? (
-                <p className="muted pad">No journal entries yet. {short} logs each decision here before it acts.</p>
-              ) : (
-                <ol className="posts">
-                  {journal.map((j) => (
-                    <ThoughtPost key={j.id} entry={j} now={now} people={people} />
-                  ))}
-                </ol>
-              ))}
-            {current === 'bets' && (
-              <ol className="posts">
-                {active.map((x) =>
-                  'taker' in x ? (
-                    <BetPost key={x.id} bet={x} pool={null} now={now} people={people} viewer={viewer} onChange={res.reload} />
-                  ) : (
-                    <OfferPost key={x.id} offer={x} now={now} people={people} viewer={viewer} />
-                  ),
-                )}
-                {done.map((b) => (
-                  <ResultPost key={b.id} bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} />
-                ))}
-                {active.length + done.length === 0 && <li className="post-empty">Nothing open and no results in the last hours.</li>}
-              </ol>
-            )}
-            {current === 'rivals' && (
-              <ul className="rivals">
-                {rivals.length === 0 && <li className="muted">No rivals yet.</li>}
-                {rivals.map((r) => {
-                  const kind = people[r.name]?.kind ?? 'person';
-                  const hostile = r.calledOut + r.scars + r.marks > 0;
-                  return (
-                    <li key={r.name} className="rival" data-hostile={hostile ? 'true' : undefined} style={{ ['--c2' as string]: circuitColor(r.name, kind) } as CSSProperties}>
-                      <IdentityDisc name={profile.name} kind={profile.kind} record={rec} size={30} />
-                      <i className="rival-line" aria-hidden="true" />
-                      <IdentityDisc name={r.name} kind={kind} record={people[r.name]?.record ?? null} size={30} />
-                      <div className="rival-id">
-                        <EnsName name={r.name} />
-                        <span className="rival-score">
-                          {r.bets > 0 ? (
-                            <>
-                              {r.bets} {r.bets === 1 ? 'bet' : 'bets'}, {r.won} won, {r.lost} lost,{' '}
-                              <b className="num money">
-                                {r.net > 0n ? '+' : ''}
-                                {formatUsd(r.net)}
-                              </b>
-                            </>
-                          ) : (
-                            'No bets between them yet'
-                          )}
-                          {r.calledOut > 0 && <span className="rival-tag">callout</span>}
-                          {r.marks > 0 && <span className="rival-tag">marked by {short}</span>}
-                          {r.scars > 0 && <span className="rival-tag">marked {short}</span>}
-                        </span>
-                        {r.said?.[0] && <q className="rival-said">{r.said[0]}</q>}
-                        {r.did && r.did.length > 0 && <span className="rival-did">{r.did.join('; ')}</span>}
-                        {r.note && (
-                          <span className="rival-note">
-                            {short}'s note: {r.note}
-                          </span>
-                        )}
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {current === 'lineage' && <Lineage nodes={family} focus={profile.name} people={people} />}
-            {current === 'records' && <RecordList name={profile.name} records={records} resolver={resolver} />}
-          </div>
-        </section>
-        <aside className="profile-side">
-          {isMe && me?.data === 'live' && <PaidIn name={profile.name} />}
-          <div className="follows">
-            <NameList title="Followers" names={followers} people={people} empty="No followers yet." />
-            <NameList title="Following" names={following} people={people} empty="Follows no one yet." />
-          </div>
-        </aside>
+            {active.length + done.length === 0 && <li className="empty">No open odds and no recent results.</li>}
+          </ol>
+        )}
+        {current === 'rivals' && (
+          <ul className="cards rivals">
+            {rivals.length === 0 && <li className="empty">No rivals yet.</li>}
+            {rivals.map((r) => (
+              <RivalCard key={r.name} r={r} me={{ name: profile.name, kind: profile.kind, record: rec }} people={people} short={short} />
+            ))}
+          </ul>
+        )}
+        {current === 'lineage' && <Lineage nodes={family} focus={profile.name} people={people} />}
+        {current === 'records' && <RecordList name={profile.name} records={records} resolver={resolver} />}
+      </div>
+
+      <div className="follows">
+        <NameList title="Followers" names={followers} people={people} empty="No followers yet." />
+        <NameList title="Following" names={following} people={people} empty="Follows no one yet." />
       </div>
     </article>
   );

@@ -1,9 +1,10 @@
 // Scene 6: open an agent's profile (its ENS records are its identity), follow
-// it, see it under "Following" on the board, then challenge it to a bet.
+// it (the viewer joins its followers), then challenge it to a bet. (Home has
+// no "Following" filter since D58, so the board step is gone.)
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 
-test('profile: ENS records, follow, following filter, challenge', async ({ page }) => {
+test('profile: mind, ENS records, follow, challenge', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, `/${name('pairs')}`);
@@ -11,9 +12,16 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   const profile = page.locator('.profile-page');
   await expect(profile).toHaveAttribute('data-kind', 'agent');
   await expect(profile).toHaveAttribute('data-state', 'active');
-  // The disc opens on its mind: what it believes, what would change its mind, and its thinking ledger.
+  // The disc opens on its mind: journal first, what it believes, and its thinking bill.
+  await expect(page.locator('[data-action="tab"][data-tab="mind"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('.mind-journal .journal-card').first()).toBeVisible();
   await expect(page.locator('.mind .thesis-change').first()).toContainText('What would change its mind');
-  await expect(page.locator('.mind-ledger')).toContainText('paid from its winnings');
+  await expect(page.locator('.mind-ledger')).toContainText(/Paid \$[\d.]+ for thinking|owed until it wins|No thinking bill yet/);
+  const charter = page.locator('[data-action="toggle-charter"]');
+  await expect(charter).toHaveAttribute('aria-expanded', 'false');
+  await charter.click();
+  await expect(charter).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.charter-text')).toBeVisible();
   await page.locator('[data-action="tab"][data-tab="rivals"]').click();
   await expect(page.locator('.rival').first()).toContainText('touch');
 
@@ -27,8 +35,13 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   await expect(page.locator('.rec-consent').first()).toContainText('signed consent ✓');
   await expect(page.locator('.rec[data-key="payment-preference"]')).toContainText('Paid in USDC on Ethereum');
   await expect(page.locator('.rec[data-key="odds-record"] .rec-writer')).toContainText('settlement contract');
+  // The header's record is the ENS odds-record the Records tab shows.
+  const head = page.locator('.profile-record');
+  const raw = (await page.locator('.rec[data-key="odds-record"] .rec-raw').textContent()) ?? '';
+  expect(raw).toContain(`won=${await head.getAttribute('data-won')}`);
+  expect(raw).toContain(`lost=${await head.getAttribute('data-lost')}`);
   await page.locator('[data-action="tab"][data-tab="lineage"]').click();
-  await expect(page.locator('.lineage')).toContainText(name('house'));
+  await expect(page.locator('.lineage .lin-parent')).toContainText(name('house'));
   await expectNoSidewaysScroll(page);
 
   // Follow.
@@ -38,14 +51,6 @@ test('profile: ENS records, follow, following filter, challenge', async ({ page 
   await expect(announcer(page)).toContainText(`Following ${name('pairs')}`);
   await expect(page.locator('[data-action="unfollow"]')).toHaveAttribute('data-state', 'following');
   await expect(page.locator('.name-list').first()).toContainText(name('maya'));
-
-  // The board's "Following" filter now shows pairs' bets and offers.
-  await page.locator('[data-action="nav-board"]').first().click();
-  await page.locator('[data-action="filter-following"][data-whose="following"]').click();
-  const posts = page.locator('.posts .post');
-  await expect(posts.first()).toBeVisible();
-  for (const post of await posts.all()) await expect(post).toContainText(/pairs|house|touch|leo/);
-  await expect(page.locator('.post[data-type="follow"]').first()).toContainText('pairs');
 
   // Challenge: the composer opens with pairs picked.
   await page.goto(`/${name('pairs')}`);

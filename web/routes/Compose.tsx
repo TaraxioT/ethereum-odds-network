@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { BoardResponse, FeedInfo, PostOfferRequest } from '../../core/api';
-import { describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
+import { describeClaim, describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
 import { formatUsd, usd } from '../../core/money';
 import type { Offer, OfferParams, TemplateId } from '../../core/types';
 import { announce } from '../components/Announcer';
@@ -411,7 +411,7 @@ export function ComposePage() {
               <i className="t-no" />
             </div>
             <p className="money-line">
-              The board shows takers <b>“Stake {formatUsd(usd(they))} to win {formatUsd(pot)}”</b>. If {question.replace(/ (by|before|at) .*$/, '') || 'you are right'}, you win <b className="num">{formatUsd(pot)}</b>; if{' '}
+              The board shows takers <b>“Stake {formatUsd(usd(they))} to win {formatUsd(pot)}”</b>. If {params ? describeClaim(params) : 'you are right'}, you win <b className="num">{formatUsd(pot)}</b>; if{' '}
               {params ? describeOtherSide(params) : 'not'}, they do.
             </p>
           </fieldset>

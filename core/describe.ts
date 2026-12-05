@@ -92,6 +92,11 @@ export function describeQuestion(params: OfferParams, deadline: number, now: num
   }
 }
 
+/** The offerer's claim without its time: "BTC at or above $43,800". */
+export function describeClaim(params: OfferParams): string {
+  return describeQuestion(params, 0, 0).replace(/ (by|before|at) [^ ]+ UTC$/, '').replace(/ (by|before|at) \w{3} [^ ]+ UTC$/, '');
+}
+
 /** The taker's side, phrased plainly: "No: SOL doesn't beat ETH". */
 export function describeOtherSide(params: OfferParams): string {
   switch (params.template) {

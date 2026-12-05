@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { BetResponse, PersonSummary } from '../../core/api';
-import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
+import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
 import { formatUsd, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
 import type { Party } from '../../core/types';
@@ -136,7 +136,7 @@ export function BetPage() {
       </header>
 
       <section className="sides" aria-label="The two sides">
-        <Side party={bet.offer.offerer} side="yes" stake={bet.offer.offererStake} win={pot} claim={q.replace(/ (by|before|at) .*$/, '')} people={people} mark={settled ? (winnerSide === 'yes' ? 'won' : 'lost') : null} />
+        <Side party={bet.offer.offerer} side="yes" stake={bet.offer.offererStake} win={pot} claim={describeClaim(bet.offer.params)} people={people} mark={settled ? (winnerSide === 'yes' ? 'won' : 'lost') : null} />
         <div className="versus">
           {bet.status === 'live' ? (
             <>

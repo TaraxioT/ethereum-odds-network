@@ -22,7 +22,8 @@ function commitSha(): string {
  * The Hedera SDK ships a web build (gRPC-web over fetch) next to its Node build (gRPC over http2). A
  * Worker can run only the web one, but the SDK names its web files in the old `browser` field of its
  * package.json, which the Worker build doesn't read. This applies that field to the `@hashgraph/*`
- * packages in the Worker build only (plan 07); the browser app is not touched.
+ * packages in the Worker build only (plan 07), except for web files that need `window.crypto`; the
+ * browser app is not touched.
  */
 function hederaWebBuild(): Plugin {
   const scope = '/node_modules/@hashgraph/';
@@ -37,7 +38,18 @@ function hederaWebBuild(): Plugin {
       const browser: unknown = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).browser;
       if (browser && typeof browser === 'object') {
         for (const [from, to] of Object.entries(browser)) {
-          if (typeof to === 'string' && from.startsWith('./')) m.set(path.join(dir, from), path.join(dir, to));
+          if (typeof to !== 'string' || !from.startsWith('./')) continue;
+          const web = path.join(dir, to);
+          // The web crypto helpers (hmac, sha256, sha384, pbkdf2, aes) call `window.crypto`, and a Worker has
+          // no `window`; their Node versions use node:crypto, which Workers support. Keep those.
+          let text = '';
+          try {
+            text = readFileSync(web, 'utf8');
+          } catch {
+            continue; // no such web file: keep the Node one
+          }
+          if (text.includes('window.crypto')) continue;
+          m.set(path.join(dir, from), web);
         }
       }
       maps.set(dir, m);

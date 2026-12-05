@@ -337,6 +337,7 @@ export class HederaDesk extends DurableObject<Env> {
       return { ok: true, value };
     } catch (e) {
       const error = short(e);
+      console.error(JSON.stringify({ msg: 'hedera turn failed', who: role, error, stack: e instanceof Error ? e.stack?.slice(0, 1500) : undefined }));
       this.setMeta(`${role}Error`, error);
       this.line(role, `! ${error}`);
       return { ok: false };

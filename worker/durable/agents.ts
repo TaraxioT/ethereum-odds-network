@@ -242,7 +242,10 @@ export class Agents extends DurableObject<Env> {
 
   /** Agents that trade: not pruned, and (if spawned) with their name issued. */
   private traders(): AgentRow[] {
-    return this.rows().filter((r) => r.status === 'active' && (r.spawned === 0 || r.step === 'done'));
+    // Specialists first, so they get first pick of offers in their family; the house takes what's left.
+    return this.rows()
+      .filter((r) => r.status === 'active' && (r.spawned === 0 || r.step === 'done'))
+      .sort((a, b) => (a.label === HOUSE_LABEL ? 1 : 0) - (b.label === HOUSE_LABEL ? 1 : 0) || a.idx - b.idx);
   }
 
   private async trade(board: BoardResponse | null): Promise<void> {
@@ -656,6 +659,9 @@ export class Agents extends DurableObject<Env> {
         isHouse: r.label === HOUSE_LABEL,
         ...settled,
         spawnedAt: r.spawned_at,
+        activity: this.sql
+          .exec<{ n: number }>("SELECT COUNT(*) AS n FROM actions WHERE label = ? AND at > ? AND action IN ('post', 'replace', 'take', 'side-bet', 'quote')", r.label, now() - 3_600_000)
+          .one().n,
         registry: reg,
         row: r,
       };

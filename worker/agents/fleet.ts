@@ -25,6 +25,8 @@ export interface MemberView {
   lost: number;
   net: bigint;
   spawnedAt: number;
+  /** Offers posted, takes and side bets in the last hour (a tie-break for a forced prune). */
+  activity?: number;
 }
 
 export function belowBar(m: Pick<MemberView, 'won' | 'lost' | 'net'>): boolean {
@@ -96,13 +98,13 @@ export function planPrune(members: MemberView[], forced: boolean, now: number): 
   const cands = live(members).filter((m) => !m.isHouse && m.status === 'active');
   const byNet = (a: MemberView, b: MemberView) => (a.net < b.net ? -1 : a.net > b.net ? 1 : a.won + a.lost - (b.won + b.lost));
   const below = cands.filter(belowBar).sort(byNet)[0];
-  const pick = below ?? (forced ? ([...cands].filter((m) => m.won + m.lost > 0).sort(byNet)[0] ?? [...cands].sort((a, b) => a.won + a.lost - (b.won + b.lost) || a.spawnedAt - b.spawnedAt)[0]) : undefined);
+  const pick = below ?? (forced ? ([...cands].filter((m) => m.won + m.lost > 0).sort(byNet)[0] ?? [...cands].sort((a, b) => a.won + a.lost - (b.won + b.lost) || (a.activity ?? 0) - (b.activity ?? 0) || a.spawnedAt - b.spawnedAt)[0]) : undefined);
   if (!pick || (forced && cands.length < 2 && !below)) return null;
   const settled = pick.won + pick.lost;
   const hours = Math.max(1, Math.round((now - pick.spawnedAt) / 3_600_000));
   const reason = below
     ? `Net ${formatUsd(pick.net)} over ${settled} settled bets, below the keep line. Its name is not renewed and its funds go back to the house.`
-    : `Weakest specialist at review: net ${formatUsd(pick.net)} over ${settled} settled ${settled === 1 ? 'bet' : 'bets'} in about ${hours} ${hours === 1 ? 'hour' : 'hours'}. Its name is not renewed and its funds go back to the house.`;
+    : `Weakest specialist at review: net ${formatUsd(pick.net)} over ${settled} settled ${settled === 1 ? 'bet' : 'bets'} in about ${hours} ${hours === 1 ? 'hour' : 'hours'}${settled === 0 && pick.activity !== undefined ? `, ${pick.activity} ${pick.activity === 1 ? 'action' : 'actions'} in the last hour` : ''}. Its name is not renewed and its funds go back to the house.`;
   return { kind: 'prune', label: pick.label, reason };
 }
 

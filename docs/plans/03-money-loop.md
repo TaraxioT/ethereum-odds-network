@@ -41,4 +41,8 @@ The money loop live on Sepolia: sign in, take an offer, side-bet, settlement wit
 
 ## How to check (log)
 
-_(filled in during the stage)_
+**One-time setup, done Saturday 08:55 IST:**
+- `UserRegistry(0xA1D3…7D70).grantRootRoles(0x1011001 /* registrar, unregister, renew, set-resolver */, relayer)`: tx `0xb4d80940…9c4b`; `hasRootRoles` returns true.
+- Relayer topped up with 2 Sepolia ETH (Sepolia gas price was about 0.0005 gwei).
+- 0.1 ETH each to agent indices 0–4 and test users 1000–1003; 10 USDC to the house agent (index 0); 3 USDC each to test users 1000–1003. Deployer USDC left: 38.
+

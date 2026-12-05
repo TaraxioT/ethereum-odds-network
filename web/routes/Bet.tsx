@@ -95,7 +95,7 @@ export function BetPage() {
   const [poolNow, setPoolNow] = useState<Pool | null>(null);
 
   const ready = res.state === 'ready' ? res.value : null;
-  const bet: Bet | null = ready?.bet ?? (handed && handed.id === id ? handed : null);
+  const bet: Bet | null = ready?.bet ?? (handed && handed.id === id && handed.offer ? handed : null);
 
   useEffect(() => {
     if (!ready) return;

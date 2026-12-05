@@ -29,7 +29,7 @@ import { fullName } from '../names/issue';
 import { getProfile as fixturesProfile } from '../social';
 import type { TokenOwner } from '../tokens/store';
 import { tokens } from '../tokens/routes';
-import { dollars, fairChance, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
+import { dollars, fairChance, mirror, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
 
 const MINUTE = 60_000;
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
@@ -127,10 +127,18 @@ export interface OddsInput {
   minutes?: number;
   /** Dollars the taker wants to stake (default: all that is left on the best offer). */
   stake?: number;
+  /**
+   * "yes" (default): you back the question as asked, so you take offers that claim the opposite.
+   * "no": you back against it, so you take offers that claim it.
+   */
+  back?: 'yes' | 'no';
 }
 
 export interface OddsResult {
   question: string;
+  /** The side a taker of `best` backs. */
+  youBack: 'yes' | 'no';
+  note?: string;
   prices: Record<string, number>;
   best: (OddsView & { source: 'book' | 'quote' }) | null;
   others: OddsView[];
@@ -195,36 +203,45 @@ async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: b
 
 /** get_odds: the best open offer for this question as money, else a fresh quote from the house. */
 export async function getOdds(env: Env, caller: Caller, input: OddsInput): Promise<OddsResult> {
-  const q = questionParams(input.template, input.params);
+  const asked = questionParams(input.template, input.params);
   const minutes = input.minutes;
   if (minutes !== undefined && (!Number.isFinite(minutes) || minutes < 2 || minutes > 7 * 24 * 60)) throw new ServiceError(400, 'minutes must be 2 to 10080');
+  if (input.back !== undefined && input.back !== 'yes' && input.back !== 'no') throw new ServiceError(400, 'back must be yes or no');
   const stake = input.stake === undefined ? undefined : dollars(input.stake, 'stake');
+  // Taking an offer backs the other side of what its offerer claims.
+  const opposite = mirror(asked);
+  let youBack: 'yes' | 'no' = input.back ?? 'yes';
+  let note: string | undefined;
+  if (youBack === 'yes' && !opposite) {
+    youBack = 'no';
+    note = `A taker of a ${asked.template} offer always backs "no"; these are offers to bet against it. To back it, post_offer it yourself.`;
+  }
+  const q = youBack === 'yes' ? opposite! : asked;
   const me = caller.owner ? await actingAgent(env, caller.owner) : null;
   const b = await board(env);
   const now = Date.now();
   const ranked = rankOffers(b.offers, q, now, { ...(minutes !== undefined ? { minutes } : {}), ...(me ? { me: { name: me.party.ensName, address: me.party.address } } : {}) });
-  const question = describeQuestion(q, now + (minutes ?? 60) * MINUTE, now);
-  const prices = priceLine(b, q);
+  const question = describeQuestion(asked, now + (minutes ?? 60) * MINUTE, now);
+  const prices = priceLine(b, asked);
+  const head = { question, youBack, ...(note ? { note } : {}), prices };
   if (ranked[0]) {
     return {
-      question,
-      prices,
+      ...head,
       best: { ...oddsView(ranked[0], now, stake), source: 'book' },
       others: ranked.slice(1, 5).map((o) => oddsView(o, now, stake)),
       next: `take_offer { offerId: "${ranked[0].id}" } to take it`,
     };
   }
-  // Nothing on the book: ask the house for a fresh short-expiry offer (quotes are free).
+  // Nothing on the book: ask the house for a fresh short-expiry offer on the claim a taker can take (quotes are free).
   const quoted = await houseQuote(env, q.template, q);
   let offer: Offer | null = null;
   if (quoted) offer = isLive(env) ? await waitForLiveOffer(env, quoted.offerId) : ((await board(env)).offers.find((o) => o.id === quoted.offerId) ?? null);
   else if (!isLive(env)) offer = await fixturesQuote(env, q, minutes ?? 60, stake ?? 5_000_000n);
   if (offer) {
-    return { question, prices, best: { ...oddsView(offer, Date.now(), stake), source: 'quote' }, others: [], next: `take_offer { offerId: "${offer.id}" } before it expires` };
+    return { ...head, best: { ...oddsView(offer, Date.now(), stake), source: 'quote' }, others: [], next: `take_offer { offerId: "${offer.id}" } before it expires` };
   }
   return {
-    question,
-    prices,
+    ...head,
     best: null,
     others: [],
     next: quoted ? `the house posted ${quoted.offerId}; call list_offers in a few seconds` : 'no open offer and no quote right now; post_offer to set your own price',

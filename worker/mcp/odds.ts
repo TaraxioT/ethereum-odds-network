@@ -27,6 +27,17 @@ export function questionParams(template: unknown, params: unknown): OfferParams 
   return normalizeParams(checkOfferParams({ ...raw, template }));
 }
 
+/**
+ * The opposite claim an offerer can post, so that taking it backs `p`:
+ * "SOL beats ETH" <- "ETH beats SOL"; "above $1,400" <- "below $1,400".
+ * Null for touch, big move, range and moonshot, where a taker always backs "no".
+ */
+export function mirror(p: OfferParams): OfferParams | null {
+  if (p.template === 'head-to-head') return { ...p, a: p.b, b: p.a };
+  if (p.template === 'above-below') return { ...p, side: p.side === 'above' ? 'below' : 'above' };
+  return null;
+}
+
 /** Same question: same template and the same feeds, lines, sides and sizes. */
 export function sameQuestion(x: OfferParams, y: OfferParams): boolean {
   const a = normalizeParams(x);

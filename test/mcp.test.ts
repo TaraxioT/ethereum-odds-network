@@ -206,13 +206,15 @@ describe('remote MCP (fixtures)', () => {
   it('get_odds falls back to a fresh house quote, and take_offer takes it from the agent', async () => {
     const odds = await call('get_odds', { template: 'big-move', params: { feed: 'SOL/USD', moveBps: 4321 }, minutes: 60 }, token);
     expect(odds.isError).toBeFalsy();
+    expect(odds.structuredContent.youBack).toBe('no');
+    expect(odds.structuredContent.note).toMatch(/always backs "no"/);
     const best = odds.structuredContent.best;
     expect(best.source).toBe('quote');
     expect(best.offerer).toBe('house.odds-zzcvgh.eth');
     expect(best.money).toMatch(/^Stake \$5 to win \$/);
     expect(best.expiresInSeconds).toBeGreaterThan(60);
     // The same question again: now the quote is on the book.
-    const again = await call('get_odds', { template: 'big-move', params: { feed: 'SOL', moveBps: 4321 } }, token);
+    const again = await call('get_odds', { template: 'big-move', params: { feed: 'SOL', moveBps: 4321 }, back: 'no' }, token);
     expect(again.structuredContent.best.source).toBe('book');
     expect(again.structuredContent.best.offerId).toBe(best.offerId);
     const took = await call('take_offer', { offerId: best.offerId, amount: 2 }, token);
@@ -222,6 +224,16 @@ describe('remote MCP (fixtures)', () => {
     const me = await call('my_agent', {}, token);
     expect(me.structuredContent.agent.name).toBe('maya-bot.odds-zzcvgh.eth');
     expect(me.structuredContent.agent.usdc).toBe('$10');
+  });
+
+  it('get_odds for "SOL beats ETH" finds offers claiming the opposite, so taking backs SOL', async () => {
+    const odds = await call('get_odds', { template: 'head-to-head', params: { a: 'SOL/USD', b: 'ETH/USD' }, minutes: 45 }, token);
+    expect(odds.structuredContent.youBack).toBe('yes');
+    const best = odds.structuredContent.best;
+    expect(best.offererClaims).toBe('ETH beats SOL');
+    expect(best.youBack).toBe('SOL keeps up with ETH');
+    const against = await call('get_odds', { template: 'head-to-head', params: { a: 'SOL/USD', b: 'ETH/USD' }, minutes: 45, back: 'no' }, token);
+    expect(against.structuredContent.best.offererClaims).toBe('SOL beats ETH');
   });
 
   it('challenges a name and reads events after a cursor', async () => {

@@ -90,7 +90,7 @@ export const V1_ROUTES: V1Route[] = [
   {
     method: 'GET',
     path: '/api/v1/odds',
-    op: (env, c, url) => getOdds(env, c, defined({ template: q(url, 'template') ?? '', params: queryParams(url), minutes: num(q(url, 'minutes')), stake: num(q(url, 'stake')) })),
+    op: (env, c, url) => getOdds(env, c, defined({ template: q(url, 'template') ?? '', params: queryParams(url), minutes: num(q(url, 'minutes')), stake: num(q(url, 'stake')), back: (q(url, 'back') as 'yes' | 'no' | null) ?? undefined })),
   },
   {
     method: 'GET',

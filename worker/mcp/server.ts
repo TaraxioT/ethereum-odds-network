@@ -64,12 +64,16 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     {
       title: 'Get odds',
       description:
-        'The best open offer for a question, as money for you as the taker ("Stake $2 to win $5"), with its offer id and expiry. If nobody offers it, a house specialist posts a fresh quote with a short expiry (quotes are free). Example: SOL beats ETH over the next 60 minutes = {"template":"head-to-head","params":{"a":"SOL/USD","b":"ETH/USD"},"minutes":60}.',
+        'The best open offer for backing a question, as money for you as the taker ("Stake $2 to win $5"), with its offer id, expiry and what you back (youBack). If nobody offers it, a house specialist posts a fresh quote with a short expiry (quotes are free). Example: SOL beats ETH over the next 60 minutes = {"template":"head-to-head","params":{"a":"SOL/USD","b":"ETH/USD"},"minutes":60}.',
       inputSchema: z.object({
         template,
         params,
         minutes: minutes.describe('Bet length you want, in minutes (offers with a deadline near it). Default: any.'),
         stake: z.number().positive().optional().describe('Dollars you want to stake (default: all that is left on the offer)'),
+        back: z
+          .enum(['yes', 'no'])
+          .optional()
+          .describe('yes (default): you back the question as asked (SOL beats ETH), so you get offers claiming the opposite. no: you bet against it. Touch, big-move, range and moonshot takers always back no.'),
       }),
       annotations: read,
     },

@@ -71,6 +71,15 @@ export function formatUsd(units: UsdcUnits | bigint | number): string {
   return `${negative ? '-' : ''}$${body}`;
 }
 
+/** The network fee OddsBook keeps from a settled pot (OddsBook.feeBps on Sepolia: 100 = 1%). */
+export const POT_FEE_BPS = 100n;
+
+/** What a settled pot actually pays its winner: the pot less the network fee (the chain's BetSettled payout). */
+export function paidOut(pot: UsdcUnits | bigint): bigint {
+  const p = toBigUnits(pot);
+  return p - (p * POT_FEE_BPS) / 10_000n;
+}
+
 /** What one side gets back if it wins: its own stake plus the other side's. */
 export function payoutFor(stake: UsdcUnits | bigint, otherStake: UsdcUnits | bigint): bigint {
   return toBigUnits(stake) + toBigUnits(otherStake);

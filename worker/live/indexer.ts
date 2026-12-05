@@ -5,6 +5,7 @@
 // transaction as its table writes and its events. Sepolia is treated as
 // reorg-free.
 
+import { parseOddsRecord } from '../../core/odds-record';
 import type { EventEnvelope, NewEvent } from '../../core/events';
 import { toBigUnits, toUnitsString } from '../../core/money';
 import { Outcome, SEPOLIA } from '../../core/chain';
@@ -298,7 +299,12 @@ export class Indexer {
         // The settlement this write belongs to (RecordWritten follows in the same transaction).
         const written = sameTx.find((x) => x.name === 'RecordWritten' && x.args.account.toLowerCase() === account) as Extract<DecodedLog, { name: 'RecordWritten' }> | undefined;
         if (written) sql.exec('UPDATE bets SET record_after = ? WHERE id = ?', value, Number(written.args.betId));
-        return [{ ts, type: 'record.written', data: { name: dir.displayName(account), key: 'odds-record', value, ...(previous && previous !== value ? { previous } : {}), txHash: tx } }];
+        // Show a before → after only when it is one step forward (bets up by one); a wallet move or a
+        // fresh index can make the stored line belong to another address, which would read as going backwards.
+        const before = parseOddsRecord(previous ?? null);
+        const after = parseOddsRecord(value);
+        const oneStep = !!before && !!after && after.bets === before.bets + 1;
+        return [{ ts, type: 'record.written', data: { name: dir.displayName(account), key: 'odds-record', value, ...(oneStep && previous !== value ? { previous: previous! } : {}), txHash: tx } }];
       }
       case 'RecordWritten':
       case 'RecordWriteFailed':

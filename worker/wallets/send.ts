@@ -130,9 +130,12 @@ export async function createWallet(creds: PrivyCreds, label: string, kind: Polic
     const found = err instanceof PrivyError && (err.status === 409 || /exist|unique|external|idempotency/i.test(err.body)) ? await findByExternalId(creds, label) : null;
     if (!found) throw err;
     wallet = found;
-    if (!wallet.policy_ids?.includes(policy.id)) {
-      await privy(creds, { method: 'PATCH', path: `/v1/wallets/${wallet.id}`, body: { policy_ids: [policy.id] }, signed: true });
-    }
+    // The wallet already exists, so this is a Worker with fresh state (a new Durable Object, or a local
+    // Worker sharing the Privy app). Never re-point a live wallet from here: keep the policy it has.
+    // Rule changes for a known wallet go through the sender's in-place policy update instead.
+    const kept = wallet.policy_ids?.[0];
+    if (kept) return { label, kind, walletId: wallet.id, address: wallet.address, policyId: kept, rulesKey: key, opts };
+    await privy(creds, { method: 'PATCH', path: `/v1/wallets/${wallet.id}`, body: { policy_ids: [policy.id] }, signed: true });
   }
   return { label, kind, walletId: wallet.id, address: wallet.address, policyId: policy.id, rulesKey: key, opts };
 }

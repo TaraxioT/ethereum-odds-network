@@ -173,7 +173,8 @@ export class Keeper extends DurableObject<Env> {
   }
 
   private get live(): boolean {
-    return this.env.DATA === 'live';
+    // KEEPER_ENABLED=false (a local Worker against Sepolia) leaves settlement to the deployed keeper.
+    return this.env.DATA === 'live' && (this.env as unknown as { KEEPER_ENABLED?: string }).KEEPER_ENABLED !== 'false';
   }
 
   private client(): PublicClient {

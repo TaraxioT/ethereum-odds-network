@@ -14,6 +14,7 @@ import { SEPOLIA } from '../../core/chain';
 import { describeClaim, describeOtherSide, shortName } from '../../core/describe';
 import type { EventEnvelope, EventPayloads } from '../../core/events';
 import type { Callout, JournalEntry } from '../../core/grid';
+import { agentsOff } from './agents';
 import { mindId, type AgentMindResponse, type MindState, type RivalFile, type Thesis } from '../../core/mind';
 import { formatUsd, toUnitsString } from '../../core/money';
 import { pitchFrom, type Hex, type OfferParams } from '../../core/types';
@@ -293,7 +294,7 @@ export class AgentMind extends DurableObject<Env> {
   // ---- the alarm: cheap checks every minute, thinking only when something is due ---------------------
 
   override async alarm(): Promise<void> {
-    if (this.meta('state') === 'off' || !this.name) return;
+    if (this.meta('state') === 'off' || !this.name || agentsOff(this.env)) return;
     const t = now();
     try {
       await this.checkConditions(t);

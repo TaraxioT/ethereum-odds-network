@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BetResponse, PersonSummary } from '../../core/api';
 import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, shortName, templateName } from '../../core/describe';
-import { formatUsd, payoutFor } from '../../core/money';
+import { formatUsd, paidOut, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
 import type { Bet, Party, SidePool as Pool } from '../../core/types';
 import { announce, recognise } from '../components/Announcer';
@@ -138,7 +138,7 @@ export function BetPage() {
       setWatchedSettle(true);
       const win = b.outcome === 'offerer' ? b.offer.offerer : b.taker;
       const lose = b.outcome === 'offerer' ? b.taker : b.offer.offerer;
-      recognise(`${shortName(win.ensName)} won ${formatUsd(payoutFor(b.offer.offererStake, b.offer.takerStake))}. ${shortName(lose.ensName)} derezzed.`);
+      recognise(`${shortName(win.ensName)} won ${formatUsd(paidOut(payoutFor(b.offer.offererStake, b.offer.takerStake)))}. ${shortName(lose.ensName)} derezzed.`);
     }
     if (prev === 'live' && b.status === 'refunded') recognise('Refunded: no price arrived at the deadline, so both stakes went back.');
   }, [ready]);
@@ -276,7 +276,7 @@ export function BetPage() {
             ) : (
               <>
                 <span className="section-head">{refunded ? 'Refunded' : 'Paid'}</span>
-                <span className="arena-paid num money">{formatUsd(pot)}</span>
+                <span className="arena-paid num money">{formatUsd(paidOut(pot))}</span>
                 <span className="arena-clock-sub num">{formatDeadline(bet.deadline, now)}</span>
               </>
             )}
@@ -305,7 +305,7 @@ export function BetPage() {
         <section className="settlement" data-state={refunded ? 'refunded' : 'settled'} aria-label="Settlement">
           {winner ? (
             <p className="settle-head">
-              Paid <b className="num money">{formatUsd(pot)}</b> to <EnsName name={winner.ensName} kind={winner.kind} />.
+              Paid <b className="num money">{formatUsd(paidOut(pot))}</b> to <EnsName name={winner.ensName} kind={winner.kind} />.
             </p>
           ) : (
             <p className="settle-head">Refunded. No price arrived at the deadline, so both stakes went back.</p>

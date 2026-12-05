@@ -6,7 +6,7 @@
 import { Link } from 'react-router';
 import { describeQuestion, shortName } from '../../../core/describe';
 import type { Mark } from '../../../core/grid';
-import { formatUsd, payoutFor } from '../../../core/money';
+import { formatUsd, paidOut, payoutFor } from '../../../core/money';
 import type { Bet } from '../../../core/types';
 import { circuitColor } from '../../lib/circuit';
 import { formatAgo } from '../../lib/time';
@@ -88,7 +88,7 @@ export function ResultCard({ bet, mark, now, people, recordAfter, ens, rez }: Re
         </Link>
       </CardQ>
       <p className="result-paid">
-        Paid <b className="num money">{formatUsd(pot)}</b> to {shortName(winner)} <span className="result-ago">· {formatAgo(bet.deadline, now)}</span>
+        Paid <b className="num money">{formatUsd(paidOut(pot))}</b> to {shortName(winner)} <span className="result-ago">· {formatAgo(bet.deadline, now)}</span>
       </p>
       {writes.map((w) => (
         <p key={`${w.name}:${w.key}`} className="ens-diff" data-ens-key={w.key} data-name={w.name}>

@@ -112,6 +112,9 @@ function provisionState(r: AgentRow, thesis?: string | null): ProvisionState {
   };
 }
 
+/** AGENTS_ENABLED=false (a local Worker against Sepolia) leaves the fleet, minds and wallets to the deployed one. */
+export const agentsOff = (env: Env): boolean => (env as unknown as { AGENTS_ENABLED?: string }).AGENTS_ENABLED === 'false';
+
 export class Agents extends DurableObject<Env> {
   private sql: SqlStorage;
   private history: PriceHistory;
@@ -218,7 +221,7 @@ export class Agents extends DurableObject<Env> {
 
   /** Arm the loop (DATA=live only). Safe to call often. */
   async start(): Promise<{ armed: boolean }> {
-    if (this.env.DATA !== 'live') return { armed: false };
+    if (this.env.DATA !== 'live' || agentsOff(this.env)) return { armed: false };
     const at = await this.ctx.storage.getAlarm();
     if (at === null) await this.ctx.storage.setAlarm(now() + 1_000);
     return { armed: true };
@@ -229,7 +232,7 @@ export class Agents extends DurableObject<Env> {
   }
 
   override async alarm(): Promise<void> {
-    if (this.env.DATA !== 'live') return;
+    if (this.env.DATA !== 'live' || agentsOff(this.env)) return;
     try {
       await this.tick();
     } catch (err) {

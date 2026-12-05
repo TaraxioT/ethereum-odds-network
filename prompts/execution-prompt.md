@@ -172,7 +172,11 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 - `wrangler` is logged in with OAuth.
 - Chainstack works (organisation `rpc1`) and offers `ethereum-sepolia-testnet`, but **no Hedera**. For Hedera, use hashio and the mirror node.
 - The relayer has about 0.35 Sepolia ETH, and the deployer about 202.
-- Workers Builds needs the GitHub repo connected in the Cloudflare dashboard. That's an owner step; until then, deploy from `main` with `wrangler deploy` after each merge.
+- **Workers Builds** needs the GitHub repo connected in the Cloudflare dashboard, which is an owner step. Until then, deploy from `main` with `wrangler deploy` after each merge.
+  - In S0, name the Worker **`odds-network`** (the `name` in `wrangler.jsonc` must match the dashboard Worker's name, or Workers Builds fails).
+  - Deploy it once with `wrangler deploy`, then give the owner the exact values to enter under Settings, then Builds, then Connect: repository `TaraxioT/ethereum-odds-network`, branch `main`, root directory (the folder holding `wrangler.jsonc`), build command, and deploy command (`npx wrangler deploy`).
+  - Runtime secrets live under Settings, then Variables & Secrets (or `wrangler secret put`), not in build variables.
+  - Workers with Durable Objects get no version preview URLs, so test on `main` deploys.
 - **After the hackathon:** the Pyth trial ends around 12 December. After that, settlement needs a paid key or another source.
 
 ## How to work

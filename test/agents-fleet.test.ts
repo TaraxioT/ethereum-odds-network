@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { belowBar, demandByFamily, nextLabel, planCopy, planPrune, planReview, planSpawn, stemFor, type MemberView } from '../worker/agents/fleet';
-import { decideTake, proposeOffer, shouldReplace } from '../worker/agents/strategy';
+import { belowBar, demandByFamily, nextForcedStep, nextLabel, planCopy, planPrune, planReview, planSpawn, stemFor, type MemberView } from '../worker/agents/fleet';
+import { decideSide, decideTake, proposeOffer, shouldReplace } from '../worker/agents/strategy';
 import type { MarketView } from '../worker/agents/pricing';
-import type { Offer } from '../core/types';
+import type { Bet, Offer } from '../core/types';
 
 const NOW = Date.UTC(2026, 11, 5, 12, 0, 0); // a Saturday: equities closed
 
@@ -72,6 +72,9 @@ describe('spawn and prune decisions', () => {
     expect(planReview(fleet, new Map(d), NOW, { step: 2 })?.kind).toBe('copy');
     expect(planReview(fleet, new Map(), NOW, { step: 0 })?.kind).toBe('prune'); // nothing to spawn: falls through
     expect(planReview(fleet, new Map(), NOW, false)?.kind).toBe('prune');
+    // After a step runs, the next forced review starts at the step after it.
+    expect(nextForcedStep({ kind: 'prune', label: 'x', reason: '' }, 0)).toBe(2);
+    expect(nextForcedStep(null, 4)).toBe(5);
   });
 });
 
@@ -130,5 +133,37 @@ describe('agent tick decisions', () => {
     // Never takes the fleet's own offers; specialists stay in their family.
     expect(decideTake({ family: 'all', margin: 0.05, maxPot: 10 }, { ...base, offerer: { ...base.offerer, address: '0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C' } }, view, NOW, 5_000_000n, 100, fleetAddrs, '0x1')).toBeNull();
     expect(decideTake({ family: 'head-to-head', margin: 0.05, maxPot: 10 }, base, view, NOW, 5_000_000n, 100, fleetAddrs, '0x1')).toBeNull();
+  });
+
+  it('side-bets only where the source allows it, against a lopsided pool', () => {
+    const offer: Offer = {
+      id: 'o-3',
+      template: 'above-below',
+      params: { template: 'above-below', feed: 'ETH/USD', lineCents: 145_000, side: 'above' },
+      offerer: { ensName: 'maya.odds-zzcvgh.eth', address: '0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000', kind: 'person' },
+      offererStake: '1000000',
+      takerStake: '1000000',
+      deadline: NOW + 30 * 60_000,
+      expiresAt: NOW,
+      status: 'taken',
+      createdAt: NOW - 60_000,
+    };
+    const bet: Bet = {
+      id: 'b-12',
+      offer,
+      taker: { ensName: 'leo.odds-zzcvgh.eth', address: '0x0000000000000000000000000000000000000002', kind: 'person' },
+      startAt: NOW + 15_000,
+      deadline: NOW + 30 * 60_000,
+      sideCloseAt: NOW + 15 * 60_000,
+      status: 'live',
+    };
+    const pool = { betId: 'b-12', yesTotal: '2000000', noTotal: '0', entries: [] };
+    const s = { family: 'all' as const, margin: 0.04, maxPot: 10 };
+    const d = decideSide(s, bet, pool, view, NOW, 5_000_000n, 100, '0x09bFC6Ad4E4E8aE04c8624797163581AE92F4d8C', undefined)!;
+    expect(d.onYes).toBe(false);
+    expect(d.amount).toBeGreaterThanOrEqual(500_000n);
+    expect(d.reason).toMatch(/^Side bet \$[\d.]+ on "ETH ends below \$1,450" \(b-12\): the crowd has \$2 on yes and \$0 on no/);
+    const touchBet = { ...bet, offer: { ...offer, template: 'touch' as const, params: { template: 'touch' as const, feed: 'ETH/USD', lineCents: 145_000, direction: 'up' as const } } };
+    expect(decideSide(s, touchBet, pool, view, NOW, 5_000_000n, 100, '0x1', undefined)).toBeNull();
   });
 });

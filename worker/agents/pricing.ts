@@ -303,8 +303,8 @@ export function fairYes(params: OfferParams, seconds: number, view: MarketView, 
 // ---- probabilities to money --------------------------------------------------------
 
 const CENT = 10_000n;
-/** Smallest stake either side may have. */
-export const MIN_STAKE = 100_000n; // $0.10
+/** Smallest stake either side may have (OddsBook's MIN_TAKE / minimum offer stake: $0.50). */
+export const MIN_STAKE = 500_000n;
 
 export interface Stakes {
   offererStake: bigint;
@@ -317,7 +317,7 @@ export interface Stakes {
  * the loser's stake). Solving p*T*(1-f) - (1-p)*O = m*(O+T) for O with
  * O + T = pot gives O = pot * (p*(1-f) - m) / (1 - p*f). The offerer's stake
  * is rounded down to whole cents (in the agent's favour). Null when the price
- * leaves either side under MIN_STAKE.
+ * leaves either side under MIN_STAKE ($0.50).
  */
 export function offerStakes(p: number, margin: number, pot: bigint, feeBps = 100): Stakes | null {
   if (!(p > 0 && p < 1) || pot <= 0n) return null;

@@ -16,7 +16,7 @@ import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
 import { IDENTITY_REGISTRY, PROVISION_STEPS, provisionStep, registryState, renewLease, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
-import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextLabel, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
+import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, nextLabel, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
 import { PriceHistory } from '../agents/history';
 import { formatSettings, parseSettings, registrationFile, type AgentSettings } from '../agents/records';
 import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, agentContext, familyOf, fullName } from '../agents/roster';
@@ -697,7 +697,7 @@ export class Agents extends DurableObject<Env> {
     const plan = planReview(members, demand, now(), forced ? { step } : false);
     if (forced) {
       this.setMeta('force', '0');
-      this.setMeta('forced', String(step + 1));
+      this.setMeta('forced', String(nextForcedStep(plan, step)));
     }
     if (!plan) {
       if (forced) await this.act(HOUSE_LABEL, 'review', 'Reviewed the fleet: nothing to spawn, prune or copy right now.');

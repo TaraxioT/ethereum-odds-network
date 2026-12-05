@@ -7,7 +7,7 @@ import { describeClaim, describeOtherSide, shortName } from '../../core/describe
 import { feedByLabel, isMarketOpen } from '../../core/feeds';
 import { formatUsd, stakeToWin } from '../../core/money';
 import type { Bet, Offer, OfferParams, SidePool } from '../../core/types';
-import { bestSideBet, fairYes, fallbackSigma, niceLineCents, offerStakes, takerEdge, type MarketView, type Stakes } from './pricing';
+import { bestSideBet, fairYes, fallbackSigma, MIN_STAKE, niceLineCents, offerStakes, takerEdge, type MarketView, type Stakes } from './pricing';
 import type { AgentSettings, Family } from './records';
 import { familyOf } from './roster';
 
@@ -263,8 +263,10 @@ export function decideTake(
   if (potOf(amount) > potCap) amount = (potCap * tRem) / (tRem + oRem);
   if (amount > budget) amount = budget;
   amount = (amount / CENT) * CENT;
+  // A partial take must leave either nothing or at least the minimum for the next taker.
+  if (amount < tRem && tRem - amount < MIN_STAKE) amount = tRem - MIN_STAKE;
   const slice = (amount * oRem) / tRem;
-  if (amount < CENT * 10n || slice < CENT) return null;
+  if (amount < MIN_STAKE || slice < CENT) return null;
   // What the taker's side is worth at current prices: its chance times the pot it would win.
   const worth = BigInt(Math.round(((1 - p) * Number(amount + slice)) / Number(CENT))) * CENT;
   const reason = `Took the other side of ${shortName(o.offerer.ensName)}'s "${describeClaim(o.params)}": put in ${formatUsd(amount)} to win ${formatUsd(amount + slice)}; at current prices that side is worth about ${formatUsd(worth)}.`;
@@ -299,6 +301,8 @@ export function decideSide(
   startPrices: Record<string, number> | undefined,
 ): SideDecision | null {
   if (bet.status !== 'live' || bet.sideCloseAt - now < 20_000) return null;
+  // The touch source refuses side bets on touch and big-move bets (they can be decided early).
+  if (bet.offer.params.template === 'touch' || bet.offer.params.template === 'big-move') return null;
   const me = self.toLowerCase();
   if (bet.offer.offerer.address.toLowerCase() === me || bet.taker.address.toLowerCase() === me) return null;
   if (!familyMatches(settings, bet.offer.params)) return null;

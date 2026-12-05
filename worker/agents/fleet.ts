@@ -140,6 +140,12 @@ export function planReview(members: MemberView[], demand: Map<Family, number>, n
   return null;
 }
 
+/** The forced-review step to run after `plan`: the one following it in spawn → prune → copy. */
+export function nextForcedStep(plan: Plan | null, step: number): number {
+  if (!plan) return step + 1;
+  return { spawn: 1, prune: 2, copy: 0 }[plan.kind];
+}
+
 /** Label stem for a spawn or a copy. */
 export function stemFor(plan: SpawnPlan | CopyPlan): string {
   return plan.kind === 'spawn' ? FAMILY_LABEL[plan.family] : plan.from.replace(/-\d+$/, '');

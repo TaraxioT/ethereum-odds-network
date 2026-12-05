@@ -33,6 +33,11 @@ export const oddsBookAbi = [
         "name": "hookGas",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "minTake",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "nonpayable"
@@ -72,6 +77,19 @@ export const oddsBookAbi = [
         "name": "",
         "type": "uint16",
         "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MIN_TAKE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -698,6 +716,30 @@ export const oddsBookAbi = [
   },
   {
     "type": "function",
+    "name": "settleMany",
+    "inputs": [
+      {
+        "name": "betIds",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "proof",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "settled",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "sideBet",
     "inputs": [
       {
@@ -1282,6 +1324,16 @@ export const oddsBookAbi = [
   },
   {
     "type": "error",
+    "name": "MismatchedBets",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NoSideBets",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotChallenged",
     "inputs": []
   },
@@ -1401,6 +1453,16 @@ export const oddsBookAbi = [
   },
   {
     "type": "error",
+    "name": "StakeTooSmall",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TakeTooSmall",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ZeroAddress",
     "inputs": []
   }
@@ -1458,6 +1520,25 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "function",
+    "name": "accountOfName",
+    "inputs": [
+      {
+        "name": "nameHash",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "link",
     "inputs": [
       {
@@ -1499,6 +1580,19 @@ export const ensRecordHookAbi = [
         "name": "dnsName",
         "type": "bytes",
         "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "linker",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -1640,6 +1734,19 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "function",
+    "name": "setLinker",
+    "inputs": [
+      {
+        "name": "linker_",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "sync",
     "inputs": [
       {
@@ -1704,6 +1811,19 @@ export const ensRecordHookAbi = [
         "type": "bytes",
         "indexed": false,
         "internalType": "bytes"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "LinkerSet",
+    "inputs": [
+      {
+        "name": "linker",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -1786,6 +1906,21 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "error",
+    "name": "AlreadyLinked",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NameTaken",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "NotLinker",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "OnlyBook",
     "inputs": []
   },
@@ -1836,6 +1971,11 @@ export const pythHeadToHeadSourceAbi = [
         "name": "grace",
         "type": "uint64",
         "internalType": "uint64"
+      },
+      {
+        "name": "noDataDelay",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "nonpayable"
@@ -1856,6 +1996,19 @@ export const pythHeadToHeadSourceAbi = [
   {
     "type": "function",
     "name": "GRACE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "NO_DATA_DELAY",
     "inputs": [],
     "outputs": [
       {
@@ -1934,6 +2087,19 @@ export const pythHeadToHeadSourceAbi = [
     "stateMutability": "nonpayable"
   },
   {
+    "type": "function",
+    "name": "sideBetsAllowed",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
     "type": "event",
     "name": "Funded",
     "inputs": [
@@ -1990,6 +2156,11 @@ export const pythAtTimeSourceAbi = [
       },
       {
         "name": "grace",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "noDataDelay",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -2064,6 +2235,19 @@ export const pythAtTimeSourceAbi = [
   {
     "type": "function",
     "name": "GRACE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "NO_DATA_DELAY",
     "inputs": [],
     "outputs": [
       {
@@ -2155,6 +2339,19 @@ export const pythAtTimeSourceAbi = [
     "stateMutability": "nonpayable"
   },
   {
+    "type": "function",
+    "name": "sideBetsAllowed",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
     "type": "event",
     "name": "Funded",
     "inputs": [
@@ -2213,6 +2410,11 @@ export const pythTouchSourceAbi = [
         "name": "grace",
         "type": "uint64",
         "internalType": "uint64"
+      },
+      {
+        "name": "noDataDelay",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "nonpayable"
@@ -2252,6 +2454,19 @@ export const pythTouchSourceAbi = [
         "name": "",
         "type": "uint8",
         "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "NO_DATA_DELAY",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -2348,6 +2563,19 @@ export const pythTouchSourceAbi = [
       }
     ],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "sideBetsAllowed",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "pure"
   },
   {
     "type": "event",

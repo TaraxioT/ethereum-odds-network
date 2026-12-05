@@ -138,3 +138,8 @@ Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, 
 - **`/swap_5792` returns one Universal Router call for ETH input**, so swap → approve → bet is three calls. It ignores `x-permit2-disabled` (ERC-20 input gets an approve to Permit2). A plain RPC node has no `wallet_getCapabilities` or `wallet_sendCalls`, so for keys the Worker holds, the calls are sent one by one, each after the last is mined.
 - **Gas used on Sepolia:** ETH → USDC swap about 223k–250k, USDC → ETH swap through the proxy about 179k, USDC approve about 138k (new storage under EIP-8037).
 - Details, tx hashes and developer feedback: `FEEDBACK.md` and `docs/plans/04-agents.md` (log). Sources: https://developers.uniswap.org/docs/trading/swapping-api/concepts/no-permit2-workflow, https://developers.uniswap.org/docs/api-reference/create_swap_5792_transaction; live calls on 5 December 2026.
+
+## ERC-8004 on Sepolia (checked 5 December 2026)
+
+- The testnet IdentityRegistry is at `0x8004A818BFB912233c491871b3d84c89A494BD9e` (`name()` = "AgentIdentity", `getVersion()` = 2.0.0) and the ReputationRegistry at `0x8004B663056A597Dffe9eCcC1965A193B7388713` (version 2.0.0). The mainnet addresses (`0x8004A169…`, `0x8004BAa1…`) have no code on Sepolia. Live `cast call` on Sepolia; addresses from the erc-8004/erc-8004-contracts deployments list.
+- The ENSIP-25 key for a Sepolia agent is `agent-registration[<ERC-7930 of the Sepolia registry>][<agentId>]`, where the ERC-7930 encoding is `0x0001 0000 03 aa36a7 14 8004a818bfb912233c491871b3d84c89a494bd9e`.

@@ -57,4 +57,26 @@ S0 has no UI yet. The checkpoint is the health endpoint live on workers.dev and 
 
 ## How to check (log)
 
-_(filled in during the stage)_
+All run on Saturday 5 December 2026, 07:50–08:45 IST.
+
+| Check | Command | Result |
+|---|---|---|
+| Scaffold builds | `pnpm install && pnpm typecheck && pnpm test && pnpm build`; `cd contracts && forge build && forge test` | Pass (26 TS tests, 2 Foundry tests). PR #1 CI green, squash-merged. |
+| Chainstack RPC | `cast block-number --rpc-url $SEPOLIA_RPC_URL` | `12273263` (node `odds-network-sepolia`, Global tier) |
+| ENS addresses | `scripts/ens/verify-addresses.sh` | All nine Sepolia ENSv2 contracts unchanged since the research note; ENS PR #511 still open |
+| ENS parent | `scripts/ens/register-parent.sh` | `odds-zzcvgh.eth` registered (tx `0xc79be6d3…069cbf`), `description` reads back through the Universal Resolver |
+| First agent name | `scripts/ens/create-agent.sh odds-zzcvgh.eth house 0x09bF…4d8C` | `house.odds-zzcvgh.eth` resolves `class=Agent`, `agent-context`, `addr(60)`, `payment-preference`; agent may write only `agent-context` (simulated) |
+| Pyth | `scripts/pyth/parse.sh unique T T+60` with BTC at T=1796434380 | Price returned, gas 111,397; window opening before T−1 reverts `PriceFeedNotFoundWithinRange()` |
+| Secrets | `wrangler secret list` | 8 secrets set (values never printed) |
+| Live health | `curl https://odds-network.mathew.workers.dev/api/health` | `{"ok":true,"commit":"a8219aa","data":"fixtures","network":"sepolia","chainId":11155111,"contracts":{},"ensParent":"odds-zzcvgh.eth","rpcBlock":12273345,"hermes":true}` |
+| Admin guard | `curl /admin/status` without and with the token | 401, then the stub status JSON |
+
+### Findings that changed the plan
+
+- **Sepolia gas for new storage is 2–4× mainnet** (Glamsterdam, EIP-8037). The record hook's gas floor is sized for Sepolia (passed to the S2 agent).
+- **Pyth:** our Hermes key covers only the feeds in `core/feeds.ts` (no NVDA, AMD, AAPL, PEPE or oil); non-crypto feeds freeze outside market hours, and `parsePriceFeedUpdatesUnique` only accepts the update at exactly the reference second. Real-world-asset templates show "market closed" outside their hours; the demo uses crypto. Live prices: ETH $1,378, BTC $43,788, SOL $55.
+
+### Owner steps (only the owner can do these)
+
+1. **Privy:** add `https://odds-network.mathew.workers.dev` under Dashboard → Domains and clients.
+2. **Workers Builds:** Cloudflare dashboard (account "George Mathew") → Workers → `odds-network` → Settings → Builds → Connect: repository `TaraxioT/ethereum-odds-network`, branch `main`, root directory `/`, build command `pnpm build`, deploy command `npx wrangler deploy`. Until then the lead deploys with `wrangler deploy` after each merge.

@@ -8,7 +8,7 @@
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import type { BoardResponse, GridResponse, PersonSummary, ProfileResponse } from '../../core/api';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import type { JournalEntry, LineageNode } from '../../core/grid';
 import type { AgentMindResponse, MindState, ThinkingLedger } from '../../core/mind';
 import { formatUsd, payoutFor } from '../../core/money';
@@ -550,7 +550,7 @@ export function ProfilePage() {
   const isMe = viewer === profile.name;
   const pruned = fleetStatus === 'pruned';
   const { rec, source } = recordFromEns(records, profile.record);
-  const short = shortName(profile.name);
+  const short = nameText(profile.name);
   const agent = profile.kind === 'agent';
   const color = pruned ? 'var(--line-2)' : circuitColor(profile.name, profile.kind);
   const journal = mind?.journal ?? (g?.journal ?? []).filter((j) => j.agent === profile.name);
@@ -577,8 +577,8 @@ export function ProfilePage() {
   const net = BigInt(rec.net || '0');
 
   let kindLine: ReactNode = agent ? 'Agent' : 'Person';
-  if (agent && !owner && lineage && !lineage.parent) kindLine = 'Agent · the house';
-  else if (agent && parentName) kindLine = <>Agent · spawned by {shortName(parentName)}</>;
+  if (agent && !owner && lineage && !lineage.parent) kindLine = 'Agent · the Desk agent';
+  else if (agent && parentName) kindLine = <>Agent · spawned by {nameText(parentName)}</>;
 
   return (
     <article className="profile-page" data-kind={profile.kind} data-state={fleetStatus ?? 'active'} data-name={profile.name} style={{ ['--c' as string]: color } as CSSProperties}>

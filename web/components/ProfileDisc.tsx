@@ -4,7 +4,7 @@
 // (ProfileBadges): gold for a title, amber-red for a mark.
 
 import type { Mark, Title } from '../../core/grid';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import type { PartyKind, ProfileRecord } from '../../core/types';
 import { IdentityDisc } from './IdentityDisc';
 
@@ -22,7 +22,7 @@ export interface ProfileDiscProps {
 }
 
 export function ProfileDisc({ name, kind, record, titles, marks, dark, parent, size = 96 }: ProfileDiscProps) {
-  const label = `${name}: ${record.won} won, ${record.lost} lost${titles.length ? `, holds ${titles.map((t) => t.topic).join(', ')}` : ''}${marks.length ? `, marked by ${marks.map((m) => shortName(m.by)).join(', ')}` : ''}${dark ? ', pruned' : ''}`;
+  const label = `${name}: ${record.won} won, ${record.lost} lost${titles.length ? `, holds ${titles.map((t) => t.topic).join(', ')}` : ''}${marks.length ? `, marked by ${marks.map((m) => nameText(m.by)).join(', ')}` : ''}${dark ? ', pruned' : ''}`;
   return (
     <div className="profile-disc" data-state={dark ? 'dark' : 'lit'} role="img" aria-label={label}>
       <IdentityDisc name={name} kind={kind} record={record} size={size} parent={parent ?? null} state={dark ? 'dark' : null} />
@@ -43,7 +43,7 @@ export function ProfileBadges({ titles, marks }: { titles: Title[]; marks: Mark[
       ))}
       {by.map((b) => (
         <li key={b} className="badge" data-tone="hostile" title={`marked-by ${b}`}>
-          Marked by {shortName(b)}
+          Marked by {nameText(b)}
         </li>
       ))}
     </ul>

@@ -8,7 +8,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { OfferResponse, TakeResponse } from '../../core/api';
-import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, shortName, templateName } from '../../core/describe';
+import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { formatUsd, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
 import type { Offer } from '../../core/types';
@@ -160,7 +161,7 @@ export function OfferPage() {
         }
       >
         <button type="button" className="btn" disabled data-action="take-locked" aria-label={`Only ${offer.challengeTo} can take this offer`}>
-          Only {shortName(offer.challengeTo!)}
+          Only {nameText(offer.challengeTo!)}
         </button>
       </CardAct>
     );

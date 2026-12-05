@@ -9,6 +9,7 @@ import { Link } from 'react-router';
 import type { PersonSummary } from '../../core/api';
 import type { Title } from '../../core/grid';
 import { kindOf } from '../lib/circuit';
+import { nameText } from '../lib/names';
 import { recordWords } from '../lib/records';
 import { formatLeft } from '../lib/time';
 import { Card, CardAct, CardQ, CardWho, Stamp } from './Card';
@@ -137,7 +138,7 @@ export function Belt({
             'You hold it. Win the next title match to keep the name.'
           ) : holder ? (
             <>
-              Beat <b>{holder.split('.')[0]}</b> in a title match and the name moves to you.
+              Beat <b>{nameText(holder)}</b> in a title match and the name moves to you.
             </>
           ) : (
             'The first title match winner takes the name.'

@@ -7,7 +7,8 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { GridCallout } from '../../../core/api';
-import { describeOtherSide, describeQuestion, shortName } from '../../../core/describe';
+import { describeOtherSide, describeQuestion } from '../../../core/describe';
+import { nameText } from '../../lib/names';
 import type { Title } from '../../../core/grid';
 import { formatUsd } from '../../../core/money';
 import type { Offer } from '../../../core/types';
@@ -47,7 +48,7 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
   const openToAll = !!offer && offer.status === 'open' && (callout.status === 'expired' || (callout.status === 'open' && !exclusive));
   const state = callout.status === 'open' && !exclusive ? (openToAll ? 'open-to-all' : 'expired') : callout.status;
   const quote = offer ? takeQuote(offer, remaining(offer)) : null;
-  const target = shortName(to);
+  const target = nameText(to);
 
   const facts: FactCell[] = [];
   if (offer && quote) {
@@ -55,7 +56,7 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
     facts.push({ label: viewer === to ? 'You win' : `${target} wins`, value: formatUsd(quote.win), id: 'win' });
     facts.push({ label: 'Settles in', value: <Countdown deadline={offer.deadline} />, id: 'settles' });
     if (exclusive) facts.push({ label: `Only ${target} for`, value: <Countdown deadline={callout.exclusiveUntil} />, tone: 'hostile', id: 'exclusive' });
-    else facts.push({ label: `${shortName(from)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' });
+    else facts.push({ label: `${nameText(from)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' });
   }
 
   const stamp =
@@ -72,7 +73,7 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
     act = <CardAct line={<>{target} declined, in public.</>} />;
   } else if (callout.status === 'accepted') {
     act = (
-      <CardAct line={byOther ? <>Taken by {shortName(takenBy!)} after the window. The bet is live.</> : <>{target} accepted. The bet is live.</>}>
+      <CardAct line={byOther ? <>Taken by {nameText(takenBy!)} after the window. The bet is live.</> : <>{target} accepted. The bet is live.</>}>
         {betId ? (
           <Link className="btn" data-tone="quiet" to={`/bet/${betId}`} data-action="open-bet" aria-label={`Watch the bet between ${from} and ${byOther ? takenBy : to}`}>
             Watch the bet

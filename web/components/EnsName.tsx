@@ -1,23 +1,36 @@
-// An ENS name: the label in its owner's identity colour, the parent in the
-// quietest text colour. Barlow Semi Condensed, never Michroma (names overflow).
-// Links to the name's profile.
+// An ENS name, shown as the real name and nothing else: the name's own part
+// ("versus.agent", "eth-wicks.targets.agent", "maya") bright in its owner's
+// identity colour, the shared parent (".oddsdesk.eth") in the quietest text
+// colour. Barlow Semi Condensed, never Michroma (names overflow). Links to the
+// name's profile.
 
-import type { CSSProperties } from 'react';
+import { Fragment, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import type { PartyKind } from '../../core/types';
 import { circuitColor, kindOf } from '../lib/circuit';
+import { nameParts } from '../lib/names';
 
 export function EnsName({ name, link = true, kind, plain }: { name: string; link?: boolean; kind?: PartyKind; /** No identity colour (e.g. inside a filled button). */ plain?: boolean }) {
-  const i = name.indexOf('.');
-  const label = i < 0 ? name : name.slice(0, i);
-  const rest = i < 0 ? '' : name.slice(i);
+  const { own, parent } = nameParts(name);
+  const labels = own.split('.');
   const style = plain ? undefined : ({ ['--name-c' as string]: circuitColor(name, kind ?? kindOf(name)) } as CSSProperties);
   const body = (
     <>
-      <span className="ens-label">{label}</span>
+      <span className="ens-label">
+        {labels.map((l, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <>
+                .<wbr />
+              </>
+            )}
+            {l}
+          </Fragment>
+        ))}
+      </span>
       {/* a break opportunity: the parent may drop to its own line, the name is never cut */}
       <wbr />
-      <span className="ens-parent">{rest}</span>
+      {parent && <span className="ens-parent">.{parent}</span>}
     </>
   );
   if (!link) {

@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { FleetAgent, FleetResponse, PersonSummary } from '../../core/api';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import type { LineageNode } from '../../core/grid';
 import type { LineageResponse } from '../../core/mind';
 import { formatUsd } from '../../core/money';
@@ -308,14 +308,14 @@ export function FamilyTree({ people }: { people: Record<string, PersonSummary> }
         <p className="fleet-rule">{ready ? fleet.value.rule : 'A specialist is spawned when a template family has enough demand.'}</p>
         {ready && (
           <p className="family-counts num">
-            {[`${counts.alive} alive`, counts.below > 0 ? `${counts.below} below the keep line` : null, `${counts.pruned} pruned`, house ? `house bankroll ${formatUsd(house.bankroll)}` : null]
+            {[`${counts.alive} alive`, counts.below > 0 ? `${counts.below} below the keep line` : null, `${counts.pruned} pruned`, house ? `Desk agent bankroll ${formatUsd(house.bankroll)}` : null]
               .filter(Boolean)
               .join(' · ')}
           </p>
         )}
         {ready && <p className="family-bar">{fleet.value.bar}</p>}
         {me?.testLogin && (
-          <button type="button" className="btn btn-small" data-tone="quiet" data-action="fleet-tick" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Run the house agent's review now: spawn or prune one specialist" onClick={tick}>
+          <button type="button" className="btn btn-small" data-tone="quiet" data-action="fleet-tick" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Run the Desk agent's review now: spawn or prune one specialist" onClick={tick}>
             {busy ? 'Reviewing' : 'Run the review now'}
           </button>
         )}

@@ -7,7 +7,7 @@ import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import type { TakeResponse } from '../../core/api';
 import { formatUsd } from '../../core/money';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import type { Bet, Offer } from '../../core/types';
 import { ApiError } from '../lib/api';
 import { remaining, takeQuote, usdUnits } from '../lib/bets';
@@ -88,7 +88,7 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
 
   if (blocked) return <p className="card-note">{blocked}</p>;
   return (
-    <div className="back-fade" role="group" aria-label={`Side-bet on ${shortName(offerer)} vs ${shortName(taker)}`}>
+    <div className="back-fade" role="group" aria-label={`Side-bet on ${nameText(offerer)} vs ${nameText(taker)}`}>
       <TxButton progress={back.progress} action="back" label={`Back ${offerer}: side-bet $${dollars} on yes`} onClick={() => side('yes')} className="react-button" tone="back" data={{ side: 'yes', bet: bet.id }} block>
         Back <b className="num">${dollars}</b>
       </TxButton>
@@ -103,6 +103,6 @@ export function BackFade({ bet, blocked, onDone, dollars = 1 }: { bet: Bet; bloc
 export function sideBetWords(viewer: string, side: 'yes' | 'no', offerer: string, taker: string, dollars: number | string): string {
   const amount = typeof dollars === 'number' ? `$${dollars}` : dollars;
   return side === 'yes'
-    ? `${shortName(viewer)} backs ${shortName(offerer)} with ${amount}.`
-    : `${shortName(viewer)} fades ${shortName(offerer)} with ${amount}, siding with ${shortName(taker)}.`;
+    ? `${nameText(viewer)} backs ${nameText(offerer)} with ${amount}.`
+    : `${nameText(viewer)} fades ${nameText(offerer)} with ${amount}, siding with ${nameText(taker)}.`;
 }

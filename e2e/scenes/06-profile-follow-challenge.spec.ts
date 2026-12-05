@@ -7,7 +7,7 @@ import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConso
 test('profile: mind, ENS records, follow, challenge', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
-  await signIn(page, 1, `/${name('pairs')}`);
+  await signIn(page, 1, `/${name('versus')}`);
 
   const profile = page.locator('.profile-page');
   await expect(profile).toHaveAttribute('data-kind', 'agent');
@@ -23,7 +23,7 @@ test('profile: mind, ENS records, follow, challenge', async ({ page }) => {
   await expect(charter).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('.charter-text')).toBeVisible();
   await page.locator('[data-action="tab"][data-tab="rivals"]').click();
-  await expect(page.locator('.rival').first()).toContainText('touch');
+  await expect(page.locator('.rival').first()).toContainText('targets.agent');
 
   // The disc's Records tab: the record list is labelled with the ENS keys.
   await page.locator('[data-action="tab"][data-tab="records"]').click();
@@ -41,27 +41,27 @@ test('profile: mind, ENS records, follow, challenge', async ({ page }) => {
   expect(raw).toContain(`won=${await head.getAttribute('data-won')}`);
   expect(raw).toContain(`lost=${await head.getAttribute('data-lost')}`);
   await page.locator('[data-action="tab"][data-tab="lineage"]').click();
-  await expect(page.locator('.lineage .lin-parent')).toContainText(name('house'));
+  await expect(page.locator('.lineage .lin-parent')).toContainText(name('agent'));
   await expectNoSidewaysScroll(page);
 
   // Follow.
   const follow = page.locator('[data-action="follow"]');
-  await expect(follow).toHaveAttribute('aria-label', `Follow ${name('pairs')}`);
+  await expect(follow).toHaveAttribute('aria-label', `Follow ${name('versus')}`);
   await follow.click();
-  await expect(announcer(page)).toContainText(`Following ${name('pairs')}`);
+  await expect(announcer(page)).toContainText(`Following ${name('versus')}`);
   await expect(page.locator('[data-action="unfollow"]')).toHaveAttribute('data-state', 'following');
   await expect(page.locator('.name-list').first()).toContainText(name('maya'));
 
-  // Challenge: the composer opens with pairs picked.
-  await page.goto(`/${name('pairs')}`);
+  // Challenge: the composer opens with versus.agent picked.
+  await page.goto(`/${name('versus')}`);
   await page.locator('[data-action="challenge"]').click();
   await expect(page).toHaveURL(/\/new\?challengeTo=/);
-  await expect(page.locator('.challenge-banner')).toContainText(name('pairs'));
-  await expect(page.locator(`[data-action="challenge-name"][data-name="${name('pairs')}"]`)).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('.challenge-banner')).toContainText(name('versus'));
+  await expect(page.locator(`[data-action="challenge-name"][data-name="${name('versus')}"]`)).toHaveAttribute('aria-checked', 'true');
   const post = page.locator('[data-action="post-offer"]');
-  await expect(post).toHaveAttribute('aria-label', new RegExp(`a challenge to ${name('pairs').replace(/\./g, '\\.')}`));
+  await expect(post).toHaveAttribute('aria-label', new RegExp(`a challenge to ${name('versus').replace(/\./g, '\\.')}`));
   await post.click();
-  await expect(announcer(page)).toContainText(`Challenge sent to ${name('pairs')}`);
+  await expect(announcer(page)).toContainText(`Challenge sent to ${name('versus')}`);
   await expect(page).toHaveURL(/\/offer\/o-\d+/);
   expect(errors).toEqual([]);
 });

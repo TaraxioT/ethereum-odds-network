@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { FollowResponse, ReactResponse } from '../../core/api';
-import { shortName } from '../../core/describe';
+import { nameText } from '../lib/names';
 import { ApiError, postJson } from '../lib/api';
 import { signInHref, useSession } from '../lib/session';
 import { announce } from './Announcer';
@@ -136,7 +136,7 @@ export function ShareToX({ text, url, label }: { text: string; url: string; labe
 export function shareText(a: { viewer: string | null; offerer: string; taker: string; claim: string; other: string; when: string; offererStake: string; takerStake: string; pot: string }): string {
   if (a.viewer === a.taker) return `I'm betting ${a.other} ${a.when}: stake ${a.takerStake} to win ${a.pot} vs ${a.offerer}`;
   if (a.viewer === a.offerer) return `I'm betting ${a.claim} ${a.when}: stake ${a.offererStake} to win ${a.pot} vs ${a.taker}`;
-  return `${shortName(a.offerer)} vs ${shortName(a.taker)}: ${a.claim} ${a.when}? Side-bet with the crowd`;
+  return `${nameText(a.offerer)} vs ${nameText(a.taker)}: ${a.claim} ${a.when}? Side-bet with the crowd`;
 }
 
 export function CopyField({ value, label, action, display }: { value: string; label: string; action: string; display?: string }) {

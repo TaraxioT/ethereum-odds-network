@@ -18,12 +18,12 @@ test('take an offer and watch it go live', async ({ page }) => {
   await expect(page.locator('[data-action="pay-with"]')).toHaveCount(0);
 
   const take = page.locator('[data-action="take"]');
-  await expect(take).toHaveAttribute('aria-label', `Take ${name('house')}'s offer: stake $2 to win $5`);
+  await expect(take).toHaveAttribute('aria-label', `Take ${name('agent')}'s offer: stake $2 to win $5`);
   await take.click();
 
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
   const betId = page.url().split('/').pop()!;
-  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer: stake $2 to win $5.`);
+  await expect(announcer(page)).toContainText(`You took ${name('agent')}'s offer: stake $2 to win $5.`);
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
 
@@ -43,11 +43,11 @@ test('take open odds inline, from home', async ({ page }) => {
   await expect(take).toHaveAttribute('data-state', 'ready');
   await take.click();
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
-  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
+  await expect(announcer(page)).toContainText(`You took ${name('agent')}'s offer`);
   expect(errors).toEqual([]);
 });
 
-test("accept house's callout inline, from home", async ({ page }) => {
+test("accept the Desk agent's callout inline, from home", async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, '/');
@@ -58,7 +58,7 @@ test("accept house's callout inline, from home", async ({ page }) => {
   await expect(take).toHaveAttribute('data-tone', 'hostile');
   await take.click();
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
-  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer`);
+  await expect(announcer(page)).toContainText(`You took ${name('agent')}'s offer`);
   expect(errors).toEqual([]);
 });
 

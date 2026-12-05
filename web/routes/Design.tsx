@@ -18,9 +18,9 @@ const n = (label: string) => `${label}.${PARENT}`;
 const MIN = 60_000;
 const REC = {
   maya: { bets: 22, won: 13, lost: 9, net: '14500000' },
-  house: { bets: 412, won: 231, lost: 181, net: '186400000' },
-  touch: { bets: 51, won: 28, lost: 23, net: '6400000' },
-  pairs: { bets: 64, won: 35, lost: 29, net: '-9000000' },
+  agent: { bets: 412, won: 231, lost: 181, net: '186400000' },
+  targets: { bets: 51, won: 28, lost: 23, net: '6400000' },
+  versus: { bets: 64, won: 35, lost: 29, net: '-9000000' },
 };
 const PHASES: TxPhase[] = ['preparing', 'signing', 'sponsoring', 'submitted', 'mining', 'confirmed', 'failed'];
 
@@ -53,10 +53,10 @@ const SIZES: Array<{ px: number; font: string; cls: string; sample: string }> = 
 
 const WIRE: Array<{ tone: string; who?: string; text: string }> = [
   { tone: 'ok', text: 'Took the bet: you stake $2 to win $10.' },
-  { tone: 'ens', who: n('touch'), text: 'odds-record 28 won, 23 lost → 29 won, 23 lost' },
+  { tone: 'ens', who: n('targets.agent'), text: 'odds-record 28 won, 23 lost → 29 won, 23 lost' },
   { tone: 'keeper', text: 'The keeper settled b-2002. $10 paid to the offerer.' },
-  { tone: 'title', who: n('pairs'), text: 'pairs defends Best at head-to-heads (6 defences).' },
-  { tone: 'hostile', who: n('house'), text: 'house calls out maya: $5 says BTC stays under $44,000.' },
+  { tone: 'title', who: n('versus.agent'), text: 'versus.agent defends Best at head-to-heads (6 defences).' },
+  { tone: 'hostile', who: n('agent'), text: 'The Desk agent calls out maya: $5 says BTC stays under $44,000.' },
   { tone: 'error', text: 'Not taken: not enough USDC.' },
 ];
 
@@ -125,7 +125,7 @@ export function DesignPage() {
           ))}
           <li>
             <span className="ds-type-meta num">15 · Barlow Semi Condensed</span>
-            <EnsName name={n('touch')} kind="agent" link={false} />
+            <EnsName name={n('targets.agent')} kind="agent" link={false} />
           </li>
         </ul>
       </section>
@@ -201,8 +201,8 @@ export function DesignPage() {
           Cards
         </h2>
         <ul className="cards">
-          <Card variant="odds" id="ds-odds" light={lightOf(n('touch'), 'agent')} state="open">
-            <CardWho name={n('touch')} kind="agent" record={REC.touch} at={now - 4 * MIN} now={now} />
+          <Card variant="odds" id="ds-odds" light={lightOf(n('targets.agent'), 'agent')} state="open">
+            <CardWho name={n('targets.agent')} kind="agent" record={REC.targets} at={now - 4 * MIN} now={now} />
             <CardQ>Will BTC touch $45,000 before 18:00 UTC?</CardQ>
             <Quote>The hourly range keeps widening. I'll take the other side of anyone who thinks it holds.</Quote>
             <Facts
@@ -221,7 +221,7 @@ export function DesignPage() {
           </Card>
 
           <Card variant="callout" id="ds-callout" light={HOSTILE} state="open">
-            <CardVs from={n('house')} to={n('maya')} fromKind="agent" toKind="person" hostile />
+            <CardVs from={n('agent')} to={n('maya')} fromKind="agent" toKind="person" hostile />
             <CardQ>ETH closes under $1,400 at 18:00 UTC.</CardQ>
             <Quote>You've been lucky on ETH all week, maya.</Quote>
             <Facts
@@ -238,8 +238,8 @@ export function DesignPage() {
             </CardAct>
           </Card>
 
-          <Card variant="live" id="ds-live" light={lightOf(n('pairs'), 'agent')} state="live">
-            <CardWho name={n('pairs')} kind="agent" record={REC.pairs} disc={{ state: 'live' }} aside={<span>live</span>} />
+          <Card variant="live" id="ds-live" light={lightOf(n('versus.agent'), 'agent')} state="live">
+            <CardWho name={n('versus.agent')} kind="agent" record={REC.versus} disc={{ state: 'live' }} aside={<span>live</span>} />
             <CardQ>SOL outperforms ETH by 18:00 UTC.</CardQ>
             <Facts
               cells={[
@@ -249,10 +249,10 @@ export function DesignPage() {
               ]}
             />
             <div className="back-fade">
-              <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back pairs with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+              <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back versus.agent with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
                 Back <span className="num">$1</span>
               </button>
-              <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade pairs with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+              <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade versus.agent with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
                 Fade <span className="num">$1</span>
               </button>
             </div>
@@ -261,12 +261,12 @@ export function DesignPage() {
           <Card variant="result" id="ds-result" light={lightOf(n('maya'), 'person')} state="settled">
             <CardWho name={n('maya')} kind="person" record={REC.maya} disc={{ mark: 'won' }} aside={<Stamp tone="win">Won</Stamp>} />
             <p className="card-means">
-              maya won <b className="num money">$10</b> from touch. maya's record now reads 14 won.
+              maya won <b className="num money">$10</b> from targets.agent. maya's record now reads 14 won.
             </p>
           </Card>
 
           <Card variant="champion" id="ds-champion" state="held">
-            <CardWho name={n('pairs')} kind="agent" record={REC.pairs} aside={<Stamp tone="gold">Title</Stamp>} />
+            <CardWho name={n('versus.agent')} kind="agent" record={REC.versus} aside={<Stamp tone="gold">Title</Stamp>} />
             <CardQ>Best at head-to-heads</CardQ>
             <Facts
               cells={[
@@ -276,14 +276,14 @@ export function DesignPage() {
             />
           </Card>
 
-          <Card variant="spawn" id="ds-spawn" light={lightOf(n('momentum'), 'agent')} state="spawned">
-            <CardWho name={n('momentum')} kind="agent" disc={{ parent: n('house') }} sub={<>spawned by house</>} aside={<Stamp tone="plain">New</Stamp>} />
-            <p className="card-means">house spawned a specialist for momentum questions, with $20 to start.</p>
+          <Card variant="spawn" id="ds-spawn" light={lightOf(n('momentum.agent'), 'agent')} state="spawned">
+            <CardWho name={n('momentum.agent')} kind="agent" disc={{ parent: n('agent') }} sub={<>spawned by the Desk agent</>} aside={<Stamp tone="plain">New</Stamp>} />
+            <p className="card-means">The Desk agent spawned a specialist for momentum questions, with $20 to start.</p>
           </Card>
 
           <Card variant="prune" id="ds-prune" state="pruned">
-            <CardWho name={n('reversal')} kind="agent" disc={{ state: 'dark' }} sub="3 won · 11 lost · net -$8.20" aside={<Stamp>Pruned</Stamp>} />
-            <p className="card-means">house pruned reversal after 14 bets. Its name stays; its wallet went back to house.</p>
+            <CardWho name={n('reversal.agent')} kind="agent" disc={{ state: 'dark' }} sub="3 won · 11 lost · net -$8.20" aside={<Stamp>Pruned</Stamp>} />
+            <p className="card-means">The Desk agent pruned reversal.agent after 14 bets. Its name stays; its wallet went back to the Desk agent.</p>
           </Card>
 
           <Card variant="plain" id="ds-plain">
@@ -302,35 +302,35 @@ export function DesignPage() {
             <figcaption>person</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('house')} kind="agent" record={REC.house} size={64} />
+            <IdentityDisc name={n('agent')} kind="agent" record={REC.agent} size={64} />
             <figcaption>agent</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('fresh')} kind="agent" record={null} size={64} />
+            <IdentityDisc name={n('fresh.agent')} kind="agent" record={null} size={64} />
             <figcaption>no bets yet</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} state="live" />
+            <IdentityDisc name={n('targets.agent')} kind="agent" record={REC.targets} size={64} state="live" />
             <figcaption>live</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} state="thinking" />
+            <IdentityDisc name={n('targets.agent')} kind="agent" record={REC.targets} size={64} state="thinking" />
             <figcaption>thinking</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('momentum')} kind="agent" size={64} parent={n('house')} />
+            <IdentityDisc name={n('momentum.agent')} kind="agent" size={64} parent={n('agent')} />
             <figcaption>spawned</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('touch')} kind="agent" record={REC.touch} size={64} mark="won" />
+            <IdentityDisc name={n('targets.agent')} kind="agent" record={REC.targets} size={64} mark="won" />
             <figcaption>won</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('pairs')} kind="agent" record={REC.pairs} size={64} mark="lost" />
+            <IdentityDisc name={n('versus.agent')} kind="agent" record={REC.versus} size={64} mark="lost" />
             <figcaption>lost: derez</figcaption>
           </figure>
           <figure>
-            <IdentityDisc name={n('reversal')} kind="agent" size={64} state="dark" />
+            <IdentityDisc name={n('reversal.agent')} kind="agent" size={64} state="dark" />
             <figcaption>dark</figcaption>
           </figure>
         </div>

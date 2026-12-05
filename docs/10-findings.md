@@ -121,3 +121,10 @@ Sources: https://blog.ethereum.org/2026/09/17/glamsterdam-testnet-announcement, 
 - **Costs on Sepolia:** fee 1 wei per feed in the update blob (2 wei for a SOL+ETH blob). Update size 631 bytes for 1 feed, 959 for 2. Gas for `parsePriceFeedUpdatesUnique` (including the 21k base) is 111,397 for 1 feed and 128,253 for 2.
 - Hermes rate limit: 429 (`retry-after: 45`) after about 30–50 quick requests; the exact limit is **UNVERIFIED**.
 - Sources: https://docs.pyth.network/api-reference/hermes/price-updates-at-time, https://docs.pyth.network/api-reference/hermes/price-updates-in-interval, https://docs.pyth.network/price-feeds/market-hours, https://pyth.substack.com/p/api-access-is-changing; live Hermes and Sepolia `cast` calls on 5 December 2026.
+
+## Contracts on Sepolia (checked 5 December 2026)
+
+- `OddsBook` and its plug-ins are deployed and verified on Sourcify (addresses in `deployments/sepolia.json`). A real 1 USDC against 1 USDC bet was posted, taken and settled with a real Hermes update; `settle` was sized by `eth_estimateGas` (750,425 estimated, 585,981 used) and the hook wrote `odds-record = "v1 bets=1 won=1 lost=0 net=+0.98"` onto `probe.odds-zzcvgh.eth`, read back through the Universal Resolver.
+- **Deploying `OddsBook` on Sepolia used 20,806,382 gas**, more than the 16,777,216 per-transaction cap of EIP-7825, and Sepolia accepted it. Forge's own simulation under-sized it, so the deploy used `--gas-estimate-multiplier 1000`. **UNVERIFIED for mainnet:** whether the same deploy fits mainnet's rules (mainnet has no EIP-8037, so storage and code deposit cost far less there); check before a mainnet deploy.
+- First-time gas on Sepolia: about 969k for `postOffer` and 563k for `take` (about 250k and 168k under mainnet gas rules), because of EIP-8037.
+- `HOOK_GAS` is a constructor value, 500,000 on Sepolia. A test finds the smallest gas limit at which `settle` succeeds; at that limit the record is written, and one gas less reverts the whole settle.

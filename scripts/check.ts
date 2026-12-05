@@ -482,6 +482,28 @@ async function cmdTitles(): Promise<void> {
   }
 }
 
+// ---- any name -----------------------------------------------------------------------------
+
+async function cmdWho(name?: string): Promise<void> {
+  if (!name) throw new Error('usage: check.ts who <ens name>');
+  await loadNames();
+  const full = name.includes('.') ? name : `${name}.${SEPOLIA.ensParent}`;
+  const [addr, exp] = await Promise.all([ensAddr(full), expiryOf(full)]);
+  console.log(`${full}  ${ENSAPP(full)}  page ${PAGE(`/${full}`)}`);
+  if (!addr) return console.log('  does not resolve');
+  const [usdc, eth] = await Promise.all([pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] }), pc.getBalance({ address: addr })]);
+  console.log(`  address ${addr}  ${ADDR(addr)}`);
+  console.log(`  USDC ${usd(usdc)}   ETH ${Number(formatEther(eth)).toFixed(4)}   lease ${exp === null ? 'n/a' : when(exp)}`);
+  for (const key of ['odds-record', 'class', 'agent-context', 'agent-endpoint[mcp]', 'marked-by']) {
+    const v = await ensText(full, key);
+    if (v) console.log(`  ${key.padEnd(20)} ${JSON.stringify(v.length > 110 ? `${v.slice(0, 110)}…` : v)}`);
+  }
+  const accts = await ensData(full, 'accounts[11155111]');
+  if (accts && accts !== '0x') check(accts.toLowerCase().includes(addr.slice(2).toLowerCase()), 'accounts[11155111] lists this address (ENSIP-28)');
+  const pref = await ensData(full, 'payment-preference');
+  if (pref && pref !== '0x') console.log(`  payment-preference   ${pref.toLowerCase().includes(SEPOLIA.usdc.slice(2).toLowerCase()) ? 'USDC on Sepolia' : pref}`);
+}
+
 // ---- one transaction -----------------------------------------------------------------------
 
 async function cmdTx(hash?: string): Promise<void> {
@@ -559,10 +581,10 @@ async function cmdWatch(): Promise<void> {
 // ---- main --------------------------------------------------------------------------------
 
 const [cmd, arg] = process.argv.slice(2);
-const commands: Record<string, (a?: string) => Promise<void>> = { accounts: cmdAccounts, bet: cmdBet, agent: cmdAgent, titles: cmdTitles, tx: cmdTx, watch: cmdWatch };
+const commands: Record<string, (a?: string) => Promise<void>> = { who: cmdWho, accounts: cmdAccounts, bet: cmdBet, agent: cmdAgent, titles: cmdTitles, tx: cmdTx, watch: cmdWatch };
 const fn = cmd ? commands[cmd] : undefined;
 if (!fn) {
-  console.log('usage: pnpm exec tsx scripts/check.ts <accounts | bet [id|latest] | agent <label> | titles | tx <hash> | watch>');
+  console.log('usage: pnpm exec tsx scripts/check.ts <who <name> | accounts | bet [id|latest] | agent <label> | titles | tx <hash> | watch>');
   process.exit(1);
 }
 await fn(arg);

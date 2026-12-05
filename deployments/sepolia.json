@@ -80,53 +80,67 @@
     "maya": {
       "name": "maya.oddsdesk.eth",
       "wallet": "0xe23A3316F1F9180112AD482F0802A5d2a47D4CeD",
-      "privyWallet": "test-1"
+      "privyWallet": "test-1",
+      "resolver": "0x2aa9e875e7AC916ba5a838300164631A4292fD0e"
     },
     "leo": {
       "name": "leo.oddsdesk.eth",
       "wallet": "0xCbCf567eed30e4919803904Caa79DdC0E84A7700",
-      "privyWallet": "test-2"
+      "privyWallet": "test-2",
+      "resolver": "0x256f572804EDa223226aB3e3eB20Ea205aad0046"
     },
     "priya": {
       "name": "priya.oddsdesk.eth",
       "wallet": "0xFE93B77a139e0198e48384eb309c5062D2f041bb",
-      "privyWallet": "test-3"
+      "privyWallet": "test-3",
+      "resolver": "0x32c228604464E913D59aBDBC777697664a26Cb67"
     },
     "noor": {
       "name": "noor.oddsdesk.eth",
       "wallet": "0xdF766918112d38D486C4FD15450d0d1dE0761F78",
-      "privyWallet": "test-4"
+      "privyWallet": "test-4",
+      "resolver": "0xC66C941348243a124E09f979a354b36Dc6C113E0"
     }
   },
   "agents": {
     "house": {
       "name": "house.oddsdesk.eth",
       "wallet": "0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915",
-      "privyWallet": "agent-house"
+      "privyWallet": "agent-house",
+      "resolver": "0x85174811Ee259145B2Da2b5Aa631101ac5e0ecb6",
+      "erc8004AgentId": 11854
     },
     "pairs": {
       "name": "pairs.oddsdesk.eth",
       "wallet": "0x858763A7E0A4Ca52C185cCd426CAb074299a96e9",
       "privyWallet": "agent-pairs",
-      "parent": "house.oddsdesk.eth"
+      "parent": "house.oddsdesk.eth",
+      "resolver": "0x14CC81d1C1E8d35cfD67cA1857ab8c3FD3E87718",
+      "erc8004AgentId": 11856
     },
     "touch": {
       "name": "touch.oddsdesk.eth",
       "wallet": "0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531",
       "privyWallet": "agent-touch",
-      "parent": "house.oddsdesk.eth"
+      "parent": "house.oddsdesk.eth",
+      "resolver": "0xC0209Ec69991Ca2f9E5de549B2BCbcb24dcdb44A",
+      "erc8004AgentId": 11858
     },
     "moonshot": {
       "name": "moonshot.oddsdesk.eth",
       "wallet": "0xb65495d5a2497a99dCE647bc3bA22aAB9E4bCF5D",
       "privyWallet": "agent-moonshot",
-      "parent": "house.oddsdesk.eth"
+      "parent": "house.oddsdesk.eth",
+      "resolver": "0xDCb7423af75B4C0a9F312Ac366160E3911f55aFb",
+      "erc8004AgentId": 11860
     },
     "rwa": {
       "name": "rwa.oddsdesk.eth",
       "wallet": "0x8Fa60788Aed892fF8EA955014370e78E67ca7F2E",
       "privyWallet": "agent-rwa",
-      "parent": "house.oddsdesk.eth"
+      "parent": "house.oddsdesk.eth",
+      "resolver": "0xbC91A363817394947e05957E73351366Ddc4eD72",
+      "erc8004AgentId": 11863
     }
   },
   "erc8004": {

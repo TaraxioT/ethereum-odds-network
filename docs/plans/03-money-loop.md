@@ -233,7 +233,7 @@ ALL SETTLED BY THE KEEPER
 ```
 
 - The history scan on real data for touch bet 2: `301 of 301 seconds in [1796447199, 1796447499] from 6 requests; first crossing 1796447223 at 1407.483234` (the same second the live poll saw); the same window against a $1,500 line finds none.
-- `pnpm typecheck && pnpm test && pnpm build && pnpm e2e` pass; `forge test` 70 passed (1 fork suite skipped without `SEPOLIA_RPC_URL`; with it, 3 fork tests pass); `slither .` reports no high or medium.
+- `pnpm typecheck && pnpm test && pnpm build && pnpm e2e` pass; `forge test` with `SEPOLIA_RPC_URL`: 72 passed, 0 failed (69 local + 3 fork against real Pyth, USDC and the house resolver); e2e 28 passed (fixtures); `slither .` reports no high or medium.
 
 **v1 book** (`0x2380…a363`): the deployed keeper kept settling it until the Worker moves to v2. `pnpm tsx scripts/settle-old-book.ts` (real proofs; touch bets scanned second by second; empty proofs only with no data) found every bet but one settled; **bet 16** (house vs noor, head-to-head, deadline 1796450355 = 06:09 UTC) and a few open offers were not due yet. Run it again after the deploy (it is idempotent), then `pnpm tsx scripts/migrate-v2.ts finish` (a last `carryOver` and revoking the v1 hook's role on every name).
 

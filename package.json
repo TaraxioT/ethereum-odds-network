@@ -14,7 +14,8 @@
     "cf-typegen": "wrangler types --env-file .dev.vars.example --strict-vars=false",
     "cf-typegen:check": "wrangler types --check --env-file .dev.vars.example --strict-vars=false",
     "check:health": "node scripts/check-health.ts",
-    "contracts:test": "cd contracts && forge test"
+    "contracts:test": "cd contracts && forge test",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "react": "^19.3.1",
@@ -24,6 +25,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.72.0",
     "@cloudflare/vitest-plugin": "^1.10.3",
+    "@playwright/test": "1.65.2",
     "@pythnetwork/pyth-sdk-solidity": "4.3.1",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",

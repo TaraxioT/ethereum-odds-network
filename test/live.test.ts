@@ -140,6 +140,8 @@ describe('indexer', () => {
     expect([...seqs].sort((a, b) => a - b)).toEqual(seqs);
     const posted = first.events[0] as EventEnvelope<'offer.posted'>;
     expect(posted.ts).toBe((T0 + 12) * 1000);
+    expect(posted.data).toMatchObject({ txHash: keccak256(toHex('post')), block: 101 });
+    expect(first.events[2]!.data).toMatchObject({ txHash: keccak256(toHex('side')), block: 102 });
     expect(posted.data.offer).toMatchObject({ id: 'o-1', template: 'above-below', offerer: { ensName: NAME, kind: 'agent' }, offererStake: '1000000', takerStake: '1000000', status: 'open' });
     const taken = first.events[1] as EventEnvelope<'offer.taken'>;
     expect(taken.data.bet).toMatchObject({ id: 'b-1', status: 'live', startAt: (T0 + 40) * 1000, deadline: (T0 + 160) * 1000, taker: { ensName: shortAddress(TAKER), kind: 'person' } });

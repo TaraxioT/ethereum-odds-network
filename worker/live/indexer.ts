@@ -107,7 +107,10 @@ export class Indexer {
       const stored: EventEnvelope[] = [];
       this.storage.transactionSync(() => {
         if (this.seen(d.key)) return;
-        for (const e of this.applyOne(d, prep, byTx.get(d.txHash.toLowerCase()) ?? [])) stored.push(this.sink.insert(e));
+        for (const e of this.applyOne(d, prep, byTx.get(d.txHash.toLowerCase()) ?? [])) {
+          const ref = { txHash: d.txHash, block: Number(d.block) };
+          stored.push(this.sink.insert({ ...e, data: e.type === 'challenge.sent' ? e.data : { ...e.data, ...ref } } as NewEvent & { ts: number }));
+        }
         this.sql.exec('INSERT INTO live_seen (key) VALUES (?)', d.key);
       });
       for (const e of stored) this.sink.broadcast(e);

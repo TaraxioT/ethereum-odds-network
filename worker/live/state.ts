@@ -77,17 +77,20 @@ export class LiveState {
   /** One alarm's work. Returns the delay until the next one. Never throws. */
   async tick(now = Date.now()): Promise<number> {
     const errors: string[] = [];
+    const liveBets = () => this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bets WHERE status = 'live'").one().n;
     try {
       await this.indexer.step({ deployBlock: this.deployBlock, now });
     } catch (err) {
       errors.push(`index: ${String(err)}`);
     }
     try {
+      // Keep the trail of a live bet whole even when nobody is watching it.
+      const polling = this.watched(now) || liveBets() > 0;
       const pending = this.pendingBetPrices(now);
-      if (pending && (this.lastWasPoll || !this.watched(now))) {
+      if (pending && (this.lastWasPoll || !polling)) {
         if (this.prices.canRequest(now)) await this.fillBetPrice(pending, now);
         this.lastWasPoll = false;
-      } else if (this.watched(now)) {
+      } else if (polling) {
         await this.prices.poll(now);
         this.lastWasPoll = true;
       }
@@ -100,8 +103,7 @@ export class LiveState {
       errors.push(`names: ${String(err)}`);
     }
     if (errors.length > 0) console.error(JSON.stringify({ msg: 'live tick', errors }));
-    const live = this.sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM bets WHERE status = 'live'").one().n;
-    return this.watched(now) || live > 0 || this.pendingBetPrices(now) ? ACTIVE_EVERY : IDLE_EVERY;
+    return this.watched(now) || liveBets() > 0 || this.pendingBetPrices(now) ? ACTIVE_EVERY : IDLE_EVERY;
   }
 
   // ---- oracle prices at a bet's start and deadline -------------------------

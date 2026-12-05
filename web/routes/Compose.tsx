@@ -1,25 +1,29 @@
-// The offer composer. Everything is picked, nothing is typed: template, asset,
-// level and time as chips and steppers, stakes as "you stake / they stake" in
-// money, expiry, and open to anyone or a challenge to one name.
+// Post odds (the Post tab, D58). Everything is picked, nothing is typed: the
+// kind of bet, the asset, the line and the deadline as chips and steppers, the
+// stakes as "you stake / they stake" in money, how long it stays open, and
+// whether it is open to anyone or a challenge to one name. At the bottom, the
+// odds card exactly as takers will see it, and one filled POST button.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { BoardResponse, FeedInfo, PostOfferRequest, TakeResponse } from '../../core/api';
-import { describeClaim, describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
+import { describeOtherSide, describeQuestion, formatDeadline, formatPrice, shortName, TEMPLATES } from '../../core/describe';
 import { formatUsd, usd } from '../../core/money';
 import type { Offer, OfferParams, TemplateId } from '../../core/types';
 import { announce } from '../components/Announcer';
+import { Card, CardAct, CardQ, CardWho, Facts, type FactCell } from '../components/Card';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { PriceTrail } from '../components/PriceTrail';
-import { ApiError, useLive } from '../lib/api';
-import { useActions } from '../live/actions';
-import { swapWords } from '../live/pay';
 import { TxButton, useTxProgress } from '../components/TxButton';
+import { ApiError, useLive } from '../lib/api';
 import { usdUnits } from '../lib/bets';
+import { circuitColor, rememberKinds } from '../lib/circuit';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
+import { useActions } from '../live/actions';
+import { swapWords } from '../live/pay';
 
 const MINUTE = 60_000;
 const DEADLINES = [15, 30, 60, 120, 360, 1440];
@@ -63,6 +67,18 @@ function Stepper({ label, value, onDown, onUp, downLabel, upLabel, action, disab
   );
 }
 
+/** One numbered section of the composer: a Michroma head, then its pickers. */
+function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
+  return (
+    <fieldset className="step">
+      <legend className="section-head">
+        <span className="step-n num">{n}</span> {title}
+      </legend>
+      {children}
+    </fieldset>
+  );
+}
+
 function AssetChips({ feeds, value, onPick, template, exclude, label, action }: { feeds: FeedInfo[]; value: string; onPick: (s: string) => void; template: TemplateId; exclude?: string; label: string; action: string }) {
   const crypto = feeds.filter((f) => f.assetClass === 'crypto');
   const rwa = feeds.filter((f) => f.assetClass !== 'crypto');
@@ -74,7 +90,7 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
       <button
         key={f.symbol}
         type="button"
-        className="chip asset"
+        className="asset"
         aria-pressed={value === f.symbol}
         disabled={disabled}
         data-action={action}
@@ -85,25 +101,30 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
         onClick={() => onPick(f.symbol)}
       >
         <span>{f.label}</span>
-        <small className="num">{f.marketOpen ? formatPrice(f.symbol, f.price) : 'market closed'}</small>
+        <small className="num">{f.marketOpen ? formatPrice(f.symbol, f.price) : 'closed'}</small>
       </button>
     );
   };
-  const closed = rwa.filter((f) => !f.marketOpen);
+  const closedAll = rwa.length > 0 && rwa.every((f) => !f.marketOpen);
   return (
     <div className="assets">
       <div className="chips" role="group" aria-label={`${label}: crypto`}>
         {crypto.map(chip)}
       </div>
-      <div className="rwa">
-        <span className="rwa-lab">
-          Real-world assets
-          {closed.length === rwa.length && rwa.length > 0 && rwa[0]!.nextOpen && <em> · market closed for the weekend; equities open {nyTime(rwa.find((f) => f.assetClass === 'us-equity')?.nextOpen ?? rwa[0]!.nextOpen)} New York time</em>}
-        </span>
-        <div className="chips" role="group" aria-label={`${label}: real-world assets`}>
-          {rwa.map(chip)}
-        </div>
-      </div>
+      {rwa.length > 0 &&
+        (closedAll ? (
+          <p className="compose-note" data-state="market-closed">
+            Real-world assets ({rwa.map((f) => f.label).join(', ')}) are closed now
+            {rwa[0]!.nextOpen && <>; equities open {nyTime(rwa.find((f) => f.assetClass === 'us-equity')?.nextOpen ?? rwa[0]!.nextOpen)} New York time</>}.
+          </p>
+        ) : (
+          <>
+            <p className="compose-note">Real-world assets</p>
+            <div className="chips" role="group" aria-label={`${label}: real-world assets`}>
+              {rwa.map(chip)}
+            </div>
+          </>
+        ))}
     </div>
   );
 }
@@ -132,10 +153,11 @@ export function ComposePage() {
   const [search] = useSearchParams();
   const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
   const tx = useTxProgress();
-  const live = me?.data === 'live';
 
   useEffect(() => {
-    if (board.state === 'ready') syncClock(board.value.now);
+    if (board.state !== 'ready') return;
+    syncClock(board.value.now);
+    rememberKinds(board.value.people);
   }, [board]);
 
   const feeds = board.state === 'ready' ? board.value.feeds : [];
@@ -182,6 +204,8 @@ export function ComposePage() {
   const question = params ? describeQuestion(params, deadline, now) : '';
   const pot = usd(you + they);
   const others = Object.values(people).filter((p) => p.name !== me?.user?.ensName);
+  const tpl = TEMPLATES.find((t) => t.id === template);
+  const n = template === 'head-to-head' ? 0 : 1;
 
   async function post() {
     if (!params) return;
@@ -210,27 +234,36 @@ export function ComposePage() {
   }
 
   const lineText = (cents: number) => formatPrice(feed, cents / 100);
+  const meName = me?.user?.ensName ?? null;
+  const meKind = me?.user?.kind ?? 'person';
+  const previewFacts: FactCell[] = [
+    { label: 'They stake', value: formatUsd(usd(they)), id: 'stake' },
+    { label: 'They win', value: formatUsd(pot), id: 'win' },
+    { label: 'Settles in', value: minutesLabel(deadlineMin), tone: 'plain', id: 'settles' },
+    { label: 'Pot', value: formatUsd(pot), id: 'pot' },
+  ];
 
   return (
-    <article className="compose-page">
+    <article className="compose-page" data-state={board.state === 'ready' ? 'ready' : board.state}>
       <header className="page-head">
-        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the board">
-          ← Board
-        </Link>
-        <p className="eyebrow">New offer · pick, don't type</p>
-        <h1 aria-live="off">{question || 'Make an offer'}</h1>
+        <h1 className="page-title">Post odds</h1>
+        <p className="page-lede">Pick everything; nothing to type. The card at the bottom is what takers will see.</p>
       </header>
 
       {!loading && !me?.user && (
-        <p className="gate panel">
-          You can build an offer now; <Link to={signInHref()} data-action="open-sign-in" aria-label="Sign in to post offers">sign in</Link> to post it.
+        <p className="compose-gate">
+          You can build odds now;{' '}
+          <Link to={signInHref()} data-action="open-sign-in" aria-label="Sign in to post offers">
+            sign in
+          </Link>{' '}
+          to post them.
         </p>
       )}
 
       {challenge && (
-        <p className="challenge-banner panel" data-state="challenge">
+        <p className="challenge-banner" data-state="challenge">
           <span>
-            Challenging <EnsName name={challenge} />: only they can take this offer.
+            Challenging <EnsName name={challenge} />. Only they can take this.
           </span>
           <button type="button" className="link-button" data-action="clear-challenge" aria-label="Open this offer to anyone instead" onClick={() => setChallenge(null)}>
             Open it to anyone
@@ -238,278 +271,261 @@ export function ComposePage() {
         </p>
       )}
 
-      <div className="compose-grid">
-        <div className="compose-steps">
-          <fieldset className="step">
-            <legend>
-              <span className="num">1</span> What kind of bet
-            </legend>
-            <div className="templates" role="radiogroup" aria-label="Template">
-              {TEMPLATES.map((t) => (
-                <button key={t.id} type="button" role="radio" className="template-card" aria-checked={template === t.id} data-action="pick-template" data-template={t.id} aria-label={`Template: ${t.name}. ${t.blurb}`} onClick={() => setTemplate(t.id)}>
-                  <b>{t.name}</b>
-                  <span>{t.blurb}</span>
-                  <small>{t.example}</small>
-                </button>
-              ))}
-            </div>
-          </fieldset>
+      {board.state === 'error' && (
+        <p className="compose-gate" data-state="error">
+          Prices didn't load: {board.message}.{' '}
+          <button type="button" className="link-button" data-action="retry" aria-label="Load prices again" onClick={board.reload}>
+            Try again
+          </button>
+        </p>
+      )}
 
-          <fieldset className="step">
-            <legend>
-              <span className="num">2</span> {template === 'head-to-head' ? 'Which asset beats which' : 'Which asset'}
-            </legend>
-            {template === 'head-to-head' ? (
-              <>
-                <p className="field-label">Your pick</p>
-                <AssetChips feeds={feeds} value={a} onPick={setA} template={template} exclude={b} label="Your pick" action="pick-asset-a" />
-                <p className="field-label">Beats</p>
-                <AssetChips feeds={feeds} value={b} onPick={setB} template={template} exclude={a} label="Beats" action="pick-asset-b" />
-              </>
-            ) : (
-              <AssetChips feeds={feeds} value={feed} onPick={(s) => { setFeed(s); setK(template === 'touch' ? 2 : k); }} template={template} label="Asset" action="pick-asset" />
-            )}
-          </fieldset>
-
-          {template !== 'head-to-head' && (
-            <fieldset className="step">
-              <legend>
-                <span className="num">3</span> The line
-              </legend>
-              <p className="muted small">
-                {feeds.length > 0 && info(feed) ? (
-                  <>
-                    {info(feed)!.label} is at <b className="num">{formatPrice(feed, current)}</b> now.
-                  </>
-                ) : null}
-              </p>
-              {(template === 'touch' || template === 'above-below') && params && 'lineCents' in params && (
-                <>
-                  {template === 'above-below' && (
-                    <div className="segmented" role="group" aria-label="Side of the line">
-                      <button type="button" aria-pressed={direction === 'above'} data-action="pick-side" data-side="above" aria-label="At or above the line" onClick={() => setDirection('above')}>
-                        At or above
-                      </button>
-                      <button type="button" aria-pressed={direction === 'below'} data-action="pick-side" data-side="below" aria-label="Below the line" onClick={() => setDirection('below')}>
-                        Below
-                      </button>
-                    </div>
-                  )}
-                  <div className="chips" role="group" aria-label="Line presets">
-                    {[-6, -3, -1, 1, 3, 6].map((n) => {
-                      const v = toCents(base + n * step * (current >= 1000 ? 2 : 1));
-                      return (
-                        <button key={n} type="button" className="chip" aria-pressed={toCents(base + k * step) === v} data-action="pick-line" aria-label={`Line at ${lineText(v)}`} onClick={() => setK(Math.round((v / 100 - base) / step))}>
-                          <span className="num">{lineText(v)}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <Stepper
-                    label="Line"
-                    action="line"
-                    value={lineText(params.lineCents)}
-                    onDown={() => setK((x) => (template === 'touch' && x - 1 === 0 ? -1 : x - 1))}
-                    onUp={() => setK((x) => (template === 'touch' && x + 1 === 0 ? 1 : x + 1))}
-                    downLabel={`Lower the line to ${lineText(toCents(base + (k - 1 === 0 && template === 'touch' ? -1 : k - 1) * step))}`}
-                    upLabel={`Raise the line to ${lineText(toCents(base + (k + 1 === 0 && template === 'touch' ? 1 : k + 1) * step))}`}
-                  />
-                </>
-              )}
-              {template === 'range' && params?.template === 'range' && (
-                <>
-                  <div className="chips" role="group" aria-label="Range width">
-                    {[1, 2, 4, 8].map((n) => (
-                      <button key={n} type="button" className="chip" aria-pressed={k2 === n} data-action="pick-range" aria-label={`Range ${lineText(toCents(base - n * step))} to ${lineText(toCents(base + n * step))}`} onClick={() => setK2(n)}>
-                        <span className="num">
-                          ±{formatPrice(feed, n * step)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                  <Stepper
-                    label="Range"
-                    action="range"
-                    value={`${lineText(params.lowCents)} – ${lineText(params.highCents)}`}
-                    onDown={() => setK2((x) => Math.max(1, x - 1))}
-                    onUp={() => setK2((x) => x + 1)}
-                    disabledDown={k2 <= 1}
-                    downLabel="Narrow the range"
-                    upLabel="Widen the range"
-                  />
-                </>
-              )}
-              {template === 'big-move' && (
-                <>
-                  <div className="chips" role="group" aria-label="Move size">
-                    {MOVE_CHIPS.map((m) => (
-                      <button key={m} type="button" className="chip" aria-pressed={moveBps === m} data-action="pick-move" aria-label={`Moves ${m / 100}% either way`} onClick={() => setMoveBps(m)}>
-                        <span className="num">{m / 100}%</span>
-                      </button>
-                    ))}
-                  </div>
-                  <Stepper label="Move size" action="move" value={`${moveBps / 100}%`} onDown={() => setMoveBps((x) => Math.max(25, x - 25))} onUp={() => setMoveBps((x) => Math.min(5000, x + 25))} downLabel="Smaller move" upLabel="Bigger move" />
-                </>
-              )}
-              {template === 'moonshot' && (
-                <>
-                  <div className="chips" role="group" aria-label="How far up">
-                    {MOON_CHIPS.map((m) => (
-                      <button key={m} type="button" className="chip" aria-pressed={moonBps === m} data-action="pick-move" aria-label={`Up ${m / 100}% by the deadline`} onClick={() => setMoonBps(m)}>
-                        <span className="num">+{m / 100}%</span>
-                      </button>
-                    ))}
-                  </div>
-                  <Stepper label="How far up" action="move" value={`+${moonBps / 100}%`} onDown={() => setMoonBps((x) => Math.max(100, x - 100))} onUp={() => setMoonBps((x) => Math.min(10_000, x + 100))} downLabel="Nearer line" upLabel="Farther line" />
-                </>
-              )}
-            </fieldset>
-          )}
-
-          <fieldset className="step">
-            <legend>
-              <span className="num">{template === 'head-to-head' ? 3 : 4}</span> When it's decided
-            </legend>
-            <div className="chips" role="group" aria-label="Deadline">
-              {DEADLINES.map((m) => (
-                <button key={m} type="button" className="chip" aria-pressed={deadlineMin === m} data-action="pick-deadline" aria-label={`Deadline in ${minutesLabel(m)}`} onClick={() => setDeadlineMin(m)}>
-                  <span className="num">{minutesLabel(m)}</span>
-                </button>
-              ))}
-            </div>
-            <Stepper
-              label="Deadline"
-              action="deadline"
-              value={`${formatDeadline(deadline, now)}`}
-              onDown={() => setDeadlineMin((x) => Math.max(15, x - 15))}
-              onUp={() => setDeadlineMin((x) => Math.min(7 * 1440, x + 15))}
-              disabledDown={deadlineMin <= 15}
-              downLabel="Deadline 15 minutes earlier"
-              upLabel="Deadline 15 minutes later"
-            />
-            {closed && (
-              <p className="closed-note" data-state="market-closed">
-                {closed.label} market closed. Pick a crypto asset, or come back {closed.nextOpen ? nyTime(closed.nextOpen) : 'later'} New York time.
-              </p>
-            )}
-          </fieldset>
-
-          <fieldset className="step">
-            <legend>
-              <span className="num">{template === 'head-to-head' ? 4 : 5}</span> The money
-            </legend>
-            <div className="stakes">
-              <div className="stake" data-side="yes">
-                <span className="field-label">You stake</span>
-                <div className="chips" role="group" aria-label="You stake">
-                  {STAKE_CHIPS.map((d) => (
-                    <button key={d} type="button" className="chip" aria-pressed={you === d} data-action="pick-your-stake" aria-label={`You stake $${d}`} onClick={() => setYou(d)}>
-                      <span className="num">${d}</span>
-                    </button>
-                  ))}
-                </div>
-                <Stepper label="You stake" action="your-stake" value={formatUsd(usd(you))} onDown={() => setYou((x) => Math.max(1, x - 1))} onUp={() => setYou((x) => Math.min(100, x + 1))} disabledDown={you <= 1} disabledUp={you >= 100} downLabel={`You stake $${Math.max(1, you - 1)}`} upLabel={`You stake $${Math.min(100, you + 1)}`} />
-              </div>
-              <div className="stake" data-side="no">
-                <span className="field-label">They stake</span>
-                <div className="chips" role="group" aria-label="They stake">
-                  {STAKE_CHIPS.map((d) => (
-                    <button key={d} type="button" className="chip" aria-pressed={they === d} data-action="pick-their-stake" aria-label={`They stake $${d}`} onClick={() => setThey(d)}>
-                      <span className="num">${d}</span>
-                    </button>
-                  ))}
-                </div>
-                <Stepper label="They stake" action="their-stake" value={formatUsd(usd(they))} onDown={() => setThey((x) => Math.max(1, x - 1))} onUp={() => setThey((x) => Math.min(100, x + 1))} disabledDown={they <= 1} disabledUp={they >= 100} downLabel={`They stake $${Math.max(1, they - 1)}`} upLabel={`They stake $${Math.min(100, they + 1)}`} />
-              </div>
-            </div>
-            <div className="split" style={{ ['--p' as string]: you / (you + they) }} aria-hidden="true">
-              <i className="t-yes" />
-              <u />
-              <i className="t-no" />
-            </div>
-            <p className="money-line">
-              The board shows takers <b>“Stake {formatUsd(usd(they))} to win {formatUsd(pot)}”</b>. If {params ? describeClaim(params) : 'you are right'}, you win <b className="num">{formatUsd(pot)}</b>; if{' '}
-              {params ? describeOtherSide(params) : 'not'}, they do.
-            </p>
-          </fieldset>
-
-          <fieldset className="step">
-            <legend>
-              <span className="num">{template === 'head-to-head' ? 5 : 6}</span> Who can take it
-            </legend>
-            <span className="field-label">Offer stays open for</span>
-            <div className="chips" role="group" aria-label="Offer expiry">
-              {EXPIRIES.map((m) => (
-                <button key={m} type="button" className="chip" aria-pressed={expiryMin === m} data-action="pick-expiry" aria-label={`Offer open for ${minutesLabel(m)}`} disabled={m > deadlineMin} onClick={() => setExpiryMin(m)}>
-                  <span className="num">{minutesLabel(m)}</span>
-                </button>
-              ))}
-            </div>
-            <span className="field-label">Open to</span>
-            <div className="chips people" role="radiogroup" aria-label="Open to">
-              <button type="button" role="radio" className="chip" aria-checked={challenge === null} data-action="pick-open" aria-label="Open to anyone" onClick={() => setChallenge(null)}>
-                Anyone
-              </button>
-              {others.map((p) => (
-                <button key={p.name} type="button" role="radio" className="chip person" aria-checked={challenge === p.name} data-action="challenge-name" data-name={p.name} aria-label={`Challenge ${p.name}`} onClick={() => setChallenge(p.name)}>
-                  <IdentityDisc name={p.name} kind={p.kind} record={p.record} size={18} />
-                  <EnsName name={p.name} link={false} />
-                </button>
-              ))}
-            </div>
-          </fieldset>
+      <Step n={1} title="Kind of bet">
+        <div className="chips" role="radiogroup" aria-label="Template">
+          {TEMPLATES.map((t) => (
+            <button key={t.id} type="button" role="radio" aria-checked={template === t.id} data-action="pick-template" data-template={t.id} aria-label={`Template: ${t.name}. ${t.blurb}`} onClick={() => setTemplate(t.id)}>
+              {t.name}
+            </button>
+          ))}
         </div>
+        {tpl && (
+          <p className="compose-note">
+            {tpl.blurb} <span className="muted">{tpl.example}</span>
+          </p>
+        )}
+      </Step>
 
-        <aside className="compose-preview" aria-label="Preview">
-          <div className="preview panel">
-            <p className="eyebrow">Preview</p>
-            <p className="pv-q">{question}</p>
-            {params && symbols.every((s) => series[s]) && (
-              <PriceTrail params={params} series={series} from={chartFrom} deadline={deadline} now={now} height={200} label={`Preview of ${question}: the last hour of prices and the deadline wall`} />
-            )}
-            <dl className="facts">
-              <div>
-                <dt>You stake</dt>
-                <dd className="num yes">{formatUsd(usd(you))}</dd>
-              </div>
-              <div>
-                <dt>They stake</dt>
-                <dd className="num no">{formatUsd(usd(they))}</dd>
-              </div>
-              <div>
-                <dt>Winner gets</dt>
-                <dd className="num">{formatUsd(pot)}</dd>
-              </div>
-              <div>
-                <dt>Open until</dt>
-                <dd className="num">{formatDeadline(expiry, now)}</dd>
-              </div>
-              {challenge && (
-                <div>
-                  <dt>Challenge to</dt>
-                  <dd>
-                    <EnsName name={challenge} link={false} />
-                  </dd>
+      <Step n={2} title={template === 'head-to-head' ? 'Which asset beats which' : 'Asset'}>
+        {template === 'head-to-head' ? (
+          <>
+            <p className="compose-label">Your pick</p>
+            <AssetChips feeds={feeds} value={a} onPick={setA} template={template} exclude={b} label="Your pick" action="pick-asset-a" />
+            <p className="compose-label">Beats</p>
+            <AssetChips feeds={feeds} value={b} onPick={setB} template={template} exclude={a} label="Beats" action="pick-asset-b" />
+          </>
+        ) : (
+          <AssetChips
+            feeds={feeds}
+            value={feed}
+            onPick={(s) => {
+              setFeed(s);
+              setK(template === 'touch' ? 2 : k);
+            }}
+            template={template}
+            label="Asset"
+            action="pick-asset"
+          />
+        )}
+        {feeds.length === 0 && board.state === 'loading' && <p className="compose-note">Loading prices…</p>}
+      </Step>
+
+      {template !== 'head-to-head' && (
+        <Step n={3} title="The line">
+          {info(feed) && (
+            <p className="compose-note">
+              {info(feed)!.label} is at <b className="num money">{formatPrice(feed, current)}</b> now.
+            </p>
+          )}
+          {(template === 'touch' || template === 'above-below') && params && 'lineCents' in params && (
+            <>
+              {template === 'above-below' && (
+                <div className="chips" role="group" aria-label="Side of the line">
+                  <button type="button" aria-pressed={direction === 'above'} data-action="pick-side" data-side="above" aria-label="At or above the line" onClick={() => setDirection('above')}>
+                    At or above
+                  </button>
+                  <button type="button" aria-pressed={direction === 'below'} data-action="pick-side" data-side="below" aria-label="Below the line" onClick={() => setDirection('below')}>
+                    Below
+                  </button>
                 </div>
               )}
-            </dl>
-            <TxButton
-              progress={tx.progress}
-              className="post-button"
-              action="post-offer"
-              disabled={!params || Boolean(closed)}
-              label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}`}
-              onClick={post}
-            >
-              <span>Post offer</span>
-              <small>
-                you stake <b className="num">{formatUsd(usd(you))}</b> to win <b className="num">{formatUsd(pot)}</b>
-              </small>
-            </TxButton>
-            {closed && <p className="closed-note">Market closed: this can't be posted now.</p>}
-          </div>
-        </aside>
-      </div>
+              <div className="chips" role="group" aria-label="Line presets">
+                {[-6, -3, -1, 1, 3, 6].map((m) => {
+                  const v = toCents(base + m * step * (current >= 1000 ? 2 : 1));
+                  return (
+                    <button key={m} type="button" aria-pressed={toCents(base + k * step) === v} data-action="pick-line" aria-label={`Line at ${lineText(v)}`} onClick={() => setK(Math.round((v / 100 - base) / step))}>
+                      <span className="num">{lineText(v)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <Stepper
+                label="Line"
+                action="line"
+                value={lineText(params.lineCents)}
+                onDown={() => setK((x) => (template === 'touch' && x - 1 === 0 ? -1 : x - 1))}
+                onUp={() => setK((x) => (template === 'touch' && x + 1 === 0 ? 1 : x + 1))}
+                downLabel={`Lower the line to ${lineText(toCents(base + (k - 1 === 0 && template === 'touch' ? -1 : k - 1) * step))}`}
+                upLabel={`Raise the line to ${lineText(toCents(base + (k + 1 === 0 && template === 'touch' ? 1 : k + 1) * step))}`}
+              />
+            </>
+          )}
+          {template === 'range' && params?.template === 'range' && (
+            <>
+              <div className="chips" role="group" aria-label="Range width">
+                {[1, 2, 4, 8].map((m) => (
+                  <button key={m} type="button" aria-pressed={k2 === m} data-action="pick-range" aria-label={`Range ${lineText(toCents(base - m * step))} to ${lineText(toCents(base + m * step))}`} onClick={() => setK2(m)}>
+                    <span className="num">±{formatPrice(feed, m * step)}</span>
+                  </button>
+                ))}
+              </div>
+              <Stepper
+                label="Range"
+                action="range"
+                value={`${lineText(params.lowCents)} – ${lineText(params.highCents)}`}
+                onDown={() => setK2((x) => Math.max(1, x - 1))}
+                onUp={() => setK2((x) => x + 1)}
+                disabledDown={k2 <= 1}
+                downLabel="Narrow the range"
+                upLabel="Widen the range"
+              />
+            </>
+          )}
+          {template === 'big-move' && (
+            <>
+              <div className="chips" role="group" aria-label="Move size">
+                {MOVE_CHIPS.map((m) => (
+                  <button key={m} type="button" aria-pressed={moveBps === m} data-action="pick-move" aria-label={`Moves ${m / 100}% either way`} onClick={() => setMoveBps(m)}>
+                    <span className="num">{m / 100}%</span>
+                  </button>
+                ))}
+              </div>
+              <Stepper label="Move size" action="move" value={`${moveBps / 100}%`} onDown={() => setMoveBps((x) => Math.max(25, x - 25))} onUp={() => setMoveBps((x) => Math.min(5000, x + 25))} downLabel="Smaller move" upLabel="Bigger move" />
+            </>
+          )}
+          {template === 'moonshot' && (
+            <>
+              <div className="chips" role="group" aria-label="How far up">
+                {MOON_CHIPS.map((m) => (
+                  <button key={m} type="button" aria-pressed={moonBps === m} data-action="pick-move" aria-label={`Up ${m / 100}% by the deadline`} onClick={() => setMoonBps(m)}>
+                    <span className="num">+{m / 100}%</span>
+                  </button>
+                ))}
+              </div>
+              <Stepper label="How far up" action="move" value={`+${moonBps / 100}%`} onDown={() => setMoonBps((x) => Math.max(100, x - 100))} onUp={() => setMoonBps((x) => Math.min(10_000, x + 100))} downLabel="Nearer line" upLabel="Farther line" />
+            </>
+          )}
+          {params && symbols.every((s) => series[s]) && (
+            <div className="trail-wrap">
+              <PriceTrail params={params} series={series} from={chartFrom} deadline={deadline} now={now} height={150} label={`Preview of ${question}: the last hour of prices and the deadline wall`} />
+            </div>
+          )}
+        </Step>
+      )}
+
+      <Step n={3 + n} title="When it's decided">
+        <div className="chips" role="group" aria-label="Deadline">
+          {DEADLINES.map((m) => (
+            <button key={m} type="button" aria-pressed={deadlineMin === m} data-action="pick-deadline" aria-label={`Deadline in ${minutesLabel(m)}`} onClick={() => setDeadlineMin(m)}>
+              <span className="num">{minutesLabel(m)}</span>
+            </button>
+          ))}
+        </div>
+        <Stepper
+          label="Deadline"
+          action="deadline"
+          value={formatDeadline(deadline, now)}
+          onDown={() => setDeadlineMin((x) => Math.max(15, x - 15))}
+          onUp={() => setDeadlineMin((x) => Math.min(7 * 1440, x + 15))}
+          disabledDown={deadlineMin <= 15}
+          downLabel="Deadline 15 minutes earlier"
+          upLabel="Deadline 15 minutes later"
+        />
+        {closed && (
+          <p className="compose-warn" data-state="market-closed">
+            {closed.label} market closed. Pick a crypto asset, or come back {closed.nextOpen ? nyTime(closed.nextOpen) : 'later'} New York time.
+          </p>
+        )}
+      </Step>
+
+      <Step n={4 + n} title="The money">
+        <p className="compose-label">You stake</p>
+        <div className="chips" role="group" aria-label="You stake">
+          {STAKE_CHIPS.map((d) => (
+            <button key={d} type="button" aria-pressed={you === d} data-action="pick-your-stake" aria-label={`You stake $${d}`} onClick={() => setYou(d)}>
+              <span className="num">${d}</span>
+            </button>
+          ))}
+        </div>
+        <Stepper label="You stake" action="your-stake" value={formatUsd(usd(you))} onDown={() => setYou((x) => Math.max(1, x - 1))} onUp={() => setYou((x) => Math.min(100, x + 1))} disabledDown={you <= 1} disabledUp={you >= 100} downLabel={`You stake $${Math.max(1, you - 1)}`} upLabel={`You stake $${Math.min(100, you + 1)}`} />
+        <p className="compose-label">They stake</p>
+        <div className="chips" role="group" aria-label="They stake">
+          {STAKE_CHIPS.map((d) => (
+            <button key={d} type="button" aria-pressed={they === d} data-action="pick-their-stake" aria-label={`They stake $${d}`} onClick={() => setThey(d)}>
+              <span className="num">${d}</span>
+            </button>
+          ))}
+        </div>
+        <Stepper label="They stake" action="their-stake" value={formatUsd(usd(they))} onDown={() => setThey((x) => Math.max(1, x - 1))} onUp={() => setThey((x) => Math.min(100, x + 1))} disabledDown={they <= 1} disabledUp={they >= 100} downLabel={`They stake $${Math.max(1, they - 1)}`} upLabel={`They stake $${Math.min(100, they + 1)}`} />
+        <p className="compose-note">
+          The winner gets <b className="num money">{formatUsd(pot)}</b>.
+        </p>
+      </Step>
+
+      <Step n={5 + n} title="Who can take it">
+        <p className="compose-label">Stays open for</p>
+        <div className="chips" role="group" aria-label="Offer expiry">
+          {EXPIRIES.map((m) => (
+            <button key={m} type="button" aria-pressed={expiryMin === m} data-action="pick-expiry" aria-label={`Offer open for ${minutesLabel(m)}`} disabled={m > deadlineMin} onClick={() => setExpiryMin(m)}>
+              <span className="num">{minutesLabel(m)}</span>
+            </button>
+          ))}
+        </div>
+        <p className="compose-label">Open to</p>
+        <div className="chips people" role="radiogroup" aria-label="Open to">
+          <button type="button" role="radio" aria-checked={challenge === null} data-action="pick-open" aria-label="Open to anyone" onClick={() => setChallenge(null)}>
+            Anyone
+          </button>
+          {others.map((p) => (
+            <button key={p.name} type="button" role="radio" className="person" aria-checked={challenge === p.name} data-action="challenge-name" data-name={p.name} aria-label={`Challenge ${p.name}`} onClick={() => setChallenge(p.name)}>
+              <IdentityDisc name={p.name} kind={p.kind} record={p.record} size={18} />
+              <EnsName name={p.name} kind={p.kind} link={false} />
+            </button>
+          ))}
+        </div>
+      </Step>
+
+      <section className="compose-preview" aria-label="Preview: the card takers will see">
+        <h2 className="section-head">Preview</h2>
+        <Card variant={challenge ? 'callout' : 'odds'} as="div" id="preview" light={meName ? circuitColor(meName, meKind) : null} state="preview">
+          {meName ? (
+            <CardWho name={meName} kind={meKind} record={people[meName]?.record ?? null} aside="just now" />
+          ) : (
+            <header className="card-who">
+              <span className="preview-anon" aria-hidden="true" />
+              <div className="card-id">
+                <span className="ens">You</span>
+                <span className="card-record">Sign in to post under your name</span>
+              </div>
+              <span className="card-aside">just now</span>
+            </header>
+          )}
+          <CardQ>{question || 'Pick an asset to see the question'}</CardQ>
+          <Facts cells={previewFacts} />
+          <CardAct
+            line={
+              params ? (
+                <>
+                  {challenge ? <>Only {shortName(challenge)} can take it. </> : null}Taking it says <b>{describeOtherSide(params)}</b>. You stake <b className="num">{formatUsd(usd(you))}</b>; open for {minutesLabel(expiryMin)}.
+                </>
+              ) : (
+                'Pick an asset to finish the odds.'
+              )
+            }
+          />
+        </Card>
+        <TxButton
+          progress={tx.progress}
+          className="post-button"
+          action="post-offer"
+          block
+          disabled={!params || Boolean(closed)}
+          label={`Post offer: ${question}; you stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}, ${challenge ? `a challenge to ${challenge}` : 'open to anyone'}`}
+          onClick={post}
+        >
+          Post <b className="num">{formatUsd(usd(you))}</b>
+        </TxButton>
+        {closed && <p className="compose-warn">Market closed: this can't be posted now.</p>}
+      </section>
     </article>
   );
 }

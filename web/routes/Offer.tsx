@@ -1,29 +1,32 @@
-// An open offer. The button is the quote: "Stake $2 to win $5". Take all of
-// it or part of it. How it is paid stays out of sight: USDC, or ETH swapped
-// through Uniswap when the person's USDC is short (live only). The button
-// shows the transaction's progress itself.
+// One open offer (D58), in the same card anatomy as the home feed: who and
+// their record, the question, the offerer's pitch, four facts in money, one
+// plain line on what taking means, part amounts as chips, and one big filled
+// TAKE button that shows the transaction's progress on itself. How the stake
+// is paid stays out of sight. Under the card: the price so far, and who has
+// already taken part of it.
 
-import { useEffect, useState, type CSSProperties } from 'react';
-import { swapWords } from '../live/pay';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { OfferResponse, TakeResponse } from '../../core/api';
-import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
-import { formatUsd } from '../../core/money';
+import { assetLabel, describeOtherSide, describeQuestion, formatDeadline, shortName, templateName } from '../../core/describe';
+import { formatUsd, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
+import type { Offer } from '../../core/types';
 import { announce } from '../components/Announcer';
+import { Card, CardAct, CardQ, CardWho, Facts, Quote, Stamp, type FactCell } from '../components/Card';
 import { Countdown } from '../components/Countdown';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
-import { MoneyQuote } from '../components/MoneyQuote';
 import { PriceTrail } from '../components/PriceTrail';
 import { TxButton, useTxProgress } from '../components/TxButton';
-import { circuitColor, kindWord } from '../lib/circuit';
 import { ApiError, useLive } from '../lib/api';
-import { useActions } from '../live/actions';
 import { remaining, takeQuote } from '../lib/bets';
+import { circuitColor, rememberKinds } from '../lib/circuit';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
+import { useActions } from '../live/actions';
+import { swapWords } from '../live/pay';
 
 export function OfferPage() {
   const { id = '' } = useParams();
@@ -37,36 +40,62 @@ export function OfferPage() {
   const tx = useTxProgress();
 
   useEffect(() => {
-    if (res.state === 'ready') syncClock(res.value.now);
+    if (res.state !== 'ready') return;
+    syncClock(res.value.now);
+    rememberKinds(res.value.people);
   }, [res]);
 
   const offer = res.state === 'ready' ? res.value.offer : null;
-  const takeOpts = res.state === 'ready' ? res.value.takeOptions : [];
-  void takeOpts;
   const feeds = offer ? feedsOf(offer.params) : [];
   const [chartFrom] = useState(() => Date.now() - 45 * 60_000);
   const series = usePrices(feeds, chartFrom, offer ? offer.deadline : null, 5_000);
 
-  if (res.state === 'loading') return <p className="muted pad">Loading the offer…</p>;
+  if (res.state === 'loading') {
+    return (
+      <article className="offer-page" data-state="loading" aria-busy="true">
+        <div className="card offer-skel" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <p className="loading">Loading the offer…</p>
+      </article>
+    );
+  }
   if (res.state === 'error' || !offer) {
     return (
-      <section className="panel pad" data-state="error">
-        <h1>No such offer</h1>
-        <p className="muted">{res.state === 'error' ? res.message : ''}</p>
-        <Link to="/">Back to the board</Link>
+      <section className="arena-missing" data-state="error">
+        <h1 className="page-title">No such offer</h1>
+        <p className="page-lede">{res.state === 'error' ? res.message : ''}</p>
+        <div className="arena-missing-act">
+          <button type="button" className="btn" data-tone="quiet" data-action="retry" aria-label="Try loading this offer again" onClick={res.reload}>
+            Try again
+          </button>
+          <Link to="/" className="btn" data-action="nav-board" aria-label="Back to the odds">
+            Back to the odds
+          </Link>
+        </div>
       </section>
     );
   }
 
   const { people, takeOptions, blocked, bets } = res.value;
+  const who = offer.offerer.ensName;
   const viewer = me?.user?.ensName ?? null;
-  const mine = viewer === offer.offerer.ensName;
-  const challengeBlocks = offer.challengeTo && viewer && offer.challengeTo !== viewer && !mine;
+  const mine = viewer === who;
+  const challengeBlocks = !!offer.challengeTo && !!viewer && offer.challengeTo !== viewer && !mine;
   const chosen = amount && takeOptions.includes(amount) ? amount : (takeOptions[0] ?? remaining(offer).toString());
   const quote = takeQuote(offer, chosen);
   const q = describeQuestion(offer.params, offer.deadline, now);
   const state = blocked ? (offer.status === 'taken' ? 'taken' : 'closed') : 'open';
-  const p = people[offer.offerer.ensName];
+  const pitch = (offer as Offer & { pitch?: string }).pitch;
+  const taken = BigInt(offer.takenStake ?? '0');
+  const facts: FactCell[] = [
+    { label: 'You stake', value: formatUsd(quote.stake), id: 'stake' },
+    { label: 'You win', value: formatUsd(quote.win), id: 'win' },
+    { label: 'Settles in', value: <Countdown deadline={offer.deadline} label="Settles in" />, tone: 'plain', id: 'settles' },
+    taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: 'Pot', value: formatUsd(payoutFor(offer.offererStake, offer.takerStake)), id: 'pot' },
+  ];
 
   async function take() {
     if (!me?.user) {
@@ -76,8 +105,9 @@ export function OfferPage() {
     }
     try {
       const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen }, tx.onProgress, 'Take the bet');
-      announce(`${swapWords(r.swap)}You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}. Bet ${r.bet.id} is live.`);
-      navigate(`/bet/${r.bet.id}`);
+      announce(`${swapWords(r.swap)}You took ${who}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}. Bet ${r.bet.id} is live.`);
+      // Hand the bet over so the Arena draws at once.
+      navigate(`/bet/${r.bet.id}`, { state: { bet: r.bet } });
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
       tx.fail(why, 'Take the bet');
@@ -99,124 +129,128 @@ export function OfferPage() {
     }
   }
 
-  return (
-    <article className="offer-page" data-state={state} data-offer={offer.id} style={{ ['--c' as string]: circuitColor(offer.offerer.ensName, offer.offerer.kind) } as CSSProperties}>
-      <header className="page-head">
-        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the Grid">
-          The Grid
-        </Link>
-        <h1>{q}</h1>
-        <p className="arena-meta">
-          {templateName(offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth. Settles {formatDeadline(offer.deadline, now)}.
-        </p>
-      </header>
-
-      <div className="offer-grid">
-        <section className="offer-main panel" aria-label="Take this offer">
-          <div className="offerer">
-            <IdentityDisc name={offer.offerer.ensName} kind={offer.offerer.kind} record={p?.record ?? null} size={48} />
-            <div>
-              <EnsName name={offer.offerer.ensName} />
-              <span className="muted small">
-                {kindWord(offer.offerer.kind)}, {p ? `${p.record.won} won of ${p.record.won + p.record.lost}` : 'no record yet'}. Says yes and stakes <b className="num">{formatUsd(offer.offererStake)}</b>.
-              </span>
+  let act: ReactNode;
+  if (blocked) {
+    act = (
+      <CardAct line={<span className="blocked" data-state="blocked">{blocked}</span>}>
+        <Stamp tone="plain">{state === 'taken' ? 'Taken' : 'Closed'}</Stamp>
+      </CardAct>
+    );
+  } else if (mine) {
+    act = (
+      <CardAct
+        line={
+          <>
+            Your odds. <b className="num">{formatUsd(remaining(offer))}</b> of {formatUsd(offer.takerStake)} is still open to take.
+          </>
+        }
+      >
+        <button type="button" className="btn" data-tone="quiet" data-action="cancel-offer" disabled={busy} aria-label={`Cancel your offer: ${q}`} onClick={cancel}>
+          {busy ? 'Cancelling…' : 'Cancel offer'}
+        </button>
+      </CardAct>
+    );
+  } else if (challengeBlocks) {
+    act = (
+      <CardAct
+        line={
+          <span className="blocked">
+            A challenge to <EnsName name={offer.challengeTo!} />. Only they can take it.
+          </span>
+        }
+      >
+        <button type="button" className="btn" disabled data-action="take-locked" aria-label={`Only ${offer.challengeTo} can take this offer`}>
+          Only {shortName(offer.challengeTo!)}
+        </button>
+      </CardAct>
+    );
+  } else {
+    act = (
+      <CardAct
+        line={
+          <>
+            Take it and you say <b>{describeOtherSide(offer.params)}</b>. If you're right, you get <b className="num">{formatUsd(quote.win)}</b>.
+          </>
+        }
+      >
+        {takeOptions.length > 1 && (
+          <div className="offer-amounts">
+            <span className="section-head" id="amount-label">
+              How much to take
+            </span>
+            <div className="chips" role="radiogroup" aria-labelledby="amount-label">
+              {takeOptions.map((a) => {
+                const tq = takeQuote(offer, a);
+                return (
+                  <button key={a} type="button" role="radio" aria-checked={a === chosen} data-action="take-amount" data-amount={a} aria-label={`Take part: stake ${formatUsd(tq.stake)} to win ${formatUsd(tq.win)}`} onClick={() => setAmount(a)}>
+                    <b className="num">{formatUsd(tq.stake)}</b>
+                    <span className="chip-word">to win</span>
+                    <b className="num">{formatUsd(tq.win)}</b>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <p className="your-side">
-            You take the other side: <b>{describeOtherSide(offer.params)}</b>.
-          </p>
+        )}
+        <TxButton progress={tx.progress} action="take" className="stake-button take-big" block heldLabel="Opening the Arena" label={`Take ${who}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}`} onClick={take}>
+          Take <b className="num">{formatUsd(quote.stake)}</b>
+        </TxButton>
+      </CardAct>
+    );
+  }
 
-          {blocked ? (
-            <p className="blocked" data-state="blocked">
-              {blocked}
-            </p>
-          ) : mine ? (
-            <div className="mine">
-              <p>
-                This is your offer. <b className="num">{formatUsd(remaining(offer))}</b> of {formatUsd(offer.takerStake)} is still open to take.
-              </p>
-              <button type="button" className="btn" data-tone="danger" data-action="cancel-offer" disabled={busy} aria-label={`Cancel your offer: ${q}`} onClick={cancel}>
-                Cancel offer
-              </button>
-            </div>
-          ) : challengeBlocks ? (
-            <p className="blocked">
-              This is a challenge to <EnsName name={offer.challengeTo!} />. Only they can take it.
-            </p>
-          ) : (
-            <>
-              {takeOptions.length > 1 && (
-                <div className="field">
-                  <span className="field-label" id="amount-label">
-                    How much to take
-                  </span>
-                  <div className="chips" role="radiogroup" aria-labelledby="amount-label">
-                    {takeOptions.map((a) => {
-                      const tq = takeQuote(offer, a);
-                      return (
-                        <button key={a} type="button" role="radio" className="chip" aria-checked={a === chosen} data-action="take-amount" data-amount={a} aria-label={`Take part: stake ${formatUsd(tq.stake)} to win ${formatUsd(tq.win)}`} onClick={() => setAmount(a)}>
-                          <MoneyQuote stake={tq.stake} win={tq.win} size="sm" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-              <div className="take-row">
-                <TxButton progress={tx.progress} action="take" className="stake-button" data={{ size: 'lg' }} label={`Take ${offer.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}`} onClick={take}>
-                  <span className="sb-word">Stake</span> <b className="num">{formatUsd(quote.stake)}</b> <span className="sb-word">to win</span> <b className="num">{formatUsd(quote.win)}</b>
-                </TxButton>
-              </div>
-            </>
-          )}
+  return (
+    <article className="offer-page" data-state={state} data-offer={offer.id}>
+      <div className="arena-top">
+        <Link to="/" className="arena-back" data-action="nav-board" aria-label="Back to the odds">
+          ← Odds
+        </Link>
+        <span className="section-head">{offer.challengeTo ? 'A challenge' : 'Open odds'}</span>
+      </div>
 
-          <dl className="facts">
-            <div>
-              <dt>Offer expires in</dt>
-              <dd>
-                <Countdown deadline={offer.expiresAt} label="Offer expires in" />
-              </dd>
-            </div>
-            <div>
-              <dt>Settles in</dt>
-              <dd>
-                <Countdown deadline={offer.deadline} label="Settles in" />
-              </dd>
-            </div>
-            <div>
-              <dt>Open to</dt>
-              <dd>{offer.challengeTo ? <EnsName name={offer.challengeTo} /> : 'anyone'}</dd>
-            </div>
-          </dl>
-        </section>
+      <Card variant={offer.challengeTo ? 'callout' : 'odds'} as="div" id={offer.id} light={circuitColor(who, offer.offerer.kind)} state={state} className="offer-card">
+        <CardWho name={who} kind={offer.offerer.kind} record={people[who]?.record ?? null} aside={<span className="offer-open">open <Countdown deadline={offer.expiresAt} label="Offer expires in" /></span>} />
+        <CardQ>{q}</CardQ>
+        {pitch && <Quote by={who}>{pitch}</Quote>}
+        <Facts cells={facts} />
+        {act}
+        <p className="offer-small">
+          {templateName(offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth. Settles {formatDeadline(offer.deadline, now)}. Open to {offer.challengeTo ? <EnsName name={offer.challengeTo} /> : 'anyone'} for <Countdown deadline={offer.expiresAt} />.
+        </p>
+      </Card>
 
-        <section className="offer-side" aria-label="The price and who has taken it">
+      <section className="offer-price" aria-label="The price so far">
+        <h2 className="section-head">The price</h2>
+        <div className="trail-wrap">
           <PriceTrail
             params={offer.params}
             series={series}
             from={chartFrom}
             deadline={offer.deadline}
             now={now}
-            height={220}
+            height={180}
             label={`Price of ${feeds.map(assetLabel).join(' and ')} over the last 45 minutes, with the deadline wall`}
           />
-          {bets.length > 0 && (
-            <div className="panel takers">
-              <h3>Taken so far</h3>
-              <ol>
-                {bets.map((b) => (
-                  <li key={b.id}>
-                    <EnsName name={b.taker.ensName} /> staked <b className="num">{formatUsd(b.offer.takerStake)}</b> ·{' '}
-                    <Link to={`/bet/${b.id}`} data-action="open-bet" aria-label={`Open bet ${b.id}`}>
-                      {b.id}
-                    </Link>
-                  </li>
-                ))}
-              </ol>
-            </div>
-          )}
+        </div>
+      </section>
+
+      {bets.length > 0 && (
+        <section className="offer-takers" aria-label="Taken so far">
+          <h2 className="section-head">Taken so far</h2>
+          <ol>
+            {bets.map((b) => (
+              <li key={b.id}>
+                <IdentityDisc name={b.taker.ensName} kind={b.taker.kind} record={people[b.taker.ensName]?.record ?? null} size={24} />
+                <EnsName name={b.taker.ensName} kind={b.taker.kind} />
+                <b className="num money">{formatUsd(b.offer.takerStake)}</b>
+                <Link to={`/bet/${b.id}`} data-action="open-bet" aria-label={`Open bet ${b.id}`}>
+                  Arena →
+                </Link>
+              </li>
+            ))}
+          </ol>
         </section>
-      </div>
+      )}
     </article>
   );
 }

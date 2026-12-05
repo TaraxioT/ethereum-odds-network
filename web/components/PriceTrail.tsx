@@ -169,6 +169,13 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
     if (last) heads.push({ key: 'h', x: X(last[0]), y: Y(last[1]), text: formatPrice(symbols[0]!, last[1]), color: segs.at(-1)?.color ?? NEUTRAL });
   }
 
+  // Two head labels (head-to-head) that would sit on top of each other: one goes above its head, one below.
+  const labelDy = heads.map(() => -9);
+  if (heads.length === 2 && Math.abs(heads[0]!.y - heads[1]!.y) < 16) {
+    const upper = heads[0]!.y <= heads[1]!.y ? 0 : 1;
+    labelDy[1 - upper] = 16;
+  }
+
   const ticks = 4;
   const grid = Array.from({ length: ticks + 1 }, (_, k) => lo + ((hi - lo) * k) / ticks);
   const fmt = (v: number) => (pair ? pctText(v) : formatPrice(symbols[0]!, v));
@@ -238,10 +245,10 @@ export function PriceTrail({ params, series, from, start, deadline, now, startPr
         {segs.map((s) => (
           <path key={s.key} className="pt-path" d={s.d} stroke={s.color} />
         ))}
-        {heads.map((h) => (
+        {heads.map((h, i) => (
           <g key={h.key} className="pt-head">
             <rect x={h.x - 7} y={h.y - 2.5} width={10} height={5} rx={2.5} fill={h.color} />
-            <text x={Math.min(h.x + 8, wallX - 4)} y={h.y - 9} textAnchor={h.x + 90 > wallX ? 'end' : 'start'} fill={h.color}>
+            <text x={Math.min(h.x + 8, wallX - 4)} y={h.y + labelDy[i]!} textAnchor={h.x + 90 > wallX ? 'end' : 'start'} fill={h.color}>
               {h.text}
             </text>
           </g>

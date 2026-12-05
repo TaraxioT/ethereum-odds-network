@@ -1,49 +1,73 @@
-// The Arena: one bet. Two discs face off; two light trails run along the
-// live price toward the deadline wall, each stretch in the colour of the side
-// leading there; the crowd sits in two stands sized by the side pool. At
-// settlement the loser derezzes into grid squares and the winner's disc gains
-// a ring, and the recogniser crosses the top.
+// The Arena (D58): one bet. Two discs face each other over a perspective grid
+// floor, the countdown big between them; under them the live price runs as a
+// light trail toward the deadline wall, each stretch in the colour of the side
+// leading there. The crowd is a split bar with BACK $1 / FADE $1. When the bet
+// settles while you watch, the winner's ring draws (700ms) and the loser
+// derezzes (900ms); the payout and the ENS record write follow in words.
+//
+// After a take the Arena draws at once from the bet handed over in
+// `location.state.bet`, while /api/bets/:id loads the crowd and the records.
 
-import { useEffect, useRef, type CSSProperties } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BetResponse, PersonSummary } from '../../core/api';
-import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
+import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, shortName, templateName } from '../../core/describe';
 import { formatUsd, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
-import type { Party } from '../../core/types';
+import type { Bet, Party, SidePool as Pool } from '../../core/types';
 import { announce, recognise } from '../components/Announcer';
+import { Stamp } from '../components/Card';
 import { Countdown } from '../components/Countdown';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
+import { sideBetWords } from '../components/MoneyActions';
 import { PriceTrail } from '../components/PriceTrail';
 import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
-import { ApiError, useLive } from '../lib/api';
-import { useActions } from '../live/actions';
-import { ClaimPayout } from '../live/payout';
-import { betState, leanLine, usdUnits } from '../lib/bets';
-import { circuitColor, kindWord } from '../lib/circuit';
 import type { TxHandle } from '../components/TxButton';
+import { oddsRecordText } from '../components/Wire';
+import { ApiError, useLive } from '../lib/api';
+import { betState, usdUnits } from '../lib/bets';
+import { pairColors, rememberKinds } from '../lib/circuit';
+import { subscribe } from '../lib/live';
 import { usePrices } from '../lib/prices';
+import { recordWords } from '../lib/records';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
+import { useActions } from '../live/actions';
+import { ClaimPayout } from '../live/payout';
 
-function Side({ party, side, stake, win, claim, people, mark, live }: { party: Party; side: 'yes' | 'no'; stake: string; win: bigint; claim: string; people: Record<string, PersonSummary>; mark: 'won' | 'lost' | null; live: boolean }) {
-  const p = people[party.ensName];
+const DISC = 76;
+
+/** A Bet's own start prices are in cents; the trail wants USD. */
+function centsToUsd(prices: Record<string, number> | undefined): Record<string, number> | undefined {
+  return prices ? Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v / 100])) : undefined;
+}
+
+function Side({ party, side, color, says, stake, wins, people, mark }: { party: Party; side: 'yes' | 'no'; color: string; says: string; stake: string; wins: bigint; people: Record<string, PersonSummary> | null; mark: 'won' | 'lost' | null }) {
+  const p = people?.[party.ensName];
   return (
-    <div className="side" data-side={side} data-mark={mark ?? undefined} style={{ ['--c' as string]: circuitColor(party.ensName, party.kind) } as CSSProperties}>
+    <div className="side" data-side={side} data-mark={mark ?? undefined} style={{ ['--c' as string]: color } as CSSProperties}>
       <div className="side-disc">
-        <IdentityDisc name={party.ensName} kind={party.kind} record={p?.record ?? null} size={112} mark={mark} state={live ? 'live' : null} />
+        <IdentityDisc name={party.ensName} kind={party.kind} record={p?.record ?? null} size={DISC} mark={mark} state={mark ? null : 'live'} color={color} />
       </div>
-      <div className="side-id">
-        <EnsName name={party.ensName} />
-        <span className="side-rec">
-          {kindWord(party.kind)}, {p ? `${p.record.won} won of ${p.record.won + p.record.lost}` : 'no record yet'}
+      <div className="side-info">
+        <EnsName name={party.ensName} kind={party.kind} />
+        <span className="side-rec num" data-state={people ? 'ready' : 'loading'}>
+          {people ? recordWords(p?.record) : 'Reading the record…'}
         </span>
+        <p className="side-says">
+          Says <b>{says}</b>.
+        </p>
+        <p className="side-money">
+          <span>
+            Staked <b className="num money">{formatUsd(stake)}</b>
+          </span>
+          <span>
+            Wins <b className="num money">{formatUsd(wins)}</b>
+          </span>
+        </p>
       </div>
-      <p className="side-money">
-        Staked <b className="num">{formatUsd(stake)}</b>. Wins <b className="num money">{formatUsd(win)}</b> if {claim}.
-      </p>
     </div>
   );
 }
@@ -55,161 +79,240 @@ function whenWords(deadline: number, now: number): string {
 
 export function BetPage() {
   const { id = '' } = useParams();
+  const location = useLocation();
+  const handed = (location.state as { bet?: Bet } | null)?.bet;
   const res = useLive<BetResponse>(`/api/bets/${encodeURIComponent(id)}`, 10_000);
   const now = useNow();
   const { me } = useSession();
   const actions = useActions();
   const navigate = useNavigate();
   const lastStatus = useRef<string | null>(null);
+  /** The bet settled while this page was open: play the ring and the derez. */
+  const [watchedSettle, setWatchedSettle] = useState(false);
+  /** The offerer's odds-record as the settlement wrote it (record.written while watching). */
+  const [written, setWritten] = useState<{ value: string; previous?: string } | null>(null);
+  /** The pool returned by our own side bet, until the reload catches up. */
+  const [poolNow, setPoolNow] = useState<Pool | null>(null);
+
+  const ready = res.state === 'ready' ? res.value : null;
+  const bet: Bet | null = ready?.bet ?? (handed && handed.id === id ? handed : null);
 
   useEffect(() => {
-    if (res.state === 'ready') syncClock(res.value.now);
-  }, [res]);
+    if (!ready) return;
+    syncClock(ready.now);
+    rememberKinds(ready.people);
+    setPoolNow(null);
+  }, [ready]);
 
-  const bet = res.state === 'ready' ? res.value.bet : null;
+  // Settlement events for this bet while watching.
+  const offererName = bet?.offer.offerer.ensName ?? null;
+  useEffect(
+    () =>
+      subscribe((e) => {
+        if (!e) return;
+        if (e.type === 'bet.settled' && e.data.betId === id) setWatchedSettle(true);
+        if (e.type === 'record.written' && e.data.key === 'odds-record' && e.data.name === offererName) {
+          setWritten({ value: e.data.value, ...(e.data.previous ? { previous: e.data.previous } : {}) });
+        }
+      }),
+    [id, offererName],
+  );
+
+  // A settlement while this page is open (seen by polling too): say it in words.
+  useEffect(() => {
+    if (!ready) return;
+    const b = ready.bet;
+    const prev = lastStatus.current;
+    lastStatus.current = b.status;
+    if (prev === 'live' && b.status === 'settled') {
+      setWatchedSettle(true);
+      const win = b.outcome === 'offerer' ? b.offer.offerer : b.taker;
+      const lose = b.outcome === 'offerer' ? b.taker : b.offer.offerer;
+      recognise(`${shortName(win.ensName)} won ${formatUsd(payoutFor(b.offer.offererStake, b.offer.takerStake))}. ${shortName(lose.ensName)} derezzed.`);
+    }
+    if (prev === 'live' && b.status === 'refunded') recognise('Refunded: no price arrived at the deadline, so both stakes went back.');
+  }, [ready]);
+
   const feeds = bet ? feedsOf(bet.offer.params) : [];
   const span = bet ? bet.deadline - bet.startAt : 0;
   const from = bet ? bet.startAt - Math.max(5 * 60_000, span * 0.25) : 0;
   const series = usePrices(feeds, from, bet ? bet.deadline : null);
 
-  // A settlement while this page is open: the recogniser crosses the top.
-  useEffect(() => {
-    if (!bet || res.state !== 'ready') return;
-    const prev = lastStatus.current;
-    lastStatus.current = bet.status;
-    if (prev === 'live' && bet.status === 'settled') {
-      const winner = bet.outcome === 'offerer' ? bet.offer.offerer : bet.taker;
-      const pot = payoutFor(bet.offer.offererStake, bet.offer.takerStake);
-      recognise(`Settled: ${winner.ensName} won ${formatUsd(pot)}.${res.value.recordAfter ? ` Record written to ${bet.offer.offerer.ensName}: odds-record ${res.value.recordAfter}.` : ''}`);
+  if (!bet) {
+    if (res.state === 'error') {
+      return (
+        <section className="arena-missing" data-state="error">
+          <h1 className="page-title">No such bet</h1>
+          <p className="page-lede">{res.message}</p>
+          <div className="arena-missing-act">
+            <button type="button" className="btn" data-tone="quiet" data-action="retry" aria-label="Try loading this bet again" onClick={res.reload}>
+              Try again
+            </button>
+            <Link to="/" className="btn" data-action="nav-board" aria-label="Back to the odds">
+              Back to the odds
+            </Link>
+          </div>
+        </section>
+      );
     }
-    if (prev === 'live' && bet.status === 'refunded') recognise(`Refunded: both stakes went back.`);
-  }, [bet, res]);
-
-  if (res.state === 'loading') return <p className="muted pad">Loading the arena…</p>;
-  if (res.state === 'error' || !bet) {
     return (
-      <section className="pad" data-state="error">
-        <h1>No such bet</h1>
-        <p className="muted">{res.state === 'error' ? res.message : ''}</p>
-        <Link to="/">Back to the Grid</Link>
-      </section>
+      <article className="bet-page arena" data-state="loading" aria-busy="true">
+        <div className="arena-skel" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <p className="loading">Opening the Arena…</p>
+      </article>
     );
   }
 
-  const { people, sidePool, startPrices, reactions, recordAfter } = res.value;
+  const people = ready?.people ?? null;
+  const sidePool = poolNow ?? ready?.sidePool ?? null;
   const viewer = me?.user?.ensName ?? null;
   const state = betState(bet, now, viewer);
   const q = describeQuestion(bet.offer.params, bet.deadline, now);
   const pot = payoutFor(bet.offer.offererStake, bet.offer.takerStake);
-  const inBet = viewer === bet.offer.offerer.ensName || viewer === bet.taker.ensName;
+  const offerer = bet.offer.offerer;
+  const taker = bet.taker;
+  const inBet = viewer === offerer.ensName || viewer === taker.ensName;
   const settled = bet.status === 'settled';
-  const winnerSide = settled ? (bet.outcome === 'offerer' ? 'yes' : 'no') : null;
+  const refunded = bet.status === 'refunded';
   const live = bet.status === 'live';
-  const yesColor = circuitColor(bet.offer.offerer.ensName, bet.offer.offerer.kind);
-  const noColor = circuitColor(bet.taker.ensName, bet.taker.kind);
-  const winner = settled ? (bet.outcome === 'offerer' ? bet.offer.offerer : bet.taker) : null;
-  const loser = settled ? (bet.outcome === 'offerer' ? bet.taker : bet.offer.offerer) : null;
+  const [yesColor, noColor] = pairColors({ name: offerer.ensName, kind: offerer.kind }, { name: taker.ensName, kind: taker.kind });
+  const winner = settled ? (bet.outcome === 'offerer' ? offerer : taker) : null;
+  const yesMark = settled ? (bet.outcome === 'offerer' ? 'won' : 'lost') : null;
+  const noMark = settled ? (bet.outcome === 'offerer' ? 'lost' : 'won') : null;
+  const recordValue = written?.value ?? ready?.recordAfter;
+  const recordText = oddsRecordText(recordValue);
+  const recordBefore = oddsRecordText(written?.previous);
 
   let blocked: string | null = null;
-  if (bet.status !== 'live') blocked = 'This bet is over.';
+  if (!live) blocked = 'This bet is over.';
   else if (inBet) blocked = "You're in this bet; side bets are for the crowd.";
   else if (now >= bet.sideCloseAt) blocked = 'Side bets closed halfway through the bet.';
 
-  async function sideBet(side: 'yes' | 'no', dollars: number, tx: TxHandle) {
+  async function sideBet(side: 'yes' | 'no', dollars: number, tx: TxHandle): Promise<boolean> {
     if (!me?.user) {
-      announce('Sign in to side-bet.', 'info');
+      announce('Sign in to back or fade.', 'info');
       navigate(signInHref());
-      return;
+      return false;
     }
     try {
-      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, tx.onProgress, 'Place the side bet');
-      announce(`Side bet placed: $${dollars} on ${side} in ${bet!.id}, with ${side === 'yes' ? bet!.offer.offerer.ensName : bet!.taker.ensName}. The crowd now has ${leanLine(r.sidePool)}.`);
+      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, tx.onProgress, side === 'yes' ? 'Back' : 'Fade');
+      announce(sideBetWords(me.user.ensName, side, offerer.ensName, taker.ensName, dollars));
+      if (r?.sidePool) setPoolNow(r.sidePool);
       res.reload();
+      return true;
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
-      tx.fail(why, 'Place the side bet');
+      tx.fail(why, side === 'yes' ? 'Back' : 'Fade');
       announce(`Side bet not placed: ${why}`, 'error');
+      return false;
     }
   }
 
+  const stamp = live ? (state === 'settling' ? 'Settling' : 'Live') : refunded ? 'Refunded' : 'Settled';
+
   return (
-    <article className="bet-page arena" data-state={state} data-bet={bet.id} style={{ ['--c' as string]: yesColor, ['--c2' as string]: noColor } as CSSProperties}>
+    <article
+      className="bet-page arena"
+      data-state={state}
+      data-bet={bet.id}
+      data-settle={settled ? (watchedSettle ? 'watched' : 'still') : undefined}
+      style={{ ['--yes' as string]: yesColor, ['--no' as string]: noColor } as CSSProperties}
+    >
       <header className="arena-head">
-        <Link to="/" className="back" data-action="nav-board" aria-label="Back to the Grid">
-          The Grid
-        </Link>
-        <h1>{q}</h1>
+        <div className="arena-top">
+          <Link to="/" className="arena-back" data-action="nav-board" aria-label="Back to the odds">
+            ← Odds
+          </Link>
+          <Stamp tone={live ? 'plain' : settled ? 'win' : 'plain'}>{stamp}</Stamp>
+        </div>
+        <h1 className="arena-q">{q}</h1>
         <p className="arena-meta">
-          {templateName(bet.offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth. <span className="state-chip" data-state={state}>{state}</span>
+          {templateName(bet.offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth.
         </p>
+        {!ready && (
+          <p className="arena-loading" data-state="loading" role="status">
+            Bet is live. Loading the crowd…
+          </p>
+        )}
       </header>
 
-      <section className="sides" aria-label="The two sides">
-        <Side party={bet.offer.offerer} side="yes" stake={bet.offer.offererStake} win={pot} claim={describeClaim(bet.offer.params)} people={people} mark={settled ? (winnerSide === 'yes' ? 'won' : 'lost') : null} live={live} />
-        <div className="versus">
-          {live ? (
-            <>
-              <span className="lab">{state === 'settling' ? 'Settling' : 'Settles in'}</span>
-              <Countdown deadline={bet.deadline} big label="Settles in" />
-              <span className="lab num">{formatDeadline(bet.deadline, now)}</span>
-            </>
-          ) : (
-            <>
-              <span className="lab">{bet.status === 'refunded' ? 'Refunded' : 'Paid'}</span>
-              <span className="big num money">{formatUsd(pot)}</span>
-            </>
-          )}
-          {live && (
-            <span className="lab">
-              Pot <b className="num money">{formatUsd(pot)}</b>
-            </span>
-          )}
+      <section className="arena-stage" aria-label="The two sides">
+        <div className="arena-floor" aria-hidden="true">
+          <div className="floor" />
         </div>
-        <Side party={bet.taker} side="no" stake={bet.offer.takerStake} win={pot} claim={describeOtherSide(bet.offer.params)} people={people} mark={settled ? (winnerSide === 'no' ? 'won' : 'lost') : null} live={live} />
+        <div className="faceoff">
+          <Side party={offerer} side="yes" color={yesColor} says={describeClaim(bet.offer.params)} stake={bet.offer.offererStake} wins={pot} people={people} mark={yesMark} />
+          <div className="arena-clock">
+            {live ? (
+              <>
+                <span className="section-head">{state === 'settling' ? 'Settling' : 'Settles in'}</span>
+                <Countdown deadline={bet.deadline} big label="Settles in" />
+                <span className="arena-clock-sub num">
+                  pot <b className="money">{formatUsd(pot)}</b>
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="section-head">{refunded ? 'Refunded' : 'Paid'}</span>
+                <span className="arena-paid num money">{formatUsd(pot)}</span>
+                <span className="arena-clock-sub num">{formatDeadline(bet.deadline, now)}</span>
+              </>
+            )}
+          </div>
+          <Side party={taker} side="no" color={noColor} says={describeOtherSide(bet.offer.params)} stake={bet.offer.takerStake} wins={pot} people={people} mark={noMark} />
+        </div>
+
+        <div className="trail-wrap">
+          <PriceTrail
+            params={bet.offer.params}
+            series={series}
+            from={from}
+            start={bet.startAt}
+            deadline={bet.deadline}
+            now={now}
+            startPrices={ready?.startPrices ?? centsToUsd(bet.startPrices)}
+            state={state}
+            height={200}
+            sides={{ yes: yesColor, no: noColor }}
+            label={`Price of ${feeds.map(assetLabel).join(' and ')} from the start of the bet to the deadline, coloured by the side leading`}
+          />
+        </div>
       </section>
 
-      {(settled || bet.status === 'refunded') && (
-        <section className="settlement" data-state={bet.status === 'refunded' ? 'refunded' : 'settled'} aria-label="Settlement">
-          {winner && loser ? (
+      {(settled || refunded) && (
+        <section className="settlement" data-state={refunded ? 'refunded' : 'settled'} aria-label="Settlement">
+          {winner ? (
             <p className="settle-head">
-              <EnsName name={winner.ensName} /> won <b className="num money">{formatUsd(pot)}</b> and gained a ring. {loser.ensName.split('.')[0]} derezzed.
+              Paid <b className="num money">{formatUsd(pot)}</b> to <EnsName name={winner.ensName} kind={winner.kind} />.
             </p>
           ) : (
             <p className="settle-head">Refunded. No price arrived at the deadline, so both stakes went back.</p>
           )}
-          {recordAfter && (
+          {recordText && (
             <p className="settle-record">
-              Record written to <EnsName name={bet.offer.offerer.ensName} /> in the same transaction: <code className="num">odds-record = {recordAfter}</code>
+              <span className="section-head">ENS record</span>
+              <span>
+                <EnsName name={offerer.ensName} kind={offerer.kind} /> <code>odds-record</code> {recordBefore && <span className="muted num">{recordBefore} →</span>} <b className="num">{recordText}</b>
+              </span>
             </p>
           )}
           {settled && me?.data === 'live' && viewer && viewer === winner?.ensName && <ClaimPayout betId={bet.id} name={viewer} />}
         </section>
       )}
 
-      <section className="trail-wrap" aria-label="Price trail">
-        <PriceTrail
-          params={bet.offer.params}
-          series={series}
-          from={from}
-          start={bet.startAt}
-          deadline={bet.deadline}
-          now={now}
-          startPrices={startPrices}
-          state={state}
-          sides={{ yes: yesColor, no: noColor }}
-          label={`Price of ${feeds.map(assetLabel).join(' and ')} from the start of the bet to the deadline, coloured by the side leading`}
-        />
-      </section>
-
-      <SidePool pool={sidePool} yesName={bet.offer.offerer.ensName} noName={bet.taker.ensName} yesColor={yesColor} noColor={noColor} closesAt={bet.sideCloseAt} now={now} blocked={blocked} onSideBet={sideBet} />
+      <SidePool pool={sidePool} offerer={offerer} taker={taker} yesColor={yesColor} noColor={noColor} closesAt={bet.sideCloseAt} now={now} blocked={ready ? blocked : 'Loading the crowd…'} people={people ?? undefined} onSideBet={sideBet} />
 
       <section className="arena-social" aria-label="Reactions and sharing">
-        <Reactions betId={bet.id} counts={reactions} mine={res.value.myReactions ?? []} onChange={res.reload} />
+        <Reactions betId={bet.id} counts={ready?.reactions ?? {}} mine={ready?.myReactions ?? []} onChange={res.reload} />
         <ShareToX
           text={shareText({
             viewer,
-            offerer: bet.offer.offerer.ensName,
-            taker: bet.taker.ensName,
+            offerer: offerer.ensName,
+            taker: taker.ensName,
             claim: describeClaim(bet.offer.params),
             other: describeOtherSide(bet.offer.params),
             when: whenWords(bet.deadline, now),
@@ -217,15 +320,18 @@ export function BetPage() {
             takerStake: formatUsd(bet.offer.takerStake),
             pot: formatUsd(pot),
           })}
-          url={`${location.origin}/bet/${bet.id}`}
-          label={`Share this bet to X: ${bet.offer.offerer.ensName} vs ${bet.taker.ensName}`}
+          url={`${window.location.origin}/bet/${bet.id}`}
+          label={`Share this bet to X: ${offerer.ensName} vs ${taker.ensName}`}
         />
-        {bet.settleTx && (
-          <p className="small muted">
-            Settlement transaction <code className="num">{bet.settleTx.slice(0, 10)}…{bet.settleTx.slice(-6)}</code>
-          </p>
-        )}
       </section>
+      {bet.settleTx && (
+        <p className="arena-tx num">
+          Settlement transaction{' '}
+          <a href={`https://sepolia.etherscan.io/tx/${bet.settleTx}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open settlement transaction ${bet.settleTx.slice(0, 10)} on Etherscan`}>
+            {bet.settleTx.slice(0, 10)}…{bet.settleTx.slice(-6)}
+          </a>
+        </p>
+      )}
     </article>
   );
 }

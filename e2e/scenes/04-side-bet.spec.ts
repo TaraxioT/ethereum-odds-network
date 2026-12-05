@@ -23,9 +23,12 @@ test('side-bet $1 on a live bet', async ({ page }) => {
   await expect(sideBet).toHaveAttribute('aria-label', `Side-bet $1 on yes, with ${name('touch')}`);
   await sideBet.click();
 
-  await expect(announcer(page)).toContainText('Side bet placed: $1 on yes in b-2002');
+  // Said in plain words, never "Side bet placed: $1 on yes in b-2002".
+  await expect(announcer(page)).toContainText('maya backs touch with $1.');
   await expect.poll(async () => dollars(await yesTotal.textContent())).toBe(before + 1);
   await expect(page.locator('.sp-entries li').first()).toContainText('maya');
+  // The bettor's disc joins the crowd under the side they backed.
+  await expect(page.locator(`.sp-crowd[data-side="yes"] li[title="${name('maya')}"]`)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

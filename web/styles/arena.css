@@ -1,1 +1,1125 @@
-/* arena (D58). Tokens and shared parts are in web/theme.css. */
+/* The Arena, the Offer page and the Post page (D58).
+   Tokens and shared parts (card, facts, buttons, chips, discs) are in web/theme.css.
+   Identity colour only on discs, the label of a name and light lines; money is
+   white mono; cyan is the viewer's action; orange is hostility only. */
+
+/* ---------- shared bits ---------- */
+.arena-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+}
+
+.arena-back {
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.arena-back:hover {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.trail-wrap {
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  padding: 6px 0 2px;
+  overflow: hidden;
+}
+
+.arena-missing {
+  display: grid;
+  gap: 10px;
+  padding: 24px 0;
+}
+
+.arena-missing-act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------- countdown and money quote ---------- */
+.countdown {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.countdown.big {
+  display: block;
+  font-size: var(--fs-40);
+  font-weight: 500;
+  line-height: 1.05;
+  color: var(--text-1);
+  letter-spacing: -0.02em;
+}
+
+/* the last five minutes: the numbers glow (a state, not decoration) */
+.countdown[data-state='soon'] {
+  color: var(--text-1);
+  text-shadow: 0 0 12px rgba(241, 251, 255, 0.55);
+}
+
+.countdown[data-state='settling'] {
+  color: var(--text-2);
+}
+
+.countdown.big[data-state='settling'] {
+  font-size: var(--fs-24);
+}
+
+.money-quote {
+  font-family: var(--font-text);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.money-quote b {
+  font-family: var(--font-num);
+  color: var(--money);
+  font-weight: 600;
+}
+
+/* ---------- the price trail ---------- */
+.price-trail {
+  margin: 0;
+}
+
+.price-trail svg {
+  display: block;
+  width: 100%;
+  overflow: visible;
+}
+
+.pt-grid path {
+  stroke: color-mix(in srgb, var(--line-1) 70%, transparent);
+  stroke-width: 1;
+}
+
+.pt-grid text,
+.pt-start text,
+.pt-wall text,
+.pt-guide text {
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  fill: var(--text-3);
+}
+
+.pt-guide path {
+  fill: none;
+  stroke: var(--text-2);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+  opacity: 0.8;
+}
+
+.pt-guide text {
+  fill: var(--text-2);
+}
+
+.pt-guide[data-kind='band'] rect {
+  fill: rgba(241, 251, 255, 0.05);
+}
+
+.pt-guide[data-kind='zero'] path {
+  stroke: var(--line-2);
+}
+
+.pt-start path {
+  stroke: var(--line-2);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+}
+
+/* the deadline wall */
+.pt-wall rect {
+  fill: var(--text-1);
+}
+
+.pt-wall .pt-wall-cell {
+  fill: var(--line-2);
+  opacity: 0.45;
+}
+
+.pt-wall[data-soon='true'] rect:not(.pt-wall-cell) {
+  filter: drop-shadow(0 0 4px rgba(241, 251, 255, 0.9));
+}
+
+.pt-wall[data-soon='true'] .pt-wall-cell {
+  fill: var(--text-1);
+  opacity: 0.6;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.pt-glow path {
+  fill: none;
+  stroke-width: 6;
+  opacity: 0.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pt-path {
+  fill: none;
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.pt-head text {
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  font-weight: 600;
+}
+
+/* ---------- the Arena ---------- */
+.arena {
+  display: grid;
+  gap: 16px;
+  padding-bottom: 8px;
+}
+
+.arena-head {
+  display: grid;
+  gap: 6px;
+}
+
+.arena-q {
+  font-family: var(--font-text);
+  font-size: var(--fs-19);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.arena-meta {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.arena-loading {
+  font-size: var(--fs-13);
+  color: var(--cta);
+}
+
+/* the stage: the face-off over the grid floor, then the trail */
+.arena-stage {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: 16px;
+  padding: 18px 0 0;
+}
+
+.arena-floor {
+  position: absolute;
+  inset: 30px calc(-1 * var(--gutter)) auto;
+  height: 230px;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.arena-floor .floor {
+  opacity: 0.55;
+}
+
+.faceoff {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-areas:
+    'da clock clock db'
+    'ia ia ib ib';
+  column-gap: 12px;
+  row-gap: 14px;
+}
+
+/* the beam between the two discs: each half in its side's light */
+.faceoff::before {
+  content: '';
+  position: absolute;
+  top: 37px;
+  left: 76px;
+  right: 76px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--yes), transparent 34%, transparent 66%, var(--no));
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.side {
+  display: contents;
+}
+
+.side-disc {
+  align-self: center;
+  line-height: 0;
+}
+
+.side[data-side='yes'] .side-disc {
+  grid-area: da;
+  justify-self: start;
+}
+
+.side[data-side='no'] .side-disc {
+  grid-area: db;
+  justify-self: end;
+}
+
+.side-info {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.side[data-side='yes'] .side-info {
+  grid-area: ia;
+}
+
+.side[data-side='no'] .side-info {
+  grid-area: ib;
+  text-align: right;
+  justify-items: end;
+}
+
+/* the full ENS name, never cut: the parent wraps onto its own line if needed */
+.side-info .ens {
+  display: flex;
+  flex-wrap: wrap;
+  white-space: normal;
+  font-size: var(--fs-15);
+  line-height: 1.2;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.side[data-side='no'] .side-info .ens {
+  justify-content: flex-end;
+}
+
+.side-info .ens-label {
+  color: var(--c);
+}
+
+.side-info .ens-parent {
+  min-width: 0;
+}
+
+.side-rec {
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.side-rec[data-state='loading'] {
+  color: var(--text-3);
+  opacity: 0.7;
+}
+
+.side-says {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  line-height: 1.35;
+}
+
+.side-says b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.side-money {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.side[data-side='no'] .side-money {
+  justify-content: flex-end;
+}
+
+.side-money b {
+  font-size: var(--fs-15);
+}
+
+.side[data-mark='lost'] .side-info {
+  opacity: 0.6;
+}
+
+.side[data-mark='won'] .side-rec {
+  color: var(--text-2);
+}
+
+.arena-clock {
+  grid-area: clock;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 2px;
+  text-align: center;
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.arena-clock::before {
+  content: '';
+  position: absolute;
+  inset: -4px 6px;
+  z-index: -1;
+  background: radial-gradient(closest-side, var(--ground) 60%, transparent);
+}
+
+.arena-clock-sub {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.arena-clock-sub b {
+  font-weight: 600;
+}
+
+.arena-paid {
+  font-size: var(--fs-40);
+  font-weight: 500;
+  line-height: 1.05;
+}
+
+/* settled bets loaded later: no replay, the end state at once */
+.arena[data-settle='still'] .disc-ring-new,
+.arena[data-settle='still'] .derez-cell {
+  animation-duration: 1ms;
+  animation-delay: 0ms;
+}
+
+/* the settlement, in words */
+.settlement {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+  animation: body-rise 300ms var(--ease) both;
+}
+
+.arena[data-settle='watched'] .settlement {
+  animation-delay: 900ms;
+}
+
+.settle-head {
+  font-size: var(--fs-19);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.settle-head .ens {
+  font-size: var(--fs-19);
+}
+
+.settle-record {
+  display: grid;
+  gap: 4px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.settle-record code {
+  color: var(--text-3);
+}
+
+.settle-record b {
+  color: var(--text-1);
+}
+
+/* ---------- the crowd ---------- */
+.side-pool {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+}
+
+.sp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sp-close {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.sp-totals {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sp-side {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.sp-side[data-side='no'] {
+  text-align: right;
+}
+
+.sp-side b {
+  font-size: var(--fs-24);
+  font-weight: 500;
+  color: var(--money);
+  line-height: 1.15;
+}
+
+.sp-side span {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.sp-bar {
+  position: relative;
+  display: flex;
+  gap: 3px;
+  height: 10px;
+}
+
+.sp-bar i {
+  display: block;
+  flex-basis: 0;
+  min-width: 0;
+  border-radius: 2px;
+  transition: flex-grow 400ms var(--ease);
+}
+
+.sp-yes {
+  flex-grow: var(--share);
+  background: var(--yes);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--yes) 55%, transparent);
+}
+
+.sp-no {
+  flex-grow: calc(1 - var(--share));
+  background: var(--no);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--no) 45%, transparent);
+}
+
+.side-pool[data-empty='true'] .sp-bar i {
+  opacity: 0.2;
+  box-shadow: none;
+}
+
+/* "+$1" flies from the buttons into its half of the bar, then holds there */
+.sp-fly {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--share) * 50%);
+  z-index: 2;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--yes);
+  color: var(--ground);
+  font-size: var(--fs-13);
+  font-weight: 700;
+  box-shadow: 0 0 12px color-mix(in srgb, var(--yes) 70%, transparent);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: sp-fly 600ms var(--ease) both;
+}
+
+.sp-fly[data-side='no'] {
+  left: calc(50% + var(--share) * 50%);
+  background: var(--no);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--no) 70%, transparent);
+}
+
+@keyframes sp-fly {
+  0% {
+    transform: translate(-50%, 150px) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+
+.sp-crowds {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 24px;
+}
+
+.sp-crowd {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sp-crowd[data-side='no'] {
+  flex-direction: row-reverse;
+}
+
+.sp-crowd li {
+  line-height: 0;
+  animation: crowd-in 400ms var(--ease) both;
+}
+
+.sp-crowd[data-side='yes'] li + li {
+  margin-left: -5px;
+}
+
+.sp-crowd[data-side='no'] li + li {
+  margin-right: -5px;
+}
+
+.sp-crowd .sp-more,
+.sp-crowd .sp-none {
+  line-height: 1.4;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  padding: 0 6px;
+}
+
+@keyframes crowd-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.sp-act {
+  display: grid;
+  gap: 10px;
+}
+
+.sp-buttons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* half-width money buttons: long phase words wrap instead of spilling */
+.sp-buttons .tx-button {
+  padding: 0 8px;
+  white-space: normal;
+}
+
+.sp-buttons .tx-live {
+  justify-content: center;
+  text-align: center;
+  line-height: 1.25;
+  letter-spacing: 0.06em;
+}
+
+.sp-blocked {
+  padding: 10px 12px;
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.sp-entries {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-1);
+}
+
+.sp-entries li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 8px 0;
+  font-size: var(--fs-13);
+  border-bottom: 1px solid color-mix(in srgb, var(--line-1) 55%, transparent);
+}
+
+.sp-entries li:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.sp-entries .ens {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-13);
+}
+
+.sp-what {
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.sp-entries b {
+  font-weight: 600;
+}
+
+.sp-entries time {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+/* ---------- reactions and share, inside the Arena ---------- */
+.arena-social {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bet-page .react-row {
+  display: flex;
+  gap: 6px;
+}
+
+.bet-page .react {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line-1);
+  border-radius: 999px;
+  background: var(--surface-2);
+  cursor: pointer;
+  font-size: var(--fs-15);
+}
+
+.bet-page .react .num {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.bet-page .react[data-state='reacted'] {
+  border-color: var(--cta);
+  background: color-mix(in srgb, var(--cta) 12%, var(--surface-2));
+}
+
+.bet-page .react[data-state='reacted'] .num {
+  color: var(--cta);
+}
+
+.bet-page .react:disabled {
+  cursor: default;
+}
+
+.bet-page .share-x {
+  background: var(--surface-3);
+  color: var(--text-1);
+  border-color: var(--line-1);
+  box-shadow: none;
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: var(--fs-11);
+}
+
+.arena-tx {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.arena-tx a {
+  color: var(--cta);
+}
+
+/* loading skeleton: two discs and a trail, never a blank page */
+.arena-skel {
+  display: grid;
+  grid-template-columns: 76px 1fr 76px;
+  gap: 16px;
+  align-items: center;
+  padding: 40px 0 16px;
+}
+
+.arena-skel i,
+.offer-skel i {
+  display: block;
+  border-radius: 50%;
+  aspect-ratio: 1;
+  background: var(--surface-1);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.arena-skel i:nth-child(2) {
+  border-radius: var(--r-cell);
+  aspect-ratio: auto;
+  height: 40px;
+}
+
+/* ---------- the Offer page ---------- */
+.offer-page {
+  display: grid;
+  gap: 16px;
+}
+
+.offer-card .card-body {
+  gap: 14px;
+}
+
+.offer-card .card-aside .countdown {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.offer-amounts {
+  display: grid;
+  gap: 8px;
+}
+
+.chips button[role='radio'][aria-checked='true'] {
+  background: var(--surface-3);
+  color: var(--text-1);
+  border-color: var(--line-2);
+}
+
+.offer-amounts .chips button {
+  font-family: var(--font-text);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: var(--fs-13);
+  gap: 5px;
+}
+
+.offer-amounts .chips button .num {
+  font-size: var(--fs-13);
+  color: var(--money);
+  font-weight: 600;
+}
+
+.offer-amounts .chip-word {
+  color: var(--text-3);
+}
+
+.offer-amounts .chips button[aria-checked='true'] {
+  border-color: var(--cta);
+  box-shadow: inset 0 0 0 1px var(--cta);
+}
+
+.take-big {
+  min-height: 52px;
+  font-size: var(--fs-15);
+}
+
+.offer-page .blocked {
+  color: var(--text-2);
+}
+
+.offer-small {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  line-height: 1.5;
+}
+
+.offer-small .ens {
+  font-size: var(--fs-11);
+}
+
+.offer-price,
+.offer-takers {
+  display: grid;
+  gap: 8px;
+}
+
+.offer-takers ol {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+}
+
+.offer-takers li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  font-size: var(--fs-13);
+  border-bottom: 1px solid color-mix(in srgb, var(--line-1) 55%, transparent);
+}
+
+.offer-takers li:last-child {
+  border-bottom: 0;
+}
+
+.offer-takers .ens {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.offer-takers a[data-action='open-bet'] {
+  color: var(--cta);
+  font-size: var(--fs-13);
+}
+
+.offer-skel {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.offer-skel i {
+  border-radius: var(--r-cell);
+  aspect-ratio: auto;
+  height: 22px;
+}
+
+.offer-skel i:first-child {
+  height: 40px;
+  width: 60%;
+}
+
+/* ---------- the Post page (composer) ---------- */
+.compose-page {
+  display: grid;
+  gap: 18px;
+}
+
+.compose-page .page-head {
+  padding-bottom: 0;
+}
+
+.compose-gate,
+.challenge-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.compose-gate a {
+  color: var(--cta);
+}
+
+.challenge-banner {
+  border-color: color-mix(in srgb, var(--hostile) 50%, var(--line-1));
+  background: var(--hostile-surface);
+}
+
+.challenge-banner .ens {
+  font-size: var(--fs-13);
+}
+
+.step {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0 0 18px;
+  border: 0;
+  border-bottom: 1px solid var(--line-1);
+}
+
+.step legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0;
+  margin-bottom: 10px;
+  color: var(--text-2);
+}
+
+.step-n {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--line-2);
+  border-radius: 50%;
+  font-size: var(--fs-11);
+  color: var(--text-2);
+  letter-spacing: 0;
+}
+
+.compose-page .chips {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+
+.compose-page .chips button[aria-pressed='true'],
+.compose-page .chips button[aria-checked='true'] {
+  background: color-mix(in srgb, var(--cta) 14%, var(--surface-2));
+  color: var(--text-1);
+  border-color: var(--cta);
+}
+
+.compose-page .chips button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.compose-page .chips .num {
+  font-size: var(--fs-13);
+  color: inherit;
+  letter-spacing: 0;
+}
+
+/* asset chips: the label in Michroma, the price under it in mono */
+.compose-page .chips button.asset {
+  min-height: 44px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1px;
+  padding: 4px 12px;
+  border-radius: var(--r-cell);
+}
+
+.compose-page .asset small {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  letter-spacing: 0;
+}
+
+.compose-page .chips button.asset[aria-pressed='true'] small {
+  color: var(--text-2);
+}
+
+/* people chips: names are never Michroma */
+.compose-page .chips button.person {
+  text-transform: none;
+  letter-spacing: 0;
+  gap: 6px;
+  padding-left: 8px;
+}
+
+.compose-page .chips .ens {
+  font-size: var(--fs-13);
+}
+
+.compose-label {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.compose-note {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.compose-warn {
+  font-size: var(--fs-13);
+  color: var(--hostile);
+}
+
+.stepper {
+  display: inline-grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  max-width: 100%;
+  width: 280px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.stepper button {
+  height: 40px;
+  border: 0;
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-size: var(--fs-19);
+  cursor: pointer;
+}
+
+.stepper button:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+.stepper output {
+  text-align: center;
+  font-size: var(--fs-15);
+  color: var(--money);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 8px;
+}
+
+.compose-preview {
+  display: grid;
+  gap: 10px;
+}
+
+.compose-preview .card[data-state='preview'] {
+  border-style: dashed;
+}
+
+.preview-anon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px dashed var(--line-2);
+}
+
+.post-button {
+  min-height: 52px;
+  font-size: var(--fs-15);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sp-fly {
+    animation: none;
+  }
+
+  .sp-crowd li,
+  .settlement {
+    animation: none;
+  }
+
+  .pt-wall[data-soon='true'] .pt-wall-cell {
+    animation: none;
+  }
+}
+.settle-record b {
+  white-space: nowrap;
+}
+
+.offer-open {
+  font-family: var(--font-text);
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}

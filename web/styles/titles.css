@@ -1,1 +1,777 @@
-/* titles (D58). Tokens and shared parts are in web/theme.css. */
+/* The Titles tab (D58): segments, belts, the Hall, the Family tree.
+   Tokens and shared parts (card, buttons, stamp, floor, discs) are in web/theme.css. */
+
+.titles-page {
+  display: grid;
+  gap: 14px;
+  padding-bottom: 24px;
+}
+
+.titles-head {
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.titles-head .page-lede {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+/* ---------- segment control ---------- */
+.segments {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+}
+
+.segment {
+  min-height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--r-cell);
+  background: transparent;
+  color: var(--text-3);
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition:
+    background 160ms,
+    color 160ms;
+}
+
+.segment:hover {
+  color: var(--text-1);
+}
+
+.segment[aria-pressed='true'] {
+  background: var(--surface-3);
+  border-color: var(--line-2);
+  color: var(--text-1);
+}
+
+.titles-page[data-segment='titles'] .segment[aria-pressed='true'],
+.titles-page[data-segment='hall'] .segment[aria-pressed='true'] {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--line-1));
+  color: var(--gold);
+}
+
+.seg-panel[hidden] {
+  display: none;
+}
+
+/* ---------- skeletons: shapes that fill in, never a stuck "Loading" ---------- */
+.skel {
+  display: block;
+  border-radius: var(--r-cell);
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: skel-sweep 1.4s linear infinite;
+}
+
+@keyframes skel-sweep {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.skel-line {
+  height: 11px;
+}
+
+.skel-big {
+  height: 19px;
+}
+
+.skel-disc {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.skel-bar {
+  height: 6px;
+}
+
+.skel-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skel-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px 16px;
+}
+
+.empty .btn {
+  margin-top: 10px;
+}
+
+/* ---------- belts ---------- */
+.belts {
+  gap: 14px;
+}
+
+.card.belt {
+  --light: var(--gold);
+  transition:
+    background 900ms var(--ease),
+    border-color 900ms var(--ease);
+}
+
+.card.belt .card-light {
+  transition:
+    background 900ms var(--ease),
+    box-shadow 900ms var(--ease);
+}
+
+.belt-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.belt-kicker {
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+
+.belt-defences {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.belt .card-q {
+  font-size: var(--fs-19);
+}
+
+.belt-holds {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.belt-vacant {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  color: var(--text-2);
+  font-size: var(--fs-15);
+}
+
+.belt-vacant b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.belt-slot {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--line-1);
+  background: var(--surface-2);
+}
+
+/* the lease bar: width = time left / lease length; drains every second */
+.lease {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line-1);
+  overflow: hidden;
+}
+
+.lease-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--lease, 0) * 100%);
+  background: var(--gold);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--gold) 60%, transparent);
+  transition:
+    width 1s linear,
+    background 600ms;
+}
+
+.belt-time {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.belt-left b {
+  font-size: var(--fs-15);
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.belt-name {
+  min-width: 0;
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.belt-name .ens-label {
+  color: var(--gold);
+}
+
+.belt-lease-words {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.belt .card-means b {
+  color: var(--text-1);
+}
+
+/* under a minute: orange, pulsing */
+.belt[data-state='threat'] {
+  border-color: color-mix(in srgb, var(--hostile) 55%, var(--line-1));
+}
+
+.belt[data-state='threat'] .lease-fill {
+  background: var(--hostile);
+  box-shadow: 0 0 10px rgba(255, 138, 42, 0.6);
+  animation: pulse 0.9s ease-in-out infinite;
+}
+
+.belt[data-state='threat'] .belt-left,
+.belt[data-state='threat'] .belt-left b {
+  color: var(--hostile);
+}
+
+/* lapsed: powered down, dimmed, solid */
+.belt[data-state='vacant'] {
+  background: var(--surface-2);
+  --light: var(--line-1);
+}
+
+.belt[data-state='vacant'] .card-light {
+  box-shadow: none;
+}
+
+.belt[data-state='vacant'] .card-q,
+.belt[data-state='vacant'] .belt-kicker,
+.belt[data-state='vacant'] .belt-name .ens-label {
+  color: var(--text-3);
+}
+
+.belt[data-state='vacant'] .card-q {
+  color: var(--text-2);
+}
+
+.belt-stamp {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  transform: rotate(-4deg);
+}
+
+.belt[data-state='vacant'] .belt-defences {
+  visibility: hidden;
+}
+
+/* ---------- the Hall ---------- */
+.hall {
+  display: grid;
+  gap: 14px;
+}
+
+.hall-stage {
+  position: relative;
+  height: 150px;
+  border: 1px solid color-mix(in srgb, var(--gold) 30%, var(--line-1));
+  border-radius: var(--r-card);
+  background: radial-gradient(ellipse at 50% 100%, color-mix(in srgb, var(--gold) 14%, var(--ground)) 0%, var(--ground) 70%);
+  overflow: hidden;
+}
+
+.hall-floor {
+  top: 58%;
+  --grid-line: rgba(255, 212, 94, 0.22);
+  transform: perspective(140px) rotateX(58deg);
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.95), transparent 100%);
+  opacity: 1;
+}
+
+.hall-discs {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 22px;
+  margin: 0;
+  padding: 0 16px 38px;
+  list-style: none;
+}
+
+.hall-disc {
+  position: relative;
+  display: grid;
+  justify-items: center;
+}
+
+.hall-disc .disc {
+  position: relative;
+  z-index: 1;
+  filter: drop-shadow(0 0 10px rgba(255, 212, 94, 0.45));
+}
+
+/* the socket: a gold ellipse in the floor where the disc is set */
+.hall-socket {
+  position: absolute;
+  bottom: -9px;
+  left: 50%;
+  width: 120%;
+  height: 16px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  border: 1px solid rgba(255, 212, 94, 0.7);
+  background: radial-gradient(ellipse, rgba(255, 212, 94, 0.35), transparent 70%);
+  box-shadow: 0 0 14px rgba(255, 212, 94, 0.35);
+}
+
+.hall-disc.skel {
+  width: 56px;
+  height: 56px;
+}
+
+/* a newly crowned champion: the disc drops and sets into the floor, the socket lights */
+.hall-disc[data-anim='crown'] .disc {
+  animation: crown-set 1400ms var(--ease) both;
+}
+
+.hall-disc[data-anim='crown'] .hall-socket {
+  animation: socket-light 1400ms var(--ease) both;
+}
+
+@keyframes crown-set {
+  0% {
+    transform: translateY(-70px) scale(1.25);
+    opacity: 0;
+  }
+  55% {
+    transform: translateY(4px) scale(1);
+    opacity: 1;
+  }
+  75% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: none;
+  }
+}
+
+@keyframes socket-light {
+  0%,
+  45% {
+    opacity: 0.2;
+    transform: translateX(-50%) scaleX(0.4);
+  }
+  70% {
+    opacity: 1;
+    transform: translateX(-50%) scaleX(1.3);
+    box-shadow: 0 0 28px rgba(255, 212, 94, 0.8);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(-50%);
+  }
+}
+
+.champions {
+  gap: 12px;
+}
+
+.champ-top {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.champ-id {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.champ-name {
+  font-size: var(--fs-15);
+  overflow-wrap: anywhere;
+}
+
+.champ-name .ens-label {
+  color: var(--gold);
+}
+
+.champ-holder {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.champ-cite {
+  font-size: var(--fs-15);
+  color: var(--text-1);
+}
+
+.champ-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.champion[data-state='fresh'] {
+  box-shadow: 0 0 22px rgba(255, 212, 94, 0.18);
+}
+
+/* ---------- Family: the lineage tree of discs ---------- */
+.family {
+  display: grid;
+  gap: 16px;
+}
+
+.family-head {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.fleet-rule {
+  font-size: var(--fs-15);
+  color: var(--text-2);
+}
+
+.family-counts {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.family-bar {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.tree,
+.tree-kids,
+.pruned-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tree {
+  --d: 56px;
+}
+
+.tree-node {
+  position: relative;
+  padding-top: 14px;
+}
+
+.tree > .tree-node {
+  padding-top: 0;
+}
+
+/* children: indented under the parent's disc, joined by a hairline in the parent's colour */
+.tree-kids {
+  position: relative;
+  margin-left: calc(var(--d) / 2 - 0.5px);
+  padding-left: 22px;
+}
+
+.tree-kids > .tree-node {
+  --d: 44px;
+}
+
+.tree-kids > .tree-node::before {
+  content: '';
+  position: absolute;
+  left: -22px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--pc, var(--line-2));
+  opacity: 0.75;
+}
+
+.tree-kids > .tree-node:last-child::before {
+  bottom: auto;
+  height: calc(14px + var(--d) / 2);
+}
+
+.fleet-line {
+  position: absolute;
+  left: -22px;
+  top: calc(14px + var(--d) / 2);
+  width: 20px;
+  height: 1px;
+  background: var(--pc, var(--line-2));
+  opacity: 0.85;
+  transform-origin: left;
+}
+
+.fleet-line[data-anim='rez'] {
+  animation: light-draw 300ms var(--ease) both;
+  box-shadow: 0 0 6px var(--pc);
+}
+
+.fleet-line[data-state='pruned'] {
+  opacity: 0.35;
+}
+
+.fleet-tile {
+  display: grid;
+  grid-template-columns: var(--d, 44px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.ft-disc {
+  display: block;
+  width: var(--d, 44px);
+  height: var(--d, 44px);
+}
+
+.ft-main {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.ft-name {
+  font-size: var(--fs-15);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.fleet-tile[data-root='true'] .ft-name {
+  font-size: var(--fs-19);
+}
+
+.ft-name .ens {
+  white-space: normal;
+}
+
+.ft-record {
+  font-size: var(--fs-11);
+  color: var(--text-2);
+}
+
+.ft-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.ft-status[hidden] {
+  display: none;
+}
+
+.ft-state {
+  color: var(--text-2);
+}
+
+.ft-state[data-state='active']:not([data-awake='sleeping'])::before,
+.ft-state[data-state='spawning']::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  border-radius: 50%;
+  background: var(--win);
+  box-shadow: 0 0 6px var(--win);
+}
+
+.ft-state[data-state='probation'] {
+  color: var(--loss);
+}
+
+.ft-settings {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.ft-thesis {
+  margin: 4px 0 0;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--c);
+  color: var(--text-1);
+  font-size: var(--fs-13);
+  font-style: italic;
+}
+
+.ft-thesis p::before {
+  content: '\201C';
+}
+
+.ft-thesis p::after {
+  content: '\201D';
+}
+
+.ft-why {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.ft-pruned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+/* a spawn: the child arrives as a small card with its thesis, rezzing in */
+.fleet-tile[data-anim='rez'] .ft-main,
+.fleet-tile[data-state='spawning'] .ft-main {
+  position: relative;
+  padding: 12px 12px 12px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+  overflow: hidden;
+}
+
+.fleet-tile[data-anim='rez'] .ft-main::before,
+.fleet-tile[data-state='spawning'] .ft-main::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--c);
+  box-shadow: 0 0 10px var(--c);
+  transform-origin: left;
+}
+
+.fleet-tile[data-anim='rez'] .ft-main {
+  animation: body-rise 300ms var(--ease) 300ms both;
+}
+
+.fleet-tile[data-anim='rez'] .ft-main::before {
+  animation: light-draw 300ms var(--ease) 450ms both;
+}
+
+.fleet-tile[data-anim='rez'] .ft-disc {
+  animation: body-rise 300ms var(--ease) both;
+}
+
+/* a prune: the disc derezzes, the name dims */
+.fleet-tile[data-state='pruned'] .ft-name .ens-label {
+  color: var(--text-3);
+}
+
+.fleet-tile[data-state='pruned'] .ft-record {
+  color: var(--text-3);
+}
+
+/* folded pruned agents show the derez already settled */
+.fleet-tile[data-folded='true'] .derez-cell {
+  animation-duration: 1ms;
+  animation-delay: 0ms;
+}
+
+.pruned-fold {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--line-1);
+  padding-top: 12px;
+}
+
+.fold-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.fold-caret {
+  font-family: var(--font-num);
+  font-size: var(--fs-15);
+}
+
+.pruned-list {
+  display: grid;
+  gap: 4px;
+}
+
+.pruned-list .tree-node {
+  --d: 44px;
+  padding-top: 8px;
+}
+
+.tree-skeleton {
+  display: grid;
+  gap: 18px;
+}
+
+.skel-node {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.skel-lines {
+  display: grid;
+  gap: 8px;
+  flex: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skel {
+    animation: none;
+  }
+
+  .belt[data-state='threat'] .lease-fill {
+    animation: none;
+  }
+
+  .hall-disc[data-anim='crown'] .disc,
+  .hall-disc[data-anim='crown'] .hall-socket {
+    animation: none;
+  }
+
+  .lease-fill {
+    transition: none;
+  }
+}

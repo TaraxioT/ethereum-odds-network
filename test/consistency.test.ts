@@ -10,6 +10,7 @@ import { formatOddsRecord, parseOddsRecord } from '../core/odds-record';
 import { singleFlight } from '../core/single-flight';
 import { PITCH_MAX, pitchFrom } from '../core/types';
 import { clearSnapshots, snapshot, type SnapshotStore } from '../worker/snapshot';
+import { fixtureName } from '../core/fixtures';
 
 const BASE = 'http://example.com';
 const fetchApi = (path: string, init?: RequestInit) => exports.default.fetch(`${BASE}${path}`, init);
@@ -18,7 +19,7 @@ const get = async <T>(path: string, cookie?: string): Promise<T> => {
   expect(res.status).toBe(200);
   return (await res.json()) as T;
 };
-const P = (label: string) => `${label}.oddsdesk.eth`;
+const P = fixtureName;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('snapshot (last good value)', () => {
@@ -150,13 +151,13 @@ describe('fixtures: one record per name on every surface', () => {
     for (const a of fleet.agents) if (byName.has(a.name)) expect(a.record).toEqual(byName.get(a.name));
     for (const n of [...lineage.nodes, ...grid.lineage]) if (byName.has(n.name)) expect(n.net).toBe(byName.get(n.name)!.net);
     expect(me.profile?.record).toEqual(byName.get(me.user!.ensName));
-    for (const name of [P('house'), P('pairs'), P('touch-wick'), me.user!.ensName]) {
+    for (const name of [P('agent'), P('versus'), P('eth-wicks'), me.user!.ensName]) {
       const prof = await get<ProfileResponse>(`/api/profiles/${name}`);
       expect(prof.profile.record).toEqual(byName.get(name));
       expect(parseOddsRecord(prof.records.find((r) => r.key === 'odds-record')!.value)).toEqual(byName.get(name));
     }
     // The child an agent spawned carries its thesis on ENS.
-    const child = await get<ProfileResponse>(`/api/profiles/${P('touch-wick')}`);
+    const child = await get<ProfileResponse>(`/api/profiles/${P('eth-wicks')}`);
     expect(child.records.find((r) => r.key === 'thesis')?.value).toMatch(/quiet/i);
   });
 
@@ -193,6 +194,6 @@ describe('fixtures: one record per name on every surface', () => {
     const fleet = await get<FleetResponse>('/api/fleet');
     const pruned = fleet.agents.filter((a) => a.status === 'pruned');
     for (const a of pruned) expect(['left to expire', 'lapsed']).toContain(a.nameState);
-    for (const a of fleet.agents.filter((x) => x.status !== 'pruned' && x.name !== P('house'))) expect(a.nameState).toBe('live');
+    for (const a of fleet.agents.filter((x) => x.status !== 'pruned' && x.name !== P('agent'))) expect(a.nameState).toBe('live');
   });
 });

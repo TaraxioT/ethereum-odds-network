@@ -218,7 +218,7 @@ describe('remote MCP (fixtures)', () => {
     expect(odds.structuredContent.note).toMatch(/always backs "no"/);
     const best = odds.structuredContent.best;
     expect(best.source).toBe('quote');
-    expect(best.offerer).toBe('house.oddsdesk.eth');
+    expect(best.offerer).toBe('agent.oddsdesk.eth');
     expect(best.money).toMatch(/^Stake \$5 to win \$/);
     expect(best.expiresInSeconds).toBeGreaterThan(60);
     // The same question again: now the quote is on the book.
@@ -252,7 +252,7 @@ describe('remote MCP (fixtures)', () => {
     const ev = await call('get_events', { after: before });
     expect(ev.structuredContent.events.map((e: any) => e.type)).toEqual(expect.arrayContaining(['offer.posted', 'challenge.sent']));
     expect(ev.structuredContent.next).toBeGreaterThan(before);
-    const prof = await call('get_profile', { name: 'pairs' });
+    const prof = await call('get_profile', { name: 'versus.agent.oddsdesk.eth' });
     expect(prof.structuredContent.records['odds-record']).toMatch(/^v1 /);
   });
 

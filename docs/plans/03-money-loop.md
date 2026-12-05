@@ -36,7 +36,7 @@ It exits non-zero on any mismatch.
 
 ## How to check (log)
 
-Local keeper against real Sepolia, 5 December 2026: `pnpm build && pnpm exec wrangler dev --var DATA:live --port 8787` (secrets in `.dev.vars`), then `pnpm smoke` twice in a row. Both passed; each bet was settled by the keeper about 15 s after its deadline, with the Hermes update at exactly the deadline second, and `odds-record` on `maya.odds-zzcvgh.eth` went from unset to `v1 bets=1 won=0 lost=1 net=-1.00` to `v1 bets=2 won=0 lost=2 net=-2.00`.
+Local keeper against real Sepolia, 5 December 2026: `pnpm build && pnpm exec wrangler dev --var DATA:live --port 8787` (secrets in `.dev.vars`), then `pnpm smoke` twice in a row. Both passed; each bet was settled by the keeper about 15 s after its deadline, with the Hermes update at exactly the deadline second, and `odds-record` on `maya.odds-zzcvgh.eth` went from unset to `v1 bets=1 won=0 lost=1 net=-1.00` to `v1 bets=2 won=0 lost=2 net=-2.00`. The same keeper also settled bet 4, which another session had opened (maya vs leo), 23 s after its deadline (tx `0xb07ae3…1415`, gas 306,131; the first `odds-record` write on a name costs more, 707,691 in run 1). `pnpm typecheck && pnpm test && pnpm build` pass (62 tests, 18 of them for the keeper in `test/keeper.test.ts`), and `pnpm e2e` passes in fixtures mode (28 tests).
 
 Run 1:
 

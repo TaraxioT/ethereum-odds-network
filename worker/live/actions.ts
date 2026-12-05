@@ -183,9 +183,14 @@ export function liveCancelOffer(request: Request, env: Env, id: string): Promise
 
 /** POST /api/bets/:id/side (live) */
 export function liveSideBet(request: Request, env: Env, id: string): Promise<Response> {
-  return execute(request, env, async () => {
+  return execute(request, env, async (user) => {
     const betId = needId(id, 'b');
     const { onYes, amount } = checkSide(await readBody(request));
+    // The contract lets anyone side-bet; the network keeps side pools for the crowd, as in fixtures mode.
+    const bet = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
+    if (bet.status === 0) throw new BadRequest(404, `no bet ${id}`);
+    const me = user.address.toLowerCase();
+    if (bet.offerer.toLowerCase() === me || bet.taker.toLowerCase() === me) throw new BadRequest(409, "you're in this bet; side bets are for the crowd");
     return { action: 'side', spend: amount, call: bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] })) };
   });
 }

@@ -8,10 +8,12 @@
 //
 // Automation reads `#announcer` (the list): its text contains every line shown.
 
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { EventEnvelope } from '../../core/events';
+import { describeClaim } from '../../core/describe';
+import { formatUsd, payoutFor } from '../../core/money';
+import { takeLine } from '../lib/bets';
 import { nameText } from '../lib/names';
-import { formatUsd } from '../../core/money';
 import { circuitColor, kindOf } from '../lib/circuit';
 import { subscribe } from '../lib/live';
 import { wireHoldMs } from '../lib/pace';
@@ -20,7 +22,7 @@ import { formatAgo, useNow } from '../lib/time';
 export const ANNOUNCER_ID = 'announcer';
 
 /** ok and info: an action's outcome or progress; error: it failed; keeper: the network acted. */
-export type Tone = 'ok' | 'error' | 'info' | 'keeper' | 'ens' | 'title' | 'hostile';
+export type Tone = 'ok' | 'error' | 'info' | 'keeper' | 'ens' | 'title' | 'hostile' | 'news';
 
 export interface WireLine {
   id: string;
@@ -33,6 +35,8 @@ export interface WireLine {
   who?: string;
   /** A previous → new diff (ENS record writes). */
   diff?: { key: string; before?: string; after: string };
+  /** The event type it came from; `offer.posted` lines are dropped first in a burst. */
+  type?: string;
 }
 
 type Push = (line: Omit<WireLine, 'id' | 'at'>) => void;
@@ -67,9 +71,32 @@ export function oddsRecordText(value: string | undefined): string | undefined {
   return value;
 }
 
+/** A public reply, short enough for one Wire line. */
+function clip(text: string, max = 80): string {
+  const t = text.trim().replace(/\s+/g, ' ');
+  return t.length <= max ? t : `${t.slice(0, max - 1).replace(/[,;:\s]+$/, '')}…`;
+}
+
 /** Turn a log event into a Wire line, or null when it isn't Wire news. */
 export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
+  const line = lineOf(e);
+  return line ? { ...line, type: e.type } : null;
+}
+
+function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
   switch (e.type) {
+    case 'offer.posted': {
+      const o = e.data.offer;
+      return { text: `${nameText(o.offerer.ensName)} offers: ${takeLine(o).toLowerCase()}, ${describeClaim(o.params)}`, tone: 'news', who: o.offerer.ensName };
+    }
+    case 'offer.taken': {
+      const b = e.data.bet;
+      return { text: `${nameText(b.taker.ensName)} took ${nameText(b.offer.offerer.ensName)}'s odds: ${formatUsd(payoutFor(b.offer.offererStake, b.offer.takerStake))} pot`, tone: 'news', who: b.taker.ensName, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+    }
+    case 'callout.sent':
+      return { text: `${nameText(e.data.from)} called out ${nameText(e.data.to)}`, tone: 'news', who: e.data.from };
+    case 'callout.declined':
+      return { text: `${nameText(e.data.to)} declined ${nameText(e.data.from)}: '${clip(e.data.reason)}'`, tone: 'hostile', who: e.data.to };
     case 'record.written': {
       const d = e.data as typeof e.data & { previous?: string };
       const after = d.key === 'odds-record' ? oddsRecordText(d.value)! : d.value;
@@ -96,8 +123,12 @@ export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
       return { text: `${nameText(e.data.parent)} spawned ${e.data.agent}`, tone: 'ok', who: e.data.agent };
     case 'agent.pruned':
       return { text: `${nameText(e.data.agent)} pruned: name not renewed, left to expire`, tone: 'hostile', who: e.data.agent };
-    case 'bet.settled':
-      return { text: `Settled ${e.data.betId}: paid ${formatUsd(e.data.payout)} to the ${e.data.outcome}`, tone: 'keeper', ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+    case 'bet.settled': {
+      const { winner, loser } = e.data;
+      const tx = e.data.txHash ? { txHash: e.data.txHash } : {};
+      if (winner && loser) return { text: `${nameText(winner)} beat ${nameText(loser)}: paid ${formatUsd(e.data.payout)}`, tone: 'keeper', who: winner, ...tx };
+      return { text: `Settled ${e.data.betId}: paid ${formatUsd(e.data.payout)} to the ${e.data.outcome}`, tone: 'keeper', ...tx };
+    }
     case 'bet.refunded':
       return { text: `Refunded ${e.data.betId}: ${e.data.reason}`, tone: 'keeper' };
     default:
@@ -107,14 +138,18 @@ export function lineFor(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
 
 // ---- the component ---------------------------------------------------------------
 
+/** Lines kept: 12 in the phone strip (one shows), 20 in the desktop rail. */
 const MAX_LINES = 12;
+const MAX_LINES_RAIL = 20;
+const maxLines = () => (typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1080px)').matches ? MAX_LINES_RAIL : MAX_LINES);
 /** Network lines waiting for their turn; older ones are dropped in a burst. */
 const MAX_WAITING = 6;
 /** An outcome of the viewer's own action (announce), as opposed to a line from the event log. */
 const isOutcome = (l: WireLine) => l.tone === 'ok' || l.tone === 'error';
 const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
 
-export function Wire() {
+/** `top`: a block shown above the Wire in the desktop rail (the Now block). */
+export function Wire({ top }: { top?: ReactNode } = {}) {
   const [lines, setLines] = useState<WireLine[]>([]);
   const queue = useRef<WireLine[]>([]);
   const lastShown = useRef(0);
@@ -134,14 +169,14 @@ export function Wire() {
       }
       queue.current.shift();
       lastShown.current = Date.now();
-      setLines((prev) => [{ ...next, at: Date.now() }, ...prev].slice(0, MAX_LINES));
+      setLines((prev) => [{ ...next, at: Date.now() }, ...prev].slice(0, maxLines()));
       if (queue.current.length) timer.current = setTimeout(drain, wireHoldMs());
     };
     push = (line) => {
       const l: WireLine = { ...line, id: `w${++n.current}`, at: Date.now() };
       // Progress lines of one action replace each other in place: no queue, no hold.
       if (l.tone === 'info') {
-        setLines((prev) => (prev[0]?.tone === 'info' && queue.current.length === 0 ? [{ ...l }, ...prev.slice(1)] : [l, ...prev].slice(0, MAX_LINES)));
+        setLines((prev) => (prev[0]?.tone === 'info' && queue.current.length === 0 ? [{ ...l }, ...prev.slice(1)] : [l, ...prev].slice(0, maxLines())));
         return;
       }
       const q = queue.current;
@@ -152,8 +187,14 @@ export function Wire() {
         else q.splice(at, 0, l);
       } else {
         q.push(l);
-        // A burst of network lines: keep the newest few, drop the oldest waiting ones.
+        // A burst of network lines: keep the newest few. New-offer lines go first, then the oldest waiting ones.
         let network = q.filter((x) => !isOutcome(x)).length;
+        for (let i = 0; network > MAX_WAITING && i < q.length; ) {
+          if (q[i]!.type === 'offer.posted') {
+            q.splice(i, 1);
+            network--;
+          } else i++;
+        }
         for (let i = 0; network > MAX_WAITING && i < q.length; ) {
           if (!isOutcome(q[i]!)) {
             q.splice(i, 1);
@@ -180,6 +221,7 @@ export function Wire() {
 
   return (
     <aside className="wire" aria-label="The Wire: what the network just wrote" data-state={lines.length ? 'on' : 'idle'}>
+      {top}
       <h2 className="wire-head">The Wire</h2>
       <ol id={ANNOUNCER_ID} className="wire-lines" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions">
         {lines.length === 0 && <li className="wire-idle">Quiet. Records, titles, marks and settlements appear here as they are written.</li>}

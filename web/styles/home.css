@@ -34,6 +34,43 @@
   letter-spacing: 0.08em;
 }
 
+/* ---------- the status line under the chips (D64): one 13px mono row ---------- */
+.home-status {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+  margin: -8px 0 0;
+  font-size: var(--fs-13);
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.home-status-text,
+.home-status-thinking {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-status-text {
+  flex: 0 1 auto;
+}
+
+.home-status-thinking {
+  flex: 1 1 0;
+  color: var(--text-2);
+}
+
+/* a live bet that began as a callout */
+.card-from-callout .stamp {
+  padding: 2px 6px;
+  letter-spacing: 0.12em;
+}
+
+.home .btn[data-action='show-earlier'] {
+  justify-self: center;
+}
+
 /* theme.css makes .card-buttons two columns when it holds .back-fade, and
    .back-fade is two columns itself; one column here so both buttons get half. */
 .card[data-variant='live'] .card-buttons {

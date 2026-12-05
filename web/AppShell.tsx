@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { formatUsd } from '../core/money';
 import { IdentityDisc } from './components/IdentityDisc';
+import { NowBlock } from './components/Now';
 import { Wire } from './components/Wire';
 import type { PeopleResponse } from '../core/api';
 import { getJson } from './lib/api';
@@ -116,7 +117,7 @@ export function AppShell() {
           ))}
         </nav>
       </div>
-      <Wire />
+      <Wire top={<NowBlock />} />
     </div>
   );
 }

@@ -1,7 +1,7 @@
-// Scene 2: home, the Odds tab (D59). Cards that read at a glance: open odds
-// with one TAKE button, callouts on an orange card, two pinned live bets with
-// Back and Fade, results with the ENS record they wrote. Filter chips on top;
-// the page is live over the WebSocket.
+// Scene 2: home, the Odds tab (D59, D64). Cards that read at a glance: open odds
+// with one TAKE button, open callouts on an orange card, two pinned live bets
+// with Back and Fade, finished callouts folded into rivalry rows, results with
+// the ENS record they wrote. Filter chips on top; the page is live over the WebSocket.
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 
@@ -21,10 +21,11 @@ test('browse the odds', async ({ page }) => {
   await expect(take).toHaveAttribute('aria-label', new RegExp(`^Take ${name('agent')}'s offer on SOL beats ETH .*: stake \\$2 to win \\$5$`));
   for (const text of await page.locator('.card button, .card a.btn').allTextContents()) expect(text).not.toMatch(/%|to 1\b/);
 
-  // The first TAKE button is in the first viewport.
+  // Callouts aimed at the viewer come first (D64), and the first TAKE button starts in the first viewport.
+  await expect(page.locator('.home-open .cards > .card').first()).toHaveAttribute('data-id', 'o-1103');
   const firstTake = await page.locator('[data-action="take"]').first().boundingBox();
   expect(firstTake).not.toBeNull();
-  expect(firstTake!.y + firstTake!.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  expect(firstTake!.y).toBeLessThan(page.viewportSize()!.height);
 
   // A callout to maya: orange, only maya can accept for now.
   const callout = page.locator('.card[data-variant="callout"][data-id="o-1103"]');
@@ -32,10 +33,17 @@ test('browse the odds', async ({ page }) => {
   await expect(callout.locator('[data-fact="exclusive"]')).toContainText('Only maya for');
   await expect(callout.locator('[data-action="take"]')).toHaveAttribute('data-tone', 'hostile');
 
-  // A decline stamps the same card and carries the target's public reply.
-  const declined = page.locator('.card[data-variant="callout"][data-state="declined"]').first();
-  await expect(declined.locator('.stamp')).toHaveText(/declined/i);
-  await expect(declined.locator('.card-reply')).toContainText('Twenty minutes is a coin flip');
+  // A full card always has a button (D64): no DECLINED cards on Odds. A finished callout folds
+  // into a one-line rivalry row that carries the counts and the target's public reply.
+  await expect(page.locator('.card[data-variant="callout"][data-state="declined"]')).toHaveCount(0);
+  const rivalry = page.locator('.home-rivalries [data-action="open-rivalry"]').filter({ hasText: 'Twenty minutes is a coin flip' });
+  await expect(rivalry).toHaveCount(1);
+  await expect(rivalry).toHaveAttribute('aria-label', /^Open the rivalry between \S+ and \S+: \d+ callouts?, \d+ declined/);
+  await expect(rivalry.locator('.row-counts')).toContainText(/declined/);
+  expect((await rivalry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+  // A status line under the chips, in real numbers.
+  await expect(page.locator('.home-status')).toContainText(/\d+ open · \d+ live/);
 
   // At most two live bets pinned; results show the ENS record they wrote.
   await expect(page.locator('.home-pinned .card[data-variant="live"]')).toHaveCount(2);
@@ -51,11 +59,14 @@ test('browse the odds', async ({ page }) => {
   await live.locator('[data-action="back"]').click();
   await expect(announcer(page)).toContainText('maya backs versus.agent with $1.');
 
-  // Filters: Callouts shows callout cards only; People shows people's cards only.
+  // Filters: Callouts shows open callout cards, then every finished callout as a row; People shows people's cards only.
   await page.locator('[data-action="filter"][data-filter="callouts"]').click();
   const variants = await page.locator('.home .card').evaluateAll((els) => els.map((e) => e.getAttribute('data-variant')));
   expect(variants.length).toBeGreaterThan(0);
   expect(new Set(variants)).toEqual(new Set(['callout']));
+  const declinedRow = page.locator('.home [data-variant="callout-row"][data-state="declined"]').first();
+  await expect(declinedRow.locator('.row-stamp')).toHaveText(/declined/i);
+  await expect(declinedRow).toHaveAttribute('href', /\/offer\//);
   await page.locator('[data-action="filter"][data-filter="people"]').click();
   const kinds = await page.locator('.home .card').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind')));
   expect(new Set(kinds)).toEqual(new Set(['person']));

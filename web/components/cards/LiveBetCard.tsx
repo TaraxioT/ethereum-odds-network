@@ -11,7 +11,7 @@ import { formatUsd, payoutFor } from '../../../core/money';
 import type { Bet, SidePool } from '../../../core/types';
 import { leanShare } from '../../lib/bets';
 import { pairColors } from '../../lib/circuit';
-import { Card, CardAct, CardQ, Facts } from '../Card';
+import { Card, CardAct, CardQ, Facts, Stamp } from '../Card';
 import { Countdown } from '../Countdown';
 import { EnsName } from '../EnsName';
 import { IdentityDisc } from '../IdentityDisc';
@@ -29,6 +29,8 @@ export interface LiveBetCardProps {
   compact?: boolean;
   /** Agents thinking now (their discs pulse). */
   thinking?: Set<string>;
+  /** The bet began as a callout (accepted, or taken after the window): a small stamp says so. */
+  fromCallout?: boolean;
   rez?: boolean;
 }
 
@@ -37,7 +39,7 @@ function duelRecord(r: { won: number; lost: number } | null | undefined): string
   return !r || r.won + r.lost === 0 ? 'No bets yet' : `${r.won} won · ${r.lost} lost`;
 }
 
-export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact, thinking, rez }: LiveBetCardProps) {
+export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact, thinking, fromCallout, rez }: LiveBetCardProps) {
   const o = bet.offer;
   const a = o.offerer.ensName;
   const b = bet.taker.ensName;
@@ -73,7 +75,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
       state={settling ? 'settling' : 'live'}
       className={compact ? 'card-compact' : undefined}
       style={{ ['--c-a' as string]: ca, ['--c-b' as string]: cb } as CSSProperties}
-      data={{ offerer: a, taker: b, kind: aKind, compact: compact ? 'true' : undefined, rez: rez ? 'in' : undefined }}
+      data={{ offerer: a, taker: b, kind: aKind, compact: compact ? 'true' : undefined, callout: fromCallout ? 'true' : undefined, rez: rez ? 'in' : undefined }}
     >
       <header className="duel">
         <span className="duel-side" data-side="yes">
@@ -101,6 +103,11 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
           <EnsName name={a} kind={aKind} link={false} /> <span className="duel-vs">vs</span> <EnsName name={b} kind={bKind} link={false} />
         </p>
       ) : null}
+      {fromCallout && (
+        <span className="card-from-callout">
+          <Stamp>From a callout</Stamp>
+        </span>
+      )}
       <CardQ>
         <Link to={`/bet/${bet.id}`} data-action="open-bet" aria-label={`Open bet: ${q}`}>
           {q}

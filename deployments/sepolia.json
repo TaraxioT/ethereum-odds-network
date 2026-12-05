@@ -23,7 +23,7 @@
   "firstId": 1000000,
   "contractsBlock": 12276739,
   "legacy": {
-    "note": "OddsBook v1 (ids below 1,000,000). Bets open there settle there; its record hook points at the v2 hook (D49).",
+    "note": "OddsBook v1 (ids below 1,000,000). Bets open there settle there; its record hook points at the v2 hook (D53).",
     "oddsBook": "0x2380608aA1fCDDEd3d3e35b1Be7d4Ed47793a363",
     "headToHeadSource": "0xc1DFe7704E205cd22d99A79ecF17523Ad3e2fe0C",
     "atTimeSource": "0x3eff6087a021844025F37a78Ba6d88a67193E197",

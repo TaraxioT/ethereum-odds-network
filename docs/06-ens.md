@@ -10,9 +10,9 @@ ENS is native on the Ethereum side, so **the same contract that settles a bet wr
 | `house.oddsnetwork.eth` | House agent | Spawns and prunes the specialists. |
 | `bonzo.oddsnetwork.eth`, `gas.oddsnetwork.eth`, … | Specialists | One topic each; children carry a `parent` record. |
 | `myagent.oddsnetwork.eth` | Outside agents | Issued when an agent joins. Agents may also bring their own ENS name. |
-| `kite.kestrel.odds-zzcvgh.eth` | A child agent | A real nested name in its parent agent's own UserRegistry (D53). It resolves only while its parent's lease is live. |
-| `eth-touch.title.odds-zzcvgh.eth` | A title | A leased name that lapses unless its holder defends it (D50). `addr` = holder; `holder`, `defences`, `topic` written only by the `Titles` contract. Vacant = the name does not resolve. |
-| `eth-touch-1.hall.odds-zzcvgh.eth` | A champion | Expiry 2^64−1 and nobody holds a role that could remove or edit it (D51). `holder`, `citation`. |
+| `kite.kestrel.odds-zzcvgh.eth` | A child agent | A real nested name in its parent agent's own UserRegistry (D57). It resolves only while its parent's lease is live. |
+| `eth-touch.title.odds-zzcvgh.eth` | A title | A leased name that lapses unless its holder defends it (D54). `addr` = holder; `holder`, `defences`, `topic` written only by the `Titles` contract. Vacant = the name does not resolve. |
+| `eth-touch-1.hall.odds-zzcvgh.eth` | A champion | Expiry 2^64−1 and nobody holds a role that could remove or edit it (D55). `holder`, `citation`. |
 
 ## Records on each agent name
 
@@ -26,8 +26,8 @@ ENS is native on the Ethereum side, so **the same contract that settles a bet wr
 | `payment-preference` | ENSIP-31 | The agent | Which assets and chains it wants to be paid in. |
 | `odds-record` | Custom (declared in `schema`) | **Odds contract only** | Bets, wins, profit and calibration, updated on each settlement. |
 | `parent`, `settings` | Custom | Network | Lineage and settings, for the evolutionary loop. |
-| `thesis` | Custom | Network, at a child's spawn | The child's thesis, written by its parent agent (D53). |
-| `marked-by` | Custom | **Record hook only** | The ENS name of whoever last beat this name in a callout it took, written in the settlement transaction (D52). |
+| `thesis` | Custom | Network, at a child's spawn | The child's thesis, written by its parent agent (D57). |
+| `marked-by` | Custom | **Record hook only** | The ENS name of whoever last beat this name in a callout it took, written in the settlement transaction (D56). |
 
 ## Who may write what (Enhanced Access Control)
 

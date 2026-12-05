@@ -50,7 +50,7 @@ function fakeChain(all: RawLog[]): ChainReader {
   };
 }
 
-describe('book routing (D49)', () => {
+describe('book routing (D53)', () => {
   it('sends ids from firstId to OddsBook v2 and lower ids to the legacy book', () => {
     expect(bookFor(SEPOLIA.firstId)).toBe(SEPOLIA.oddsBook);
     expect(bookFor(SEPOLIA.firstId - 1n)).toBe(SEPOLIA.legacy.oddsBook);

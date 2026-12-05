@@ -17,7 +17,7 @@ export const SEPOLIA = {
   titles: deployment.contracts.titles as Hex,
   /** First offer and bet id on OddsBook v2; lower ids live on the legacy book. */
   firstId: BigInt(deployment.firstId),
-  /** OddsBook v1 and its plug-ins: bets open there still settle there (D40, D49). */
+  /** OddsBook v1 and its plug-ins: bets open there still settle there (D40, D53). */
   legacy: {
     oddsBook: deployment.legacy.oddsBook as Hex,
     headToHeadSource: deployment.legacy.headToHeadSource as Hex,

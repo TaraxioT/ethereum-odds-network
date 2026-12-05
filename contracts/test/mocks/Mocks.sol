@@ -142,7 +142,11 @@ contract MockFeed {
         uint256 n = uint64(id);
         require(id >> 64 == 1 && n != 0 && n <= answers.length, "No data present");
         return (id, answers[n - 1], times[n - 1], times[n - 1], id);
-/// @dev ENSv2 UserRegistry stand-in with the semantics probed on Sepolia (docs/10-findings.md, F33): a name is
+    }
+}
+
+/// @dev ENSv2 UserRegistry stand-in with the semantics probed on Sepolia (docs/10-findings.md, "ENSv2 for titles,
+/// the Hall and lineage"): a name is
 /// AVAILABLE once `block.timestamp >= expiry` (no grace), getResolver returns 0 then, `register` works on an
 /// available label, `renew` never reduces expiry and revives a lapsed (once registered) name. Only `root`
 /// accounts may register or renew.

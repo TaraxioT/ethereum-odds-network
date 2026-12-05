@@ -1,5 +1,5 @@
 // Lineage: a spawned child agent is a real nested ENS name in its parent's own subregistry, e.g.
-// kite.kestrel.odds-zzcvgh.eth, with its own resolver (decision D53).
+// kite.kestrel.odds-zzcvgh.eth, with its own resolver (decision D57).
 //
 //   1. subregistry  if the parent has none: VerifiableFactory.deployProxy(UserRegistryImpl, keccak("eon:<parent>:registry"),
 //                     initialize([(relayer, REGISTRAR|UNREGISTER|RENEW|SET_SUBREGISTRY|SET_RESOLVER + admins)]))

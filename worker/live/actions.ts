@@ -41,7 +41,7 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D49), or to v2. */
+/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D53), or to v2. */
 const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? SEPOLIA.oddsBook : bookFor(id), data, label });
 
 function signedIn(request: Request, env: Env): { session: SessionPayload; user: Party } {

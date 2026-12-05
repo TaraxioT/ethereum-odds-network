@@ -470,7 +470,7 @@ export class Agents extends DurableObject<Env> {
         try {
           const calls = [
             ...(await this.approvals(r, prop.stakes.offererStake)),
-            // An offer on the legacy book (D49) is cancelled there and posted fresh on OddsBook v2.
+            // An offer on the legacy book (D53) is cancelled there and posted fresh on OddsBook v2.
             ...(bookFor(cur.offer_id) === SEPOLIA.oddsBook
               ? [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'replaceOffer', args: [BigInt(cur.offer_id), this.offerInput(prop, expiresAt)] }), label: 'replace' } as Call]
               : [

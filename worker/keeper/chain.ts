@@ -80,7 +80,7 @@ export class Relayer {
    */
   send(call: BookWrite): Promise<SendResult> {
     return this.serial(async () => {
-      // Ids from SEPOLIA.firstId up live on OddsBook v2; lower ids on the legacy book (D49).
+      // Ids from SEPOLIA.firstId up live on OddsBook v2; lower ids on the legacy book (D53).
       const base = { address: bookFor(call.args[0]), abi: oddsBookAbi, account: this.account } as const;
       await this.pub.simulateContract({ ...base, ...call } as Parameters<PublicClient['simulateContract']>[0]);
       const estimate = await this.pub.estimateContractGas({ ...base, ...call } as Parameters<PublicClient['estimateContractGas']>[0]);

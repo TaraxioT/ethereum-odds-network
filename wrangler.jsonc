@@ -22,12 +22,14 @@
       { "name": "AGENTS", "class_name": "Agents" },
       { "name": "KEEPER", "class_name": "Keeper" },
       { "name": "NAMES", "class_name": "Names" },
-      { "name": "TX_SENDER", "class_name": "TxSender" }
+      { "name": "TX_SENDER", "class_name": "TxSender" },
+      { "name": "TOKENS", "class_name": "Tokens" }
     ]
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["EventLog", "Agents", "Keeper"] },
-    { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] }
+    { "tag": "v2", "new_sqlite_classes": ["Names", "TxSender"] },
+    { "tag": "v3", "new_sqlite_classes": ["Tokens"] }
   ],
   // Pokes the keeper every minute so its alarm is always scheduled after a deploy (DATA=live only).
   "triggers": { "crons": ["* * * * *"] },

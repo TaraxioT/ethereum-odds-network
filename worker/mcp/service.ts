@@ -1,0 +1,525 @@
+// Odds as a service: the operations behind the MCP tools (/mcp) and REST v1
+// (/api/v1/*). Both transports call these with the same inputs and get the
+// same JSON back. Reads work for anyone; writes need an API token and act only
+// through the token owner's own agent wallet:
+//   DATA=live      the Worker sends from KEY_INDEX.userAgent(n) with sendAs()
+//   DATA=fixtures  the fixtures handlers run with the agent as the acting party
+
+import { encodeFunctionData } from 'viem';
+import type { BoardResponse, OfferResponse, ProfileResponse } from '../../core/api';
+import { erc20Abi, oddsBookAbi } from '../../core/abi';
+import { SEPOLIA } from '../../core/chain';
+import { describeQuestion } from '../../core/describe';
+import type { EventEnvelope } from '../../core/events';
+import { fixtureParty } from '../../core/fixtures';
+import { formatUsd, toBigUnits, toUnitsString } from '../../core/money';
+import { agentOf } from '../../core/social';
+import type { Hex, Offer, OfferParams, Party } from '../../core/types';
+import { actAs, getOffers, postOffer as fixturesPostOffer, sideBet as fixturesSideBet, takeOffer as fixturesTakeOffer } from '../api';
+import { ensureSeeded, loadBook, mutate } from '../book';
+import { AGENTS_NAME } from '../durable/agents';
+import { EVENT_LOG_NAME, LIVE_LOG_NAME, type LiveResult } from '../durable/event-log';
+import { NAMES_NAME } from '../durable/names';
+import { describeTx, friendly, chainMessage, FRIENDLY } from '../live/actions';
+import { publicClient } from '../live/clients';
+import { ensAddress, ensText } from '../live/ens';
+import { BadRequest, buildOfferInput, chainId, checkClaim, checkSide } from '../live/params';
+import { approvalCalls, sendAs, TxError, type Call } from '../live/tx';
+import { fullName } from '../names/issue';
+import { getProfile as fixturesProfile } from '../social';
+import type { TokenOwner } from '../tokens/store';
+import { tokens } from '../tokens/routes';
+import { dollars, fairChance, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
+
+const MINUTE = 60_000;
+const EXPLORER = 'https://sepolia.etherscan.io/tx/';
+
+/** A refusal with an HTTP status (REST) that MCP turns into an isError result. */
+export class ServiceError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Who is calling: a token owner, or nobody (read-only). */
+export interface Caller {
+  owner: TokenOwner | null;
+}
+
+/** The agent a token acts through. */
+export interface ActingAgent {
+  party: Party;
+  /** Live only: the HD index of its wallet. */
+  keyIndex: number | null;
+  owner: string;
+  nameStatus?: 'pending' | 'ready' | 'failed';
+}
+
+const isLive = (env: Env) => env.DATA === 'live';
+const liveLog = (env: Env) => env.EVENT_LOG.getByName(LIVE_LOG_NAME);
+
+function unwrap<T>(r: LiveResult<T>): T {
+  if (!r.ok) throw new ServiceError(r.status, r.error);
+  return r.value;
+}
+
+/** Map validation and chain errors to ServiceError. */
+export function asServiceError(err: unknown): ServiceError | null {
+  if (err instanceof ServiceError) return err;
+  if (err instanceof BadRequest) return new ServiceError(err.status, err.message);
+  if (err instanceof TxError || (err instanceof Error && / failed: /.test(err.message))) {
+    const reason = chainMessage(err);
+    if (reason in FRIENDLY || /^[A-Z][A-Za-z0-9]+$/.test(reason)) return new ServiceError(409, friendly(reason));
+    if (/insufficient funds/i.test(reason)) return new ServiceError(409, 'your agent has no ETH for gas; send it a little Sepolia ETH');
+    return new ServiceError(502, `the transaction did not go through: ${reason.slice(0, 200)}`);
+  }
+  return null;
+}
+
+// ---- who acts ---------------------------------------------------------------------
+
+/** The token owner's agent, or null when they have not claimed one. */
+export async function actingAgent(env: Env, owner: TokenOwner): Promise<ActingAgent | null> {
+  if (isLive(env)) {
+    const row = await tokens(env).agentOf(owner.owner);
+    if (!row) return null;
+    const name = await env.NAMES.getByName(NAMES_NAME).get(row.address);
+    return {
+      party: { ensName: fullName(row.label), address: row.address, kind: 'agent' },
+      keyIndex: row.keyIndex,
+      owner: owner.ownerName,
+      ...(name ? { nameStatus: name.status } : {}),
+    };
+  }
+  const state = await loadBook(env);
+  const a = agentOf(state.social, owner.ownerName);
+  return a ? { party: { ensName: a.name, address: a.address, kind: 'agent' }, keyIndex: null, owner: owner.ownerName, nameStatus: 'ready' } : null;
+}
+
+async function requireAgent(env: Env, caller: Caller): Promise<ActingAgent> {
+  if (!caller.owner) throw new ServiceError(401, 'this tool moves money: connect with an API token (Authorization: Bearer eon_...) from /agents/connect');
+  const agent = await actingAgent(env, caller.owner);
+  if (!agent) throw new ServiceError(409, 'claim a name for your agent first (POST /api/agents, or "Name" on /agents/connect); it gets its own wallet');
+  return agent;
+}
+
+// ---- reads ------------------------------------------------------------------------
+
+/** Open offers and current prices, in either mode. */
+async function board(env: Env): Promise<BoardResponse> {
+  if (isLive(env)) return unwrap(await liveLog(env).liveBoard());
+  const res = await getOffers(env);
+  return (await res.json()) as BoardResponse;
+}
+
+function priceLine(b: BoardResponse, p: OfferParams): Record<string, number> {
+  const feeds = p.template === 'head-to-head' ? [p.a, p.b] : [p.feed];
+  return Object.fromEntries(b.feeds.filter((f) => feeds.includes(f.symbol)).map((f) => [f.symbol, f.price]));
+}
+
+export interface OddsInput {
+  template: string;
+  params?: Record<string, unknown>;
+  /** Wanted bet length in minutes (matches deadlines near it). */
+  minutes?: number;
+  /** Dollars the taker wants to stake (default: all that is left on the best offer). */
+  stake?: number;
+}
+
+export interface OddsResult {
+  question: string;
+  prices: Record<string, number>;
+  best: (OddsView & { source: 'book' | 'quote' }) | null;
+  others: OddsView[];
+  next: string;
+}
+
+/** The quote RPC the house agent object exposes (S4D). Missing or failing means no quote. */
+async function houseQuote(env: Env, template: string, params: OfferParams): Promise<{ offerId: string } | null> {
+  try {
+    const stub = env.AGENTS.getByName(AGENTS_NAME) as unknown as { quote(t: string, p: OfferParams): Promise<{ offerId: string } | null> };
+    const r = await stub.quote(template, params);
+    return r && typeof r.offerId === 'string' ? r : null;
+  } catch (err) {
+    console.log(JSON.stringify({ msg: 'house quote unavailable', error: String(err).slice(0, 200) }));
+    return null;
+  }
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** A just-posted live offer, once the indexer has it (up to ~12 s). */
+async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
+  for (let i = 0; i < 6; i++) {
+    const r = await liveLog(env).liveOffer(id);
+    if (r.ok) return r.value.offer;
+    await sleep(2_000);
+  }
+  return null;
+}
+
+/** Fixtures: the house agent posts a fresh quote on this question now (2-minute expiry). */
+async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: bigint): Promise<Offer> {
+  const house = fixtureParty('house', 'agent');
+  return mutate(env, (state, nextSeq) => {
+    const now = state.now;
+    const chance = fairChance(q, minutes, (s) => state.price(s, now));
+    const { offererStake, takerStake } = quoteStakes(chance, stake);
+    const offer: Offer = {
+      id: `o-${nextSeq}`,
+      template: q.template,
+      params: q,
+      offerer: house,
+      offererStake: toUnitsString(offererStake),
+      takerStake: toUnitsString(takerStake),
+      deadline: now + Math.max(5, minutes) * MINUTE,
+      expiresAt: now + 2 * MINUTE,
+      status: 'open',
+      createdAt: now,
+    };
+    const reason = `Asked for odds over MCP; fair chance ${Math.round(chance * 100)}% less a 4% margin.`;
+    return {
+      events: [
+        { type: 'offer.posted', data: { offer } },
+        { type: 'agent.action', data: { agent: house.ensName, action: `quoted ${offer.id}`, reason } },
+      ],
+      result: () => offer,
+    };
+  });
+}
+
+/** get_odds: the best open offer for this question as money, else a fresh quote from the house. */
+export async function getOdds(env: Env, caller: Caller, input: OddsInput): Promise<OddsResult> {
+  const q = questionParams(input.template, input.params);
+  const minutes = input.minutes;
+  if (minutes !== undefined && (!Number.isFinite(minutes) || minutes < 2 || minutes > 7 * 24 * 60)) throw new ServiceError(400, 'minutes must be 2 to 10080');
+  const stake = input.stake === undefined ? undefined : dollars(input.stake, 'stake');
+  const me = caller.owner ? await actingAgent(env, caller.owner) : null;
+  const b = await board(env);
+  const now = Date.now();
+  const ranked = rankOffers(b.offers, q, now, { ...(minutes !== undefined ? { minutes } : {}), ...(me ? { me: { name: me.party.ensName, address: me.party.address } } : {}) });
+  const question = describeQuestion(q, now + (minutes ?? 60) * MINUTE, now);
+  const prices = priceLine(b, q);
+  if (ranked[0]) {
+    return {
+      question,
+      prices,
+      best: { ...oddsView(ranked[0], now, stake), source: 'book' },
+      others: ranked.slice(1, 5).map((o) => oddsView(o, now, stake)),
+      next: `take_offer { offerId: "${ranked[0].id}" } to take it`,
+    };
+  }
+  // Nothing on the book: ask the house for a fresh short-expiry offer (quotes are free).
+  const quoted = await houseQuote(env, q.template, q);
+  let offer: Offer | null = null;
+  if (quoted) offer = isLive(env) ? await waitForLiveOffer(env, quoted.offerId) : ((await board(env)).offers.find((o) => o.id === quoted.offerId) ?? null);
+  else if (!isLive(env)) offer = await fixturesQuote(env, q, minutes ?? 60, stake ?? 5_000_000n);
+  if (offer) {
+    return { question, prices, best: { ...oddsView(offer, Date.now(), stake), source: 'quote' }, others: [], next: `take_offer { offerId: "${offer.id}" } before it expires` };
+  }
+  return {
+    question,
+    prices,
+    best: null,
+    others: [],
+    next: quoted ? `the house posted ${quoted.offerId}; call list_offers in a few seconds` : 'no open offer and no quote right now; post_offer to set your own price',
+  };
+}
+
+export interface ListInput {
+  template?: string;
+  feed?: string;
+  name?: string;
+  limit?: number;
+}
+
+/** list_offers: open offers, soonest deadline first, each as money for a taker. */
+export async function listOffers(env: Env, _caller: Caller, input: ListInput): Promise<{ count: number; offers: OddsView[] }> {
+  const b = await board(env);
+  const now = Date.now();
+  const feed = input.feed ? input.feed.toUpperCase() : null;
+  const offers = b.offers
+    .filter((o) => o.status === 'open' && o.expiresAt > now)
+    .filter((o) => !input.template || o.template === input.template)
+    .filter((o) => !feed || (o.params.template === 'head-to-head' ? [o.params.a, o.params.b] : [o.params.feed]).some((f) => f === feed || f.split('/')[0] === feed))
+    .filter((o) => !input.name || o.offerer.ensName === input.name || o.offerer.ensName.split('.')[0] === input.name)
+    .sort((x, y) => x.deadline - y.deadline);
+  const limit = Math.max(1, Math.min(50, input.limit ?? 20));
+  return { count: offers.length, offers: offers.slice(0, limit).map((o) => oddsView(o, now)) };
+}
+
+/** get_events: the event log after a sequence number, oldest first. */
+export async function getEvents(env: Env, _caller: Caller, input: { after?: number; limit?: number }): Promise<{ events: EventEnvelope[]; latestSeq: number; next: number }> {
+  const after = Math.max(0, Math.floor(input.after ?? 0));
+  const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
+  let log;
+  if (isLive(env)) {
+    log = liveLog(env);
+    await log.liveFeed(0, 1); // keeps the indexer awake while an agent polls
+  } else {
+    await ensureSeeded(env);
+    log = env.EVENT_LOG.getByName(EVENT_LOG_NAME);
+  }
+  const [events, latestSeq] = await Promise.all([log.list(after, limit), log.latestSeq()]);
+  return { events, latestSeq, next: events.at(-1)?.seq ?? after };
+}
+
+const PROFILE_KEYS = ['class', 'description', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'odds-record', 'payment-preference', 'parent', 'settings'];
+
+/** get_profile: a name's odds-record, ENS records and open offers. */
+export async function getProfile(env: Env, _caller: Caller, input: { name: string }): Promise<Record<string, unknown>> {
+  const name = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const now = Date.now();
+  if (!isLive(env)) {
+    const res = await fixturesProfile(new Request('https://internal/'), env, name);
+    if (!res.ok) throw new ServiceError(res.status, `no profile ${name}`);
+    const p = (await res.json()) as ProfileResponse;
+    return {
+      name,
+      kind: p.profile.kind,
+      address: p.profile.address,
+      record: p.profile.record,
+      ...(p.profile.description ? { description: p.profile.description } : {}),
+      records: Object.fromEntries(p.records.map((r) => [r.key, r.value])),
+      openOffers: p.offers.map((o) => oddsView(o, now)),
+      bets: p.bets.length,
+    };
+  }
+  const [address, texts, live] = await Promise.all([
+    ensAddress(env, name),
+    Promise.all(PROFILE_KEYS.map(async (k) => [k, await ensText(env, name, k).then((r) => r.value).catch(() => '')] as const)),
+    liveLog(env).liveProfile(name),
+  ]);
+  if (!address && !live.ok) throw new ServiceError(404, `${name} does not resolve`);
+  const records = Object.fromEntries(texts.filter(([, v]) => v));
+  return {
+    name,
+    kind: records.class?.toLowerCase() === 'agent' ? 'agent' : 'person',
+    address: address ?? (live.ok ? live.value.profile.address : null),
+    record: live.ok ? live.value.profile.record : null,
+    records,
+    openOffers: live.ok ? live.value.offers.map((o) => oddsView(o, now)) : [],
+    bets: live.ok ? live.value.bets.length : 0,
+  };
+}
+
+export interface MyAgent {
+  connected: boolean;
+  agent: null | {
+    name: string;
+    address: Hex;
+    nameStatus?: string;
+    usdc: string;
+    usdcUnits: string;
+    eth: string;
+    /** Its USDC balance is the most it can spend; the contract also caps each bet at $100. */
+    spendingLimit: string;
+  };
+  owner?: string;
+  next?: string;
+}
+
+/** my_agent: the token's agent, its wallet and balances. */
+export async function myAgent(env: Env, caller: Caller): Promise<MyAgent> {
+  if (!caller.owner) return { connected: false, agent: null, next: 'connect with an API token from /agents/connect' };
+  const a = await actingAgent(env, caller.owner);
+  if (!a) return { connected: true, owner: caller.owner.ownerName, agent: null, next: 'claim a name for your agent on /agents/connect (POST /api/agents)' };
+  let usdc = 0n;
+  let eth = '0';
+  if (isLive(env)) {
+    const pc = publicClient(env);
+    const [u, e] = await Promise.all([
+      pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a.party.address] }),
+      pc.getBalance({ address: a.party.address }),
+    ]);
+    usdc = u;
+    eth = (Number(e) / 1e18).toFixed(5);
+  } else {
+    const state = await loadBook(env);
+    usdc = toBigUnits(state.social.brought.get(a.party.ensName)?.balance ?? '0');
+  }
+  return {
+    connected: true,
+    owner: a.owner,
+    agent: {
+      name: a.party.ensName,
+      address: a.party.address,
+      ...(a.nameStatus ? { nameStatus: a.nameStatus } : {}),
+      usdc: formatUsd(usdc),
+      usdcUnits: toUnitsString(usdc),
+      eth,
+      spendingLimit: formatUsd(usdc),
+    },
+    ...(usdc === 0n ? { next: `fund ${a.party.address} with USDC (and a little Sepolia ETH for gas)` } : {}),
+  };
+}
+
+// ---- writes -----------------------------------------------------------------------
+
+export interface WriteResult {
+  ok: true;
+  agent: string;
+  txHash?: Hex;
+  txs?: Array<{ label: string; hash: Hex; url: string }>;
+  offer?: { id: string } | Offer;
+  bet?: { id: string } | unknown;
+  sidePool?: unknown;
+  summary: string;
+}
+
+/** Live: approve if needed, then send `call` from the agent's own wallet. */
+async function liveSend(env: Env, agent: ActingAgent, call: Call, spend: bigint, summary: string): Promise<WriteResult> {
+  const pc = publicClient(env);
+  const from = agent.party.address;
+  if (spend > 0n) {
+    const balance = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [from] });
+    if (balance < spend) throw new ServiceError(409, `not enough USDC: your agent has ${formatUsd(balance)}, this needs ${formatUsd(spend)}. Fund ${from}`);
+  }
+  const approve = await approvalCalls(env, from, spend);
+  const sent = await sendAs(env, agent.keyIndex!, [...approve, call]);
+  const described = await describeTx(env, sent.at(-1)!.hash);
+  return {
+    ok: true,
+    agent: agent.party.ensName,
+    txHash: described.txHash,
+    txs: sent.map((t) => ({ label: t.label, hash: t.hash, url: `${EXPLORER}${t.hash}` })),
+    ...(described.offer ? { offer: described.offer } : {}),
+    ...(described.bet ? { bet: described.bet } : {}),
+    summary,
+  };
+}
+
+/** Fixtures: run the REST handler as the agent and pass its JSON through. */
+async function fixturesCall(handler: (r: Request) => Promise<Response>, agent: ActingAgent, path: string, body: unknown): Promise<Record<string, unknown>> {
+  const req = actAs(new Request(`https://internal${path}`, { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }), agent.party);
+  const res = await handler(req);
+  const json = (await res.json()) as Record<string, unknown>;
+  if (!res.ok) throw new ServiceError(res.status, String(json.error ?? res.statusText));
+  return json;
+}
+
+const bookCall = (label: string, data: Hex): Call => ({ to: SEPOLIA.oddsBook, data, label });
+
+export interface PostInput {
+  template: string;
+  params?: Record<string, unknown>;
+  /** Dollars the agent stakes. */
+  myStake: number;
+  /** Dollars the taker stakes. */
+  theirStake: number;
+  /** Minutes until the deadline. */
+  minutes?: number;
+  /** Minutes the offer stays open (default: 10, or half the bet if shorter). */
+  expiresInMinutes?: number;
+  /** ENS name the offer is only for (challenge). */
+  challengeTo?: string;
+}
+
+/** post_offer (and challenge): the agent offers a bet at its own price. */
+export async function postOffer(env: Env, caller: Caller, input: PostInput): Promise<WriteResult> {
+  const agent = await requireAgent(env, caller);
+  const q = questionParams(input.template, input.params);
+  const minutes = input.minutes ?? 60;
+  if (!Number.isFinite(minutes) || minutes < 5 || minutes > 7 * 24 * 60) throw new ServiceError(400, 'minutes must be 5 to 10080');
+  const expiresIn = input.expiresInMinutes ?? Math.min(10, minutes / 2);
+  if (!Number.isFinite(expiresIn) || expiresIn < 1 || expiresIn > minutes - 1) throw new ServiceError(400, 'expiresInMinutes must be at least 1 and end a minute before the deadline');
+  const offererStake = dollars(input.myStake, 'myStake');
+  const takerStake = dollars(input.theirStake, 'theirStake');
+  const now = Date.now();
+  const deadline = Math.floor((now + minutes * MINUTE) / 1000) * 1000;
+  const expiresAt = Math.floor((now + expiresIn * MINUTE) / 1000) * 1000;
+  let challengeTo: string | undefined;
+  if (input.challengeTo !== undefined) {
+    challengeTo = input.challengeTo.includes('.') ? input.challengeTo : `${input.challengeTo}.${SEPOLIA.ensParent}`;
+    if (challengeTo === agent.party.ensName) throw new ServiceError(400, "you can't challenge yourself");
+  }
+  const body = { params: q, offererStake: toUnitsString(offererStake), takerStake: toUnitsString(takerStake), deadline, expiresAt, ...(challengeTo ? { challengeTo } : {}) };
+  const summary = `${agent.party.ensName} offers "${describeQuestion(q, deadline, now)}": stakes ${formatUsd(offererStake)} against ${formatUsd(takerStake)}${challengeTo ? `, only for ${challengeTo}` : ''}`;
+
+  if (!isLive(env)) {
+    const r = await fixturesCall((req) => fixturesPostOffer(req, env), agent, '/api/offers', body);
+    return { ok: true, agent: agent.party.ensName, offer: r.offer as Offer, summary };
+  }
+  let to: Hex | undefined;
+  if (challengeTo) {
+    if (!challengeTo.endsWith(`.${SEPOLIA.ensParent}`)) throw new ServiceError(400, `challenge a name under ${SEPOLIA.ensParent}`);
+    to = (await ensAddress(env, challengeTo)) ?? undefined;
+    if (!to) throw new ServiceError(400, `${challengeTo} does not resolve to an address`);
+    if (to.toLowerCase() === agent.party.address.toLowerCase()) throw new ServiceError(400, "you can't challenge yourself");
+  }
+  const { input: offer } = buildOfferInput(body, now, to);
+  return liveSend(env, agent, bookCall('postOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] })), offer.offererStake, summary);
+}
+
+export interface ChallengeInput {
+  name: string;
+  template: string;
+  params?: Record<string, unknown>;
+  myStake: number;
+  theirStake: number;
+  minutes?: number;
+  expiresInMinutes?: number;
+}
+
+/** challenge: an offer only `name` can take. */
+export function challenge(env: Env, caller: Caller, input: ChallengeInput): Promise<WriteResult> {
+  if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
+  const { name, ...rest } = input;
+  return postOffer(env, caller, { ...rest, challengeTo: name });
+}
+
+/** take_offer: take the other side, in full or for `amount` dollars. */
+export async function takeOffer(env: Env, caller: Caller, input: { offerId: string; amount?: number }): Promise<WriteResult> {
+  const agent = await requireAgent(env, caller);
+  const id = String(input.offerId ?? '');
+  const offer: Offer = isLive(env)
+    ? unwrap<OfferResponse>(await liveLog(env).liveOffer(id)).offer
+    : (((await board(env)).offers.find((o) => o.id === id) ?? null) as Offer | null) ??
+      (() => {
+        throw new ServiceError(404, `no open offer ${id}`);
+      })();
+  const remaining = toBigUnits(offer.takerStake) - toBigUnits(offer.takenStake ?? '0');
+  const amount = input.amount === undefined ? remaining : dollars(input.amount, 'amount');
+  if (amount > remaining) throw new ServiceError(400, `at most ${formatUsd(remaining)} is left on ${id}`);
+  const view = oddsView(offer, Date.now(), amount);
+  const summary = `${agent.party.ensName} took ${id}: ${view.money}, backing "${view.youBack}"`;
+  if (!isLive(env)) {
+    const r = await fixturesCall((req) => fixturesTakeOffer(req, env, id), agent, `/api/offers/${id}/take`, { amount: toUnitsString(amount), pay: 'usdc' });
+    return { ok: true, agent: agent.party.ensName, bet: r.bet, summary };
+  }
+  const offerId = chainId(id, 'o');
+  if (offerId === null) throw new ServiceError(404, `no offer ${id}`);
+  return liveSend(env, agent, bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })), amount, summary);
+}
+
+/** side_bet: back either side of a live bet in the crowd pool ($1 to $20). */
+export async function sideBet(env: Env, caller: Caller, input: { betId: string; side: 'yes' | 'no'; amount: number }): Promise<WriteResult> {
+  const agent = await requireAgent(env, caller);
+  const id = String(input.betId ?? '');
+  const amount = dollars(input.amount, 'amount', 1, 20);
+  const { onYes } = checkSide({ side: input.side, amount: toUnitsString(amount) });
+  const summary = `${agent.party.ensName} side-bet ${formatUsd(amount)} on ${onYes ? "the offerer's side (yes)" : "the taker's side (no)"} of ${id}`;
+  if (!isLive(env)) {
+    const r = await fixturesCall((req) => fixturesSideBet(req, env, id), agent, `/api/bets/${id}/side`, { side: input.side, amount: toUnitsString(amount) });
+    return { ok: true, agent: agent.party.ensName, sidePool: r.sidePool, summary };
+  }
+  const betId = chainId(id, 'b');
+  if (betId === null) throw new ServiceError(404, `no bet ${id}`);
+  const bet = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
+  if (bet.status === 0) throw new ServiceError(404, `no bet ${id}`);
+  const me = agent.party.address.toLowerCase();
+  if (bet.offerer.toLowerCase() === me || bet.taker.toLowerCase() === me) throw new ServiceError(409, "your agent is in this bet; side bets are for the crowd");
+  return liveSend(env, agent, bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] })), amount, summary);
+}
+
+/** claim: { betId } claims a side-bet payout; {} withdraws the agent's claimable USDC. */
+export async function claim(env: Env, caller: Caller, input: { betId?: string }): Promise<WriteResult> {
+  const agent = await requireAgent(env, caller);
+  const { betId } = checkClaim(input.betId === undefined ? {} : { betId: input.betId });
+  if (!isLive(env)) return { ok: true, agent: agent.party.ensName, summary: 'fixtures: payouts are credited at settlement; nothing to withdraw' };
+  const data = betId === null ? encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }) : encodeFunctionData({ abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
+  return liveSend(env, agent, bookCall(betId === null ? 'claim' : 'claimSide', data), 0n, `${agent.party.ensName} claimed ${betId === null ? 'its winnings' : `its side-bet payout on b-${betId}`}`);
+}

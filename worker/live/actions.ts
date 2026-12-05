@@ -44,13 +44,13 @@ function signedIn(request: Request, env: Env): { session: SessionPayload; user: 
 }
 
 /** Readable message for a chain refusal ("take failed: OfferClosed" -> "OfferClosed"). */
-function chainMessage(err: unknown): string {
+export function chainMessage(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   const m = /failed: (.+?)(?: \(tx 0x[0-9a-f]+\))?$/i.exec(msg);
   return m ? m[1]! : msg;
 }
 
-const FRIENDLY: Record<string, string> = {
+export const FRIENDLY: Record<string, string> = {
   OfferClosed: 'this offer is no longer open',
   OfferExpiredErr: 'this offer has expired',
   NotChallenged: 'this offer is a challenge to someone else',
@@ -68,7 +68,7 @@ const FRIENDLY: Record<string, string> = {
   ERC20InsufficientBalance: 'not enough USDC',
 };
 
-const friendly = (reason: string) => FRIENDLY[reason] ?? reason;
+export const friendly = (reason: string) => FRIENDLY[reason] ?? reason;
 
 /** Describe a mined OddsBook transaction: ids from its logs. */
 export async function describeTx(env: Env, hash: Hex, from?: Hex): Promise<LiveTxResponse> {

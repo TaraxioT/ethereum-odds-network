@@ -29,6 +29,12 @@ export interface EnsureInput {
   keyIndex?: number | null;
   /** Skip the 0.01 ETH gas drip. */
   noDrip?: boolean;
+  /** A label chosen by the caller (people's agents); refused when taken. Default: picked here. */
+  label?: string;
+  /** "agent" issues class=Agent (people's agents). Default: person. */
+  kind?: PartyKind;
+  /** Extra text records written with the resolver (ENSIP-26 agent-context, agent-endpoint[mcp], ...). */
+  texts?: Record<string, string>;
 }
 
 type Row = {
@@ -47,6 +53,7 @@ type Row = {
   txs: string;
   created_at: number;
   updated_at: number;
+  texts: string | null;
 };
 
 function info(r: Row): NameInfo {
@@ -92,6 +99,8 @@ export class Names extends DurableObject<Env> {
         )
       `);
       this.ctx.storage.sql.exec('CREATE INDEX IF NOT EXISTS names_privy ON names (privy_id)');
+      const cols = this.ctx.storage.sql.exec<{ name: string }>('PRAGMA table_info(names)').toArray();
+      if (!cols.some((c) => c.name === 'texts')) this.ctx.storage.sql.exec('ALTER TABLE names ADD COLUMN texts TEXT');
     });
   }
 
@@ -128,29 +137,33 @@ export class Names extends DurableObject<Env> {
       }
       return info(this.row(input.address)!);
     }
-    const label = await pickLabel(input.handle, async (l) => {
+    const taken = async (l: string) => {
       if (this.ctx.storage.sql.exec('SELECT 1 FROM names WHERE label = ?', l).toArray().length > 0) return true;
       try {
         return await labelTakenOnChain(this.env, l);
       } catch {
         return false; // RPC down: the register step re-checks before it registers
       }
-    });
+    };
+    if (input.label !== undefined && (await taken(input.label))) throw new Error(`${fullName(input.label)} is taken`);
+    const label = input.label ?? (await pickLabel(input.handle, taken));
     // Another call may have reserved this address while we were reading the chain.
     const raced = this.row(input.address);
     if (raced) return info(raced);
     const now = Date.now();
     this.ctx.storage.sql.exec(
-      `INSERT INTO names (address, label, kind, privy_id, key_index, status, step, no_drip, created_at, updated_at)
-       VALUES (?, ?, 'person', ?, ?, 'pending', ?, ?, ?, ?)`,
+      `INSERT INTO names (address, label, kind, privy_id, key_index, status, step, no_drip, created_at, updated_at, texts)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
       input.address.toLowerCase(),
       label,
+      input.kind ?? 'person',
       input.privyId ?? null,
       input.keyIndex ?? null,
       STEPS[0],
       input.noDrip ? 1 : 0,
       now,
       now,
+      input.texts ? JSON.stringify(input.texts) : null,
     );
     await this.ctx.storage.setAlarm(now);
     return info(this.row(input.address)!);
@@ -187,6 +200,8 @@ export class Names extends DurableObject<Env> {
           resolver: (r.resolver as Hex | null) ?? null,
           dripTx: (r.drip_tx as Hex | null) ?? null,
           noDrip: r.no_drip === 1,
+          kind: r.kind === 'agent' ? 'agent' : 'person',
+          ...(r.texts ? { texts: JSON.parse(r.texts) as Record<string, string> } : {}),
         });
         const txs = [...(JSON.parse(r.txs) as Hex[]), ...res.txs];
         this.ctx.storage.sql.exec(
@@ -219,7 +234,7 @@ export class Names extends DurableObject<Env> {
       name: fullName(r.label),
       address,
       resolver: r.resolver as Hex,
-      kind: 'person',
+      kind: r.kind === 'agent' ? 'agent' : 'person',
     });
     return null;
   }

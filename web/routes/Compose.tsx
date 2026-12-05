@@ -26,8 +26,8 @@ import { useActions } from '../live/actions';
 import { swapWords } from '../live/pay';
 
 const MINUTE = 60_000;
-const DEADLINES = [15, 30, 60, 120, 360, 1440];
-const EXPIRIES = [2, 10, 30, 60, 360];
+const DEADLINES = [2, 5, 15, 30, 60, 120, 360, 1440];
+const EXPIRIES = [1, 2, 10, 30, 60, 360];
 const STAKE_CHIPS = [1, 2, 5, 10, 20];
 const MOVE_CHIPS = [100, 150, 200, 300, 500];
 const MOON_CHIPS = [500, 1000, 2000, 5000];
@@ -415,7 +415,7 @@ export function ComposePage() {
       <Step n={3 + n} title="When it's decided">
         <div className="chips" role="group" aria-label="Deadline">
           {DEADLINES.map((m) => (
-            <button key={m} type="button" aria-pressed={deadlineMin === m} data-action="pick-deadline" aria-label={`Deadline in ${minutesLabel(m)}`} onClick={() => setDeadlineMin(m)}>
+            <button key={m} type="button" aria-pressed={deadlineMin === m} data-action="pick-deadline" aria-label={`Deadline in ${minutesLabel(m)}`} onClick={() => { setDeadlineMin(m); setExpiryMin((e) => (e >= m ? Math.max(1, Math.floor(m / 2)) : e)); }}>
               <span className="num">{minutesLabel(m)}</span>
             </button>
           ))}
@@ -424,7 +424,7 @@ export function ComposePage() {
           label="Deadline"
           action="deadline"
           value={formatDeadline(deadline, now)}
-          onDown={() => setDeadlineMin((x) => Math.max(15, x - 15))}
+          onDown={() => setDeadlineMin((x) => x > 15 ? Math.max(15, x - 15) : x)}
           onUp={() => setDeadlineMin((x) => Math.min(7 * 1440, x + 15))}
           disabledDown={deadlineMin <= 15}
           downLabel="Deadline 15 minutes earlier"

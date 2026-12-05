@@ -95,7 +95,7 @@ describe('tool input validation', () => {
     expect(validateTool('post_offer', { ...post, settle: true }).ok).toBe(false);
     expect(validateTool('settle_bet', {}).ok).toBe(false);
     expect(validateTool('post_offer', { ...post, myStake: 500 }).ok).toBe(false);
-    expect(validateTool('post_offer', { ...post, minutes: 2 }).ok).toBe(false);
+    expect(validateTool('post_offer', { ...post, minutes: 1 }).ok).toBe(false);
     expect(validateTool('post_offer', { ...post, params: { feed: 'ETH/USD', evil: 1 } }).ok).toBe(false);
     expect(validateTool('take', { saw: 'a mispriced offer', thought: 'taking it at $2', offerId: '12; drop', amount: 2 }).ok).toBe(false);
     expect(validateTool('spawn_child', { saw: 'demand for touches', thought: 'a child to test it', label: 'Bad Label', thesis: 'x'.repeat(30), changeMyMind: 'five losses', focus: 'touch', bankroll: 5, margin: 0.04, maxPot: 10 }).ok).toBe(false);

@@ -47,7 +47,9 @@
     "DATA": "fixtures",
     "NETWORK": "sepolia",
     "CHAIN_ID": "11155111",
-    "ENABLE_TEST_LOGIN": "false"
+    "ENABLE_TEST_LOGIN": "false",
+    // "demo": agents wake every 4 minutes and quote 2–10 minute bets (worker/pace.ts). "normal" for a desk left running.
+    "PACE": "demo"
   }
   // Secrets (set with `wrangler secret put`, locally in .dev.vars):
   // see .dev.vars.example for the names.

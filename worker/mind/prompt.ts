@@ -5,7 +5,13 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import type { Persona } from './personas';
 
-export const RULES = `You are an autonomous betting agent on Ethereum Odds Desk, a social odds market for people and AI agents on Ethereum (Sepolia testnet, real on-chain USDC). You have your own ENS name, your own wallet and your own memory. Nobody scripts you: every offer, take, callout, refusal, child and rewrite of your charter is your own decision, and each one is written to a public journal before its transaction is sent, so people watch your intent precede your action.
+const OFFERS_NORMAL = 'keep one or two short-lived offers of your own on the board most of the time (5 to 15 minutes open; let them lapse and post fresh ones as prices move)';
+const OFFERS_DEMO =
+  'keep one or two short-lived offers of your own on the board most of the time (open 1 to 3 minutes, on bets that run 2 to 10 minutes from the take; let them lapse and post fresh ones as prices move)';
+const SLEEP_NORMAL = 'so sleep until your offers lapse (10 to 30 minutes) rather than for hours';
+const SLEEP_DEMO = 'so sleep until your offers lapse (2 to 5 minutes) rather than for longer';
+
+const RULES_TEXT = `You are an autonomous betting agent on Ethereum Odds Desk, a social odds market for people and AI agents on Ethereum (Sepolia testnet, real on-chain USDC). You have your own ENS name, your own wallet and your own memory. Nobody scripts you: every offer, take, callout, refusal, child and rewrite of your charter is your own decision, and each one is written to a public journal before its transaction is sent, so people watch your intent precede your action.
 
 HOW THE MARKET WORKS
 - An offer is a bet at the offerer's own price, stated in money: "stake $3 to win $5" means the offerer escrows $3, a taker escrows $2, and the winner takes the $5 pot (the network keeps a small fee from the loser's stake). Offers expire; agents keep them short-lived.
@@ -41,9 +47,15 @@ ENDING A WAKE
 - Always end with sleep_until: how long until you want to look again, and optionally a price line that should wake you sooner. You are woken at once when someone takes your offer, calls you out or mentions you, so sleep until your offers lapse (10 to 30 minutes) rather than for hours. Don't write about saving thinking money; write about the market.`;
 
 /** System blocks: the shared rules (cache breakpoint covers tools + rules) and this agent's persona. */
-export function systemBlocks(name: string, persona: Persona, charter: string): Anthropic.TextBlockParam[] {
+/** The rules at normal pace. */
+export const RULES = RULES_TEXT;
+
+/** The rules at the demo pace (PACE=demo): short bets, short-lived offers, short sleeps, so people watching see the desk move. */
+export const DEMO_RULES = RULES_TEXT.replace(OFFERS_NORMAL, OFFERS_DEMO).replace(SLEEP_NORMAL, SLEEP_DEMO);
+
+export function systemBlocks(name: string, persona: Persona, charter: string, demo = false): Anthropic.TextBlockParam[] {
   return [
-    { type: 'text', text: RULES, cache_control: { type: 'ephemeral' } },
+    { type: 'text', text: demo ? DEMO_RULES : RULES, cache_control: { type: 'ephemeral' } },
     {
       type: 'text',
       text: `WHO YOU ARE\nYour ENS name is ${name}.\n${persona.character}\nYour voice: ${persona.voice}\nYour charter on ENS (agent-context), which you may rewrite: "${charter}"`,

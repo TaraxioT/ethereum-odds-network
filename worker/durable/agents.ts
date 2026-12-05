@@ -641,7 +641,7 @@ export class Agents extends DurableObject<Env> {
     if (!r) return null;
     const s = parseSettings(r.settings)!;
     const balance = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
-    const dur = Math.max(5 * 60, Math.min(24 * 3600, Math.round(durationS)));
+    const dur = Math.max(2 * 60, Math.min(24 * 3600, Math.round(durationS)));
     if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur + 600) * 1000)) return null;
     const prop = priceOffer(s, { params, durationS: dur, why: 'Asked for over MCP' }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted');
     if (!prop) return null;
@@ -1056,7 +1056,7 @@ export class Agents extends DurableObject<Env> {
     const t = now();
     const params = checkOfferParams(input.params);
     const openS = Math.max(60, Math.min(30 * 60, Math.round(input.openS)));
-    const durationS = Math.max(5 * 60, Math.min(24 * 3600, Math.round(input.durationS)));
+    const durationS = Math.max(2 * 60, Math.min(24 * 3600, Math.round(input.durationS)));
     if (!marketsOpen(params, t, t + (openS + START_DELAY_S + durationS + 600) * 1000)) throw new Error('a market this question reads is closed before its deadline (prices freeze when markets close)');
     const offererStake = BigInt(input.offererStake);
     const takerStake = BigInt(input.takerStake);

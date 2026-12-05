@@ -32,6 +32,7 @@ import type { ToolName } from '../mind/tools';
 import { anthropicVoice, voiceLine, type VoiceCall } from '../mind/voice';
 import { AGENTS_NAME } from './agents';
 import { eventLogName } from './event-log';
+import { demoPace } from '../pace';
 
 const MIN = 60_000;
 /** Priorities: a callout or a person's mention wakes it within seconds; settlements within a minute; rival news waits. */
@@ -40,6 +41,8 @@ const MID = 1;
 const LOW = 0;
 const GAP = { [HIGH]: 30_000, [MID]: 90_000 } as const;
 const HEARTBEAT_MS = 20 * MIN;
+/** PACE=demo (worker/pace.ts): settlements wake an agent within 20 s, it looks again every 4 minutes, the house reviews its family every 15. */
+const DEMO = { midGap: 20_000, heartbeat: 4 * MIN, familyReview: 15 * MIN } as const;
 const ERROR_SLEEP_MS = 10 * MIN;
 const BROKE_SLEEP_MS = 60 * MIN;
 
@@ -302,13 +305,13 @@ export class AgentMind extends DurableObject<Env> {
       const last = Number(this.meta('last_run') ?? 0);
       const wakesAt = Number(this.meta('wakes_at') ?? 0);
       const top = q[0]?.priority ?? -1;
-      const due = t >= wakesAt || (top >= HIGH && t - last >= GAP[HIGH]) || (top === MID && t - last >= GAP[MID]);
+      const due = t >= wakesAt || (top >= HIGH && t - last >= GAP[HIGH]) || (top === MID && t - last >= (demoPace(this.env) ? DEMO.midGap : GAP[MID]));
       if (due && !this.running) await this.run(q);
     } catch (err) {
       console.error(JSON.stringify({ msg: 'mind alarm failed', agent: this.name, error: String(err).slice(0, 300) }));
     } finally {
       if (this.meta('state') !== 'off') {
-        const wakesAt = Number(this.meta('wakes_at') ?? now() + HEARTBEAT_MS);
+        const wakesAt = Number(this.meta('wakes_at') ?? now() + this.heartbeatMs());
         const pending = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM queue WHERE priority > ?', LOW).one().n > 0;
         const watch = this.meta('cond') !== null || pending;
         await this.ctx.storage.setAlarm(Math.max(now() + 5_000, Math.min(wakesAt, now() + (watch ? MIN : 5 * MIN))));
@@ -316,9 +319,13 @@ export class AgentMind extends DurableObject<Env> {
     }
   }
 
+  private heartbeatMs(): number {
+    return demoPace(this.env) ? DEMO.heartbeat : HEARTBEAT_MS;
+  }
+
   /** Price lines it set with sleep_until, its own lease running low, and (for the house) a family review every two hours. */
   private async checkConditions(t: number): Promise<void> {
-    if (this.meta('parent') === null && t - Number(this.meta('family_review') ?? Number(this.meta('started') ?? 0) - 100 * MIN) > 2 * 3_600_000) {
+    if (this.meta('parent') === null && t - Number(this.meta('family_review') ?? Number(this.meta('started') ?? 0) - 100 * MIN) > (demoPace(this.env) ? DEMO.familyReview : 2 * 3_600_000)) {
       this.setMeta('family_review', String(t));
       this.enqueue(
         'family',
@@ -375,7 +382,7 @@ export class AgentMind extends DurableObject<Env> {
         await this.payForThinking(led.owed);
         led = this.ledger();
       }
-      const budget = dailyBudget(snap.isHouse);
+      const budget = dailyBudget(snap.isHouse, demoPace(this.env));
       const verdict = mayThink({ balance, owed: led.owed, spentToday: led.today, budget });
       if (!verdict.ok) {
         await this.cannotThink(verdict.state, verdict.why, t);
@@ -386,7 +393,7 @@ export class AgentMind extends DurableObject<Env> {
       const situation = await this.situation(queue, snap, board, led, budget);
       const call = this.model ?? anthropicCall((this.env as unknown as { ANTHROPIC_API_KEY: string }).ANTHROPIC_API_KEY);
       this.setMeta('state', 'awake');
-      const res = await think(call, systemBlocks(this.name, this.persona(), this.meta('charter') ?? ''), situation, {
+      const res = await think(call, systemBlocks(this.name, this.persona(), this.meta('charter') ?? '', demoPace(this.env)), situation, {
         run: (name, input) => this.runTool(name, input, snap, board),
         charge: async (cost, model) => {
           this.sql.exec('INSERT INTO ledger (at, kind, amount, model) VALUES (?, ?, ?, ?)', now(), 'think', cost.toString(), model);
@@ -419,7 +426,7 @@ export class AgentMind extends DurableObject<Env> {
       case 'limit': {
         // It stopped without sleep_until: record what it said, and look again on the heartbeat.
         const text = res.kind === 'ended' && res.text ? res.text : 'Ended this wake without choosing when to look again.';
-        this.setMeta('wakes_at', String(t + HEARTBEAT_MS));
+        this.setMeta('wakes_at', String(t + this.heartbeatMs()));
         await this.journal(saw, text.slice(0, 700), 'pass');
         return;
       }
@@ -882,7 +889,7 @@ export class AgentMind extends DurableObject<Env> {
       wakesAt: wakes ? Number(wakes) : null,
       ...(cond ? { sleepingOn: (JSON.parse(cond) as Cond).text } : {}),
       theses: this.sql.exec<{ id: string; text: string; change: string; at: number }>('SELECT * FROM theses WHERE dropped = 0 ORDER BY at').toArray().map((x): Thesis => ({ id: x.id, text: x.text, changeMyMind: x.change, at: x.at })),
-      ledger: { today: toUnitsString(led.today), dailyBudget: toUnitsString(dailyBudget(this.meta('parent') === null)), total: toUnitsString(led.total), paid: toUnitsString(led.paid), owed: toUnitsString(led.owed) },
+      ledger: { today: toUnitsString(led.today), dailyBudget: toUnitsString(dailyBudget(this.meta('parent') === null, demoPace(this.env))), total: toUnitsString(led.total), paid: toUnitsString(led.paid), owed: toUnitsString(led.owed) },
       journal: this.journalEntries(30),
       rivals: this.rivalFiles(),
       notes: this.sql.exec<{ at: number; text: string }>('SELECT at, text FROM notes ORDER BY at DESC LIMIT 20').toArray(),

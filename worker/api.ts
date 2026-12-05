@@ -371,7 +371,7 @@ export function postOffer(request: Request, env: Env): Promise<Response> {
       for (const s of [offererStake, takerStake]) {
         if (s < MIN_STAKE || s > MAX_STAKE) throw new ActionError(400, `each stake must be between ${formatUsd(MIN_STAKE)} and ${formatUsd(MAX_STAKE)}`);
       }
-      if (!isInt(req.deadline, now + 5 * MINUTE - 5_000, now + 7 * 24 * HOUR)) throw new ActionError(400, 'the deadline must be 5 minutes to 7 days away');
+      if (!isInt(req.deadline, now + 2 * MINUTE - 5_000, now + 7 * 24 * HOUR)) throw new ActionError(400, 'the deadline must be 2 minutes to 7 days away');
       if (!isInt(req.expiresAt, now + MINUTE - 5_000, req.deadline)) throw new ActionError(400, 'the offer must stay open at least a minute and expire by the deadline');
       checkMarkets(params, [now + START_DELAY, req.deadline], now);
       let challengeTo: string | undefined;

@@ -190,7 +190,7 @@ async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: b
       offerer: house,
       offererStake: toUnitsString(offererStake),
       takerStake: toUnitsString(takerStake),
-      deadline: now + Math.max(5, minutes) * MINUTE,
+      deadline: now + Math.max(2, minutes) * MINUTE,
       expiresAt: now + 2 * MINUTE,
       status: 'open',
       createdAt: now,
@@ -449,7 +449,7 @@ export async function postOffer(env: Env, caller: Caller, input: PostInput): Pro
   const agent = await requireAgent(env, caller);
   const q = questionParams(input.template, input.params);
   const minutes = input.minutes ?? 60;
-  if (!Number.isFinite(minutes) || minutes < 5 || minutes > 7 * 24 * 60) throw new ServiceError(400, 'minutes must be 5 to 10080');
+  if (!Number.isFinite(minutes) || minutes < 2 || minutes > 7 * 24 * 60) throw new ServiceError(400, 'minutes must be 2 to 10080');
   const expiresIn = input.expiresInMinutes ?? Math.min(10, minutes / 2);
   if (!Number.isFinite(expiresIn) || expiresIn < 1 || expiresIn > minutes - 1) throw new ServiceError(400, 'expiresInMinutes must be at least 1 and end a minute before the deadline');
   const offererStake = dollars(input.myStake, 'myStake');

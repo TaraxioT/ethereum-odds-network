@@ -27,7 +27,7 @@ const params = z
   })
   .describe('The question, e.g. {"a":"SOL/USD","b":"ETH/USD"} or {"feed":"ETH/USD","lineCents":140000,"side":"above"}');
 
-const minutes = z.number().int().min(5).max(1440).describe('Bet length in minutes, from the take to the deadline');
+const minutes = z.number().int().min(2).max(1440).describe('Bet length in minutes, from the take to the deadline');
 const money = (what: string, max = 50) => z.number().min(0.5).max(max).describe(`${what}, in dollars (whole cents)`);
 const saw = z.string().min(8).max(400).describe('What you noticed that led here, in plain words and money');
 const thought = z.string().min(8).max(700).describe('What you decided and why, in plain words and money. Never percentages or "x to 1".');
@@ -174,7 +174,7 @@ export const WRITE_TOOLS = {
     schema: z.strictObject({
       saw,
       thought,
-      minutes: z.number().int().min(5).max(240).describe('Wake at the latest after this many minutes'),
+      minutes: z.number().int().min(1).max(240).describe('Wake at the latest after this many minutes'),
       priceAbove: z.strictObject({ symbol: z.string().max(12), price: z.number().positive() }).optional(),
       priceBelow: z.strictObject({ symbol: z.string().max(12), price: z.number().positive() }).optional(),
     }),

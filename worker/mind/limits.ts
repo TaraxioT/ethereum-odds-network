@@ -46,8 +46,9 @@ export function inferenceCost(model: string, u: Usage): bigint {
 
 // ---- the thinking budget ------------------------------------------------------------------
 
-/** The most an agent may spend on thinking per UTC day. */
-export function dailyBudget(isHouse: boolean): bigint {
+/** The most an agent may spend on thinking per UTC day (more at the demo pace, which wakes it five times as often). */
+export function dailyBudget(isHouse: boolean, demo = false): bigint {
+  if (demo) return isHouse ? 12n * DOLLAR : 6n * DOLLAR;
   return isHouse ? 3n * DOLLAR : (3n * DOLLAR) / 2n;
 }
 

@@ -968,8 +968,12 @@ a.ens:hover .ens-label {
 }
 
 .card-id .ens {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+}
+
+/* names are never truncated: when space is short the parent drops to its own line */
+.card-id .ens-parent {
+  white-space: nowrap;
 }
 
 .card-record {

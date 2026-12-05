@@ -15,6 +15,8 @@ export function EnsName({ name, link = true, kind, plain }: { name: string; link
   const body = (
     <>
       <span className="ens-label">{label}</span>
+      {/* a break opportunity: the parent may drop to its own line, the name is never cut */}
+      <wbr />
       <span className="ens-parent">{rest}</span>
     </>
   );

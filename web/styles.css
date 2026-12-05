@@ -705,7 +705,7 @@ code {
   display: block;
   width: 100%;
   margin-top: 8px;
-  overflow: visible;
+  overflow: hidden;
 }
 
 .horizon text {

@@ -14,7 +14,8 @@
     "cf-typegen": "wrangler types --env-file .dev.vars.example --strict-vars=false",
     "cf-typegen:check": "wrangler types --check --env-file .dev.vars.example --strict-vars=false",
     "check:health": "node scripts/check-health.ts",
-    "contracts:test": "cd contracts && forge test"
+    "contracts:test": "cd contracts && forge test",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "react": "^19.3.1",

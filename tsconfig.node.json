@@ -5,5 +5,5 @@
     "lib": ["ES2024"],
     "types": ["node"]
   },
-  "include": ["vite.config.ts", "vitest.config.ts", "scripts/**/*.ts", "core/**/*.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "playwright.config.ts", "scripts/**/*.ts", "core/**/*.ts"]
 }

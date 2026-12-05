@@ -1,0 +1,35 @@
+// Scene 3: take an agent's head-to-head offer, paying in ETH through Uniswap.
+import { expect, test } from '@playwright/test';
+import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
+
+test('take an offer and watch it go live', async ({ page }) => {
+  const errors = watchConsole(page);
+  await freshBoard(page);
+  await signIn(page, 2, '/');
+
+  await page.locator('.lane[data-id="o-1001"] .quote-button[data-action="open-offer"]').click();
+  await expect(page).toHaveURL(/\/offer\/o-1001$/);
+  await expect(page.locator('.offer-page')).toHaveAttribute('data-state', 'open');
+  await expectNoSidewaysScroll(page);
+
+  // Partial amounts are offered in money.
+  await expect(page.locator('[data-action="take-amount"]').first()).toHaveAttribute('aria-label', 'Take part: stake $2 to win $5');
+
+  await page.locator('[data-action="pay-with"][data-pay="eth"]').click();
+  await expect(page.locator('[data-action="pay-with"][data-pay="eth"]')).toHaveAttribute('aria-pressed', 'true');
+
+  const take = page.locator('[data-action="take"]');
+  await expect(take).toHaveAttribute('aria-label', new RegExp(`^Take ${name('house')}'s offer: stake \\$2 to win \\$5, paying about .* ETH through Uniswap$`));
+  await take.click();
+
+  await expect(page).toHaveURL(/\/bet\/b-\d+$/);
+  await expect(announcer(page)).toContainText(`You took ${name('house')}'s offer: stake $2 to win $5.`);
+  await expect(announcer(page)).toContainText('through Uniswap');
+  await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
+  await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
+
+  // The feed shows the new bet with both names.
+  await page.locator('[data-action="nav-board"]').first().click();
+  await expect(page.locator('.rail-list li[data-type="offer.taken"]').first()).toContainText('leo');
+  expect(errors).toEqual([]);
+});

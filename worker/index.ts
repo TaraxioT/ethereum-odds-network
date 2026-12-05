@@ -25,6 +25,7 @@ import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, 
 import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
+import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 
 export { Agents } from './durable/agents';
 export { EventLog } from './durable/event-log';
@@ -65,7 +66,7 @@ const routes: Route[] = [
   route('GET', '/api/profiles/:name', (req, env, _ctx, p) => getProfile(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/profiles/:name/follow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), true)),
   route('POST', '/api/profiles/:name/unfollow', (req, env, _ctx, p) => setFollow(req, env, decodeURIComponent(p.name!), false)),
-  route('GET', '/api/fleet', (_req, env) => getFleet(env)),
+  route('GET', '/api/fleet', (_req, env) => (isLive(env) ? liveFleet(env) : getFleet(env))),
   route('GET', '/api/agents/connect', (req, env) => getConnect(req, env)),
   route('POST', '/api/agents', (req, env) => claimAgent(req, env)),
   route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => fundAgent(req, env, decodeURIComponent(p.name!))),
@@ -77,7 +78,11 @@ const routes: Route[] = [
   route('POST', '/api/logout', (req) => logout(req)),
   route('GET', '/dev/login', (req, env) => devLogin(req, env)),
   route('POST', '/dev/reset', (_req, env) => devReset(env)),
-  route('POST', '/dev/fleet/tick', (_req, env) => devFleetTick(env)),
+  route('POST', '/dev/fleet/tick', (req, env) => (isLive(env) ? liveFleetTick(req, env) : devFleetTick(env))),
+  route('GET', '/.well-known/odds-agent-schema.json', () => schemaDoc()),
+  route('GET', '/agents/:label/registration.json', (_req, env, _ctx, p) => registrationDoc(env, decodeURIComponent(p.label!))),
+  route('GET', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
+  route('POST', '/admin/fleet/:what', (req, env, _ctx, p) => adminFleet(req, env, p.what!)),
   route('GET', '/admin/status', async (req, env) => {
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
     return json(await adminStatus(env));
@@ -93,9 +98,16 @@ const routes: Route[] = [
   }),
 ];
 
+let agentsKicked = false;
+
 export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
+    // DATA=live: make sure the agents' loop is armed (once per isolate; the alarm keeps itself going).
+    if (isLive(env) && !agentsKicked) {
+      agentsKicked = true;
+      ctx.waitUntil(env.AGENTS.getByName(AGENTS_NAME).start().catch(() => (agentsKicked = false)));
+    }
     let methodMismatch = false;
     for (const r of routes) {
       const match = r.pattern.exec({ pathname: url.pathname });

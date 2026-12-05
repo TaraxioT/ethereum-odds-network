@@ -1,0 +1,72 @@
+/* S3 people: the name forge on the sign-in screen. Tokens come from styles.css. */
+.forge-steps {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  background: var(--plane-1);
+}
+
+.forge-steps ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-num);
+  font-size: 13px;
+}
+
+.forge-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+}
+
+.forge-steps li::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--line-2);
+  flex: none;
+}
+
+.forge-steps li[data-state='done'] {
+  color: var(--text-1);
+}
+
+.forge-steps li[data-state='done']::before {
+  background: var(--offer);
+  border-color: var(--offer);
+}
+
+.forge-steps li[data-state='active'] {
+  color: var(--offer);
+}
+
+.forge-steps li[data-state='active']::before {
+  border-color: var(--offer);
+  box-shadow: var(--offer-glow);
+}
+
+.forge-steps li[data-state='failed'] {
+  color: var(--danger);
+}
+
+.providers[data-state='busy'] {
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .forge-steps li[data-state='active']::before {
+    animation: forge-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes forge-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

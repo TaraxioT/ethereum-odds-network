@@ -12,7 +12,8 @@ import { announce } from '../components/Announcer';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { PriceTrail } from '../components/PriceTrail';
-import { ApiError, postJson, useLive } from '../lib/api';
+import { ApiError, useLive } from '../lib/api';
+import { useActions } from '../live/actions';
 import { usdUnits } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -108,6 +109,7 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
 export function ComposePage() {
   const board = useLive<BoardResponse>('/api/offers', 30_000);
   const { me, loading } = useSession();
+  const actions = useActions();
   const navigate = useNavigate();
   const now = useNow();
 
@@ -195,7 +197,7 @@ export function ComposePage() {
       ...(challenge ? { challengeTo: challenge } : {}),
     };
     try {
-      const r = await postJson<{ offer: Offer }>('/api/offers', req);
+      const r = await actions.post<{ offer: Offer }>('/api/offers', req);
       announce(`Offer posted: ${question}. You stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}; the winner gets ${formatUsd(pot)}.${challenge ? ` Challenge sent to ${challenge}.` : ''}`);
       navigate(`/offer/${r.offer.id}`);
     } catch (err) {

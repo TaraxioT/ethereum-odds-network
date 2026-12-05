@@ -12,6 +12,13 @@ interface Session {
   signOut: () => Promise<void>;
 }
 
+/** Also signed out on sign-out (e.g. Privy), registered by the wallet layer. */
+const signOutHooks = new Set<() => Promise<void>>();
+export function onSignOut(fn: () => Promise<void>): () => void {
+  signOutHooks.add(fn);
+  return () => signOutHooks.delete(fn);
+}
+
 const SessionContext = createContext<Session>({ me: null, loading: true, refresh: async () => {}, signOut: async () => {} });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
@@ -28,6 +35,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
   const signOut = useCallback(async () => {
     await postJson('/api/logout', {});
+    await Promise.all([...signOutHooks].map((fn) => fn().catch(() => undefined)));
     await refresh();
   }, [refresh]);
   useEffect(() => {

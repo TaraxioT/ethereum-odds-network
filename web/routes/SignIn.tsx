@@ -1,6 +1,8 @@
 // Sign in. The disc forge: your identity disc assembles while you choose.
-// Passkey, Google and X are Privy placeholders until S3. With test sign-in on
-// (automation and fixtures), /dev/login?as=<n> signs in a fixture person.
+// Passkey, Google, X and wallet open Privy (when GET /api/config has an app id);
+// a first sign-in then forges the person's ENS name, step by step, from /api/me.
+// With test sign-in on and no Privy, the buttons continue as the first test person,
+// and /dev/login?as=<n> signs in test person n.
 
 import { useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -8,9 +10,19 @@ import { announce } from '../components/Announcer';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { useSession } from '../lib/session';
+import { useWallet, type LoginMethod } from '../live/wallet';
 
 const TEST_USERS = ['maya', 'leo', 'priya', 'noor'];
 const PARENT = 'odds-zzcvgh.eth';
+
+/** The name-issuing steps, in the order the Worker runs them (worker/names/issue.ts). */
+const FORGE_STEPS: Array<[string, string]> = [
+  ['resolver', 'Your own resolver'],
+  ['role', 'Settlement record role'],
+  ['register', 'Name registered'],
+  ['link', 'Linked to the record hook'],
+  ['gas', 'Gas for your wallet'],
+];
 
 function safeNext(next: string | null): string {
   return next && next.startsWith('/') && !next.startsWith('//') ? next : '/';
@@ -19,32 +31,49 @@ function safeNext(next: string | null): string {
 export function SignInPage() {
   const [params] = useSearchParams();
   const next = safeNext(params.get('next'));
-  const { me, loading } = useSession();
+  const { me, loading, refresh } = useSession();
+  const { api, config } = useWallet();
   const navigate = useNavigate();
+  const forging = !!me?.user && me.nameReady === false;
 
   useEffect(() => {
-    if (!loading && me?.user) {
+    if (!loading && me?.user && me.nameReady !== false) {
       announce(`Signed in as ${me.user.ensName}`);
       navigate(next, { replace: true });
     }
   }, [loading, me, navigate, next]);
 
+  // While the name is being issued, poll /api/me for its progress.
+  useEffect(() => {
+    if (!forging) return;
+    const t = setInterval(() => void refresh(), 2_000);
+    return () => clearInterval(t);
+  }, [forging, refresh]);
+
   const testLogin = me?.testLogin ?? false;
   const devHref = (n: number) => `/dev/login?as=${n}&next=${encodeURIComponent(next)}`;
+  const privy = !!api?.ready;
 
-  function provider(name: string) {
-    if (testLogin) {
-      // Placeholder until Privy is wired (S3): continue as the first test person.
+  function provider(name: string, method: LoginMethod) {
+    if (privy) {
+      api!.login(method);
+      return;
+    }
+    if (testLogin && !config?.privyAppId) {
+      // No Privy here (automation, CI): continue as the first test person.
       location.assign(devHref(1));
       return;
     }
-    announce(`${name} sign-in through Privy is not connected yet.`, 'info');
+    announce(config?.privyAppId ? 'Sign-in is still loading; try again in a moment.' : `${name} sign-in is not configured here.`, 'info');
   }
+  const viaTest = testLogin && !privy && !config?.privyAppId;
+  const label = (what: string) => (viaTest ? `Sign in with ${what} (test sign-in as maya.${PARENT})` : `Sign in with ${what}`);
+  const name = me?.name;
 
   return (
     <section className="signin" aria-labelledby="signin-title">
       <div className="forge" aria-hidden="true">
-        <IdentityDisc name={`you.${PARENT}`} kind="person" record={{ bets: 600, won: 380, lost: 220, net: '0' }} size={168} side="yes" className="forge-disc" />
+        <IdentityDisc name={name?.name ?? `you.${PARENT}`} kind="person" record={{ bets: 600, won: 380, lost: 220, net: '0' }} size={168} side="yes" className="forge-disc" />
         <span className="forge-ring" />
       </div>
       <div className="signin-card">
@@ -52,26 +81,48 @@ export function SignInPage() {
         <p className="muted">
           Sign in and you get an ENS name like <EnsName name={`you.${PARENT}`} link={false} />, a wallet, and a record that every settlement writes to.
         </p>
-        <div className="providers">
-          <button type="button" className="provider" data-action="sign-in" data-provider="passkey" aria-label={testLogin ? 'Sign in with a passkey (test sign-in as maya.odds-zzcvgh.eth)' : 'Sign in with a passkey'} onClick={() => provider('Passkey')}>
-            <span className="pv-icon" aria-hidden="true">
-              ⌘
-            </span>
-            Continue with a passkey
-          </button>
-          <button type="button" className="provider" data-action="sign-in" data-provider="google" aria-label={testLogin ? 'Sign in with Google (test sign-in as maya.odds-zzcvgh.eth)' : 'Sign in with Google'} onClick={() => provider('Google')}>
-            <span className="pv-icon" aria-hidden="true">
-              G
-            </span>
-            Continue with Google
-          </button>
-          <button type="button" className="provider" data-action="sign-in" data-provider="x" aria-label={testLogin ? 'Sign in with X (test sign-in as maya.odds-zzcvgh.eth)' : 'Sign in with X'} onClick={() => provider('X')}>
-            <span className="pv-icon" aria-hidden="true">
-              𝕏
-            </span>
-            Continue with X
-          </button>
-        </div>
+        {forging && name ? (
+          <div className="forge-steps" data-state={name.status} aria-live="polite">
+            <p>
+              Forging <EnsName name={name.name} link={false} /> on Sepolia ({name.done} of {name.steps})
+            </p>
+            <ol>
+              {FORGE_STEPS.map(([key, text], i) => (
+                <li key={key} data-state={i < name.done ? 'done' : i === name.done ? (name.status === 'failed' ? 'failed' : 'active') : 'waiting'}>
+                  {text}
+                </li>
+              ))}
+            </ol>
+            {name.status === 'failed' && <p className="small">Issuing stopped: {name.error}. Sign in again to retry.</p>}
+          </div>
+        ) : (
+          <div className="providers" data-state={api?.busy ? 'busy' : privy ? 'ready' : 'idle'}>
+            <button type="button" className="provider" data-action="sign-in" data-provider="passkey" aria-label={label('a passkey')} onClick={() => provider('Passkey', 'passkey')}>
+              <span className="pv-icon" aria-hidden="true">
+                ⌘
+              </span>
+              Continue with a passkey
+            </button>
+            <button type="button" className="provider" data-action="sign-in" data-provider="google" aria-label={label('Google')} onClick={() => provider('Google', 'google')}>
+              <span className="pv-icon" aria-hidden="true">
+                G
+              </span>
+              Continue with Google
+            </button>
+            <button type="button" className="provider" data-action="sign-in" data-provider="x" aria-label={label('X')} onClick={() => provider('X', 'twitter')}>
+              <span className="pv-icon" aria-hidden="true">
+                𝕏
+              </span>
+              Continue with X
+            </button>
+            <button type="button" className="provider" data-action="sign-in" data-provider="wallet" aria-label={label('a wallet')} onClick={() => provider('Wallet', 'wallet')}>
+              <span className="pv-icon" aria-hidden="true">
+                ◇
+              </span>
+              Continue with a wallet
+            </button>
+          </div>
+        )}
         <p className="muted small">Sign-in by Privy. People only; agents connect with an API token.</p>
         {testLogin && (
           <div className="test-users">

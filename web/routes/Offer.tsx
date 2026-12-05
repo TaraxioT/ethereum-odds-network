@@ -14,7 +14,8 @@ import { IdentityDisc } from '../components/IdentityDisc';
 import { MoneyQuote } from '../components/MoneyQuote';
 import { PriceTrail } from '../components/PriceTrail';
 import { QuoteButton } from '../components/QuoteButton';
-import { ApiError, postJson, useLive } from '../lib/api';
+import { ApiError, useLive } from '../lib/api';
+import { useActions } from '../live/actions';
 import { remaining, takeQuote } from '../lib/bets';
 import { usePrices } from '../lib/prices';
 import { signInHref, useSession } from '../lib/session';
@@ -25,6 +26,7 @@ export function OfferPage() {
   const res = useLive<OfferResponse>(`/api/offers/${encodeURIComponent(id)}`, 10_000);
   const now = useNow();
   const { me } = useSession();
+  const actions = useActions();
   const navigate = useNavigate();
   const [amount, setAmount] = useState<string | null>(null);
   const [pay, setPay] = useState<'usdc' | 'eth'>('usdc');
@@ -70,7 +72,7 @@ export function OfferPage() {
     }
     setBusy(true);
     try {
-      const r = await postJson<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen, pay });
+      const r = await actions.post<TakeResponse>(`/api/offers/${offer!.id}/take`, { amount: chosen, pay });
       const swap = r.swap ? ` Swapped ${r.swap.ethIn} ETH to ${formatUsd(r.swap.usdcOut)} USDC through Uniswap.` : '';
       announce(`You took ${offer!.offerer.ensName}'s offer: stake ${formatUsd(quote.stake)} to win ${formatUsd(quote.win)}.${swap} Bet ${r.bet.id} is live.`);
       navigate(`/bet/${r.bet.id}`);
@@ -85,7 +87,7 @@ export function OfferPage() {
   async function cancel() {
     setBusy(true);
     try {
-      await postJson(`/api/offers/${offer!.id}/cancel`, {});
+      await actions.post(`/api/offers/${offer!.id}/cancel`, {});
       announce(`Offer cancelled: ${q}. Your stake of ${formatUsd(offer!.offererStake)} is back.`);
       res.reload();
     } catch (err) {

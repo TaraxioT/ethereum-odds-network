@@ -157,14 +157,14 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 
 **Still needed from the owner.** Ask once in Stage 0 with `request_secret`, and keep building on the simulation until each arrives.
 - **Uniswap Trading API key** (from developers.uniswap.org/dashboard). It's missing.
-- **Privy dashboard settings.** The app currently has Google, X and passkey sign-in turned **off**, embedded wallets set to **not** be created on login, and no allowed domains. Ask the owner to:
-  - turn on passkey, Google and X;
-  - set "create embedded wallet on login" for users without a wallet (Ethereum);
-  - add the allowed domains (`localhost` dev ports and the Worker's `*.workers.dev` domain once known);
-  - add Sepolia, and Hedera testnet (296) as a custom chain;
-  - turn on gas sponsorship for Sepolia, if offered.
-
-  Check the result again with `GET api.privy.io/v1/apps/<APP_ID>`, using basic auth plus the `privy-app-id` header.
+- **Privy dashboard: configured and verified through the API on 5 December** (Free plan).
+  - **Sign-in:** passkey sign-in and sign-up, Google, X, email and external wallet are all on.
+  - **Embedded wallets:** an Ethereum wallet is created on login for users without one. Solana is off. Wallet mode is `user-controlled-server-wallets-only`.
+  - **Allowed domains:** `http://localhost:5173` and `http://localhost:8787` only. **After the first deploy, ask the owner to add the Worker's `https://<name>.workers.dev` domain** (Dashboard, Domains and clients). Sign-in fails on any other origin.
+  - **Gas sponsorship:** on for Sepolia only, drawing on $50 of credits. "Allow transactions from the client" is **off**, so sponsored transactions must be sent from the Worker with the app secret. If the frontend needs to send them, ask the owner to turn that switch on.
+  - **Server wallets:** available. **No authorization key exists yet.** Create the P-256 authorization key in code, keep its private key only as a Worker secret, and register its public key with Privy.
+  - **Networks aren't a dashboard setting.** Set them in code through `supportedChains`: viem's `sepolia`, plus Hedera testnet via `defineChain({ id: 296, name: 'Hedera Testnet', nativeCurrency: { name: 'HBAR', symbol: 'HBAR', decimals: 18 }, rpcUrls: { default: { http: ['https://testnet.hashio.io/api'] } }, blockExplorers: { default: { name: 'HashScan', url: 'https://hashscan.io/testnet' } } })`.
+  - To check again: `GET api.privy.io/v1/apps/<APP_ID>` with basic auth plus the `privy-app-id` header.
 - **Sepolia USDC.** Both wallets hold 0 Circle USDC (`0x1c7D…7238`). The Circle faucet (faucet.circle.com) needs a person. Ask the owner to send faucet USDC to `sepolia-deployer` and `sepolia-relayer`. ENS registration on Sepolia uses ENS's MockUSDC instead.
 
 **Environment (verified).**

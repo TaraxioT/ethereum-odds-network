@@ -304,19 +304,53 @@
   margin: 0 0 8px;
 }
 
-.hd-cmd {
+.hd-approve-buttons {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   gap: 10px;
 }
 
-.hd-cmd code {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 12px;
-  background: var(--page);
-  border: 1px solid var(--line-2);
+/* ---------- who runs the agents ---------- */
+.hd-desk[data-state='stopped'] {
+  border-color: rgba(255, 154, 61, 0.6);
+}
+
+.hd-desk-rows li[data-state='low'] > span:last-child {
+  color: var(--danger);
+}
+
+.hd-owner {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-1);
+}
+
+.hd-owner p {
+  margin: 0;
+  color: var(--text-2);
+}
+
+.hd-lines {
+  margin-top: 14px;
+  font-size: 12.5px;
+}
+
+.hd-lines summary {
+  cursor: pointer;
+  color: var(--text-2);
+}
+
+.hd-lines ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   overflow-wrap: anywhere;
 }
 
@@ -445,6 +479,15 @@
 @media (max-width: 1040px) {
   .hd-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* one column: who runs the agents (and the owner's stop button) comes before the long log */
+  .hd-side {
+    display: contents;
+  }
+
+  .hd-desk {
+    order: -1;
   }
 }
 

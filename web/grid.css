@@ -1331,6 +1331,32 @@ b.money {
   color: var(--text-3);
 }
 
+.now-hedera {
+  display: block;
+  padding: 14px 16px;
+  border: 1px solid var(--line-1);
+  background: color-mix(in oklch, var(--plane-1) 70%, transparent);
+  color: var(--text-1);
+  text-decoration: none;
+}
+
+.now-hedera:hover {
+  border-color: var(--line-2);
+}
+
+.now-hedera strong {
+  display: block;
+  margin: 8px 0 4px;
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.now-hedera p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
 .now-titles {
   display: flex;
   flex-direction: column;
@@ -2829,7 +2855,7 @@ b.money {
     z-index: 30;
     height: 62px;
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 0;
     background: color-mix(in oklch, var(--ground) 94%, transparent);
     backdrop-filter: blur(8px);

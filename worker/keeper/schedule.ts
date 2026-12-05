@@ -24,8 +24,8 @@ export const LOG_POLL_MS = 10_000;
 export const EXPIRE_DELAY_S = 13;
 /** Back-off steps after a failed attempt. */
 export const RETRY_STEPS_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
-/** History scans stay this far behind now (Hermes needs a moment to have each second). */
-export const SCAN_LAG_S = 5;
+/** History scans stay this far behind now (Hermes range data trails real time by about 5 s; keep a margin). */
+export const SCAN_LAG_S = 15;
 /** Seconds per history request (Hermes `/v2/updates/price/{start}/{n}`, n <= 60). */
 export const SCAN_CHUNK_S = 60;
 /** A sent transaction with no receipt after this long is given up on (and retried). */

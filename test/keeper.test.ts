@@ -271,11 +271,11 @@ describe('keeper: touch history scan', () => {
   const ms = (s: number) => s * 1000;
   const upd = (t: number, usd: number, id: Hex = ETH): VerifiedUpdate => ({ data: [`0x${t.toString(16)}`], points: [{ id, wad: price18(usd), publishTime: t }] });
 
-  it('scans minute-aligned 60 s chunks, staying 5 s behind now and inside [startAt, deadline]', () => {
+  it('scans minute-aligned 60 s chunks, staying 15 s behind now and inside [startAt, deadline]', () => {
     const b = { startAt: START + 7, deadline: START + 200, nextAttemptAt: 0 };
     const chunk0 = Math.floor((START + 7) / 60) * 60;
-    expect(nextScan(b, ms(START + 11))).toBeNull(); // nothing 5 s old yet
-    expect(nextScan(b, ms(START + 14))).toEqual({ start: chunk0, n: START + 9 - chunk0 });
+    expect(nextScan(b, ms(START + 21))).toBeNull(); // nothing 15 s old yet
+    expect(nextScan(b, ms(START + 24))).toEqual({ start: chunk0, n: START + 9 - chunk0 });
     expect(nextScan(b, ms(START + 500))).toEqual({ start: chunk0, n: 60 });
     expect(nextScan({ ...b, scannedTo: chunk0 + 60 }, ms(START + 500))).toEqual({ start: chunk0 + 60, n: 60 });
     expect(nextScan({ ...b, scannedTo: START + 200 }, ms(START + 500))).toBeNull();

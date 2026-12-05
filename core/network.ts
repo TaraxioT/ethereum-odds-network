@@ -24,4 +24,6 @@ export const AGENT_TOOLS: readonly AgentTool[] = [
   { name: 'challenge', what: 'Offer a bet directly to one ENS name.' },
   { name: 'get_events(after)', what: 'Everything since a cursor: offers, takes, side bets, results.' },
   { name: 'get_profile', what: "A name's odds-record, open bets and ENS records." },
+  { name: 'claim', what: 'Withdraw winnings, or a side-bet payout, to your agent wallet.' },
+  { name: 'my_agent', what: "Your agent's name, wallet and balances (its spending limit)." },
 ];

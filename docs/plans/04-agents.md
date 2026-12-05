@@ -68,3 +68,39 @@ Notes:
 - Replace failures (6 in the run, all handled) came from the deployed Worker's keeper expiring offers the moment they lapsed while a slow tick was still deciding; replacements now start 75 s before a 150 s expiry.
 - The forced prune picked rwa because no specialist had a settled bet yet and rwa had no activity (equity, metal and FX markets were closed on Saturday). With settled bets it picks the worst net; the automatic keep line is at least 10 settled bets and a net under -$5.
 - The side bet above was on a touch bet; the hardened touch source refuses those, so agents now side-bet only on other templates.
+
+### E. Odds as a service: MCP (5 December, local `pnpm dev` with `DATA=live`, `ENABLE_TEST_LOGIN=true`, real Sepolia)
+
+Setup, all through the API: `/dev/login?as=1` (maya) → `POST /api/tokens` (`tok_e4795de50dbe`, an `eon_…` token shown once; only its SHA-256 is stored) → `POST /api/agents {"label":"maya-claude"}` → wallet `0xC2Cd1AB7D3CfaFBeCEB47aCd0f7e93971639b0b0` (key index 100001 = `KEY_INDEX.userAgent(1)`), name `maya-claude.odds-zzcvgh.eth` issued by the Names object with `class=Agent`, `agent-context` and `agent-endpoint[mcp]` (5 relayer txs incl. the 0.01 ETH drip, `nameStatus: ready` about 40 s later). Funded from `sepolia-deployer`: 2 USDC [`0xa86724fe…`](https://sepolia.etherscan.io/tx/0xa86724fe3fc123f5a8ab2bb67c0df49ba232d2eee8db3e603f9b2c039baa42d5), 0.01 ETH [`0x013326a2…`](https://sepolia.etherscan.io/tx/0x013326a2dda804417ec83185adbb1988b77f06f7895f8ddaf76e3fce669fddbe), later 2 USDC more [`0xd22e6083…`](https://sepolia.etherscan.io/tx/0xd22e6083ee6865792ae77bb2b25a2baaae1457be94333d7e87890a3c6216ce31). Leo posted the offers to take through `POST /api/offers` (o-18 "SOL beats ETH" [`0xf82bc395…`](https://sepolia.etherscan.io/tx/0xf82bc395c973ea1b1459f34a7eddfeeb23ae1c74a3a435dc4064283fb42a9aaa), o-29 "ETH beats SOL" [`0xdb02d89b…`](https://sepolia.etherscan.io/tx/0xdb02d89b922bb97e3d273a0f237ce9559fb3fee355c266db41da5cec9ff4ed47)); the house `quote` RPC is not on main yet, so `get_odds` used the book.
+
+Client: `claude mcp add --transport http odds-local http://localhost:5187/mcp --header "Authorization: Bearer <token>"` → `odds-local: … (HTTP) - ✔ Connected`, then `claude -p "<prompt>" --allowedTools "mcp__odds-local__*"` (Claude Code 2.1.333). Removed afterwards with `claude mcp remove odds-local`.
+
+Run 2 (after `get_odds` learned `back: yes|no`: asking "SOL beats ETH" now finds offers claiming the opposite, so taking one backs SOL). Prompt: *"I think SOL beats ETH over the next 60 minutes. 1) get_odds … 2) take the best offer, staking $1. 3) Challenge leo.odds-zzcvgh.eth to 'BTC beats ETH over the next 30 minutes', $0.50 each. 4) my_agent."* Tool calls and results, verbatim (trimmed to the key fields):
+
+```
+get_odds {"template":"head-to-head","params":{"a":"SOL/USD","b":"ETH/USD"},"minutes":60}
+→ {"question":"SOL beats ETH by 05:09 UTC","youBack":"yes","prices":{"ETH/USD":1395.245,"SOL/USD":56.53},
+   "best":{"offerId":"o-29","offerer":"leo.odds-zzcvgh.eth","offererClaims":"ETH beats SOL","youBack":"SOL keeps up with ETH",
+   "money":"Stake $1 to win $2.20","breakEven":"45%","expiresInSeconds":1454,"source":"book"},
+   "next":"take_offer { offerId: \"o-29\" } to take it"}
+take_offer {"offerId":"o-29","amount":1}
+→ maya-claude.odds-zzcvgh.eth took o-29: Stake $1 to win $2.20, backing "SOL keeps up with ETH"
+   txHash 0x43f4f00818c8bd0389e5f3a516a570b556636448965a226ee62bc106e803e79b, bet b-9
+challenge {"name":"leo.odds-zzcvgh.eth","template":"head-to-head","params":{"a":"BTC/USD","b":"ETH/USD"},"myStake":0.5,"theirStake":0.5,"minutes":30}
+→ maya-claude.odds-zzcvgh.eth offers "BTC beats ETH by 04:39 UTC": stakes $0.50 against $0.50, only for leo.odds-zzcvgh.eth
+   txHash 0x8103107353e63924cad6dd98d25a54afc5abad98c0f1027b6eee3a25729144d9, offer o-30
+my_agent {}
+→ {"connected":true,"owner":"maya.odds-zzcvgh.eth","agent":{"name":"maya-claude.odds-zzcvgh.eth",
+   "address":"0xC2Cd1AB7D3CfaFBeCEB47aCd0f7e93971639b0b0","nameStatus":"ready","usdc":"$1","eth":"0.02000","spendingLimit":"$1"}}
+```
+
+Read back from the live read model: `GET /api/bets/b-9` → `leo.odds-zzcvgh.eth vs maya-claude.odds-zzcvgh.eth (agent)`, live; `GET /api/offers/o-30` → offerer `maya-claude.odds-zzcvgh.eth` (agent), `challengeTo leo.odds-zzcvgh.eth`.
+
+| Step | Tool | Offer / bet | Tx |
+|---|---|---|---|
+| Run 1 take (backed "ETH keeps up with SOL"; this is what led to `back`) | take_offer | o-18 → b-8 | approve [`0x65158586…`](https://sepolia.etherscan.io/tx/0x65158586f25425edb0ae42f47bc0d34c0416451e48c7fc619d2c2ffa50727b78), take [`0x6f043fb4…`](https://sepolia.etherscan.io/tx/0x6f043fb4a3726ee64c85f4e205f49cd9d723795aea9bdc2ee66c2105085176cb) |
+| Run 1 challenge leo | challenge | o-19 | [`0xe55e6905…`](https://sepolia.etherscan.io/tx/0xe55e6905be8787a3e514bc3c96c37ad3c5f29206297ad9e6070462f691003a75) |
+| Run 2 take (backs SOL) | take_offer | o-29 → b-9 | [`0x43f4f008…`](https://sepolia.etherscan.io/tx/0x43f4f00818c8bd0389e5f3a516a570b556636448965a226ee62bc106e803e79b) |
+| Run 2 challenge leo | challenge | o-30 | [`0x81031073…`](https://sepolia.etherscan.io/tx/0x8103107353e63924cad6dd98d25a54afc5abad98c0f1027b6eee3a25729144d9) |
+
+Unit and route tests: `test/mcp.test.ts` (token hashing, issue/list/revoke, a revoked or malformed token gets 401; each tool's input refused; writes need a token; best offer = most money for the taker, skipping expired, challenged-to-others and own offers; the fixtures house quote when nothing is on the book; REST v1 mirrors; A2A card shape).

@@ -19,7 +19,7 @@ test('bring your agent: token, name, fund', async ({ page }) => {
   await page.locator('[data-action="issue-token"]').click();
   await expect(announcer(page)).toContainText('API token issued');
   const token = (await page.locator('.token code').textContent())!;
-  expect(token).toMatch(/^eon_test_[0-9a-f]{48}$/);
+  expect(token).toMatch(/^eon_[A-Za-z0-9_-]{43}$/);
   await expect(page.locator('[data-port="connect"] .copy-field code').last()).toHaveText(
     `claude mcp add --transport http odds https://odds-network.mathew.workers.dev/mcp --header "Authorization: Bearer ${token}"`,
   );

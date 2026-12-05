@@ -231,8 +231,17 @@ export async function getMe(request: Request, env: Env): Promise<Response> {
 
 // ---- writes ----------------------------------------------------------------
 
+/** Parties acting through an API token (an agent's MCP or REST call), keyed by the internal request. */
+const actors = new WeakMap<Request, Party>();
+
+/** Run a fixtures write handler as `party` instead of the session's person (worker/mcp). */
+export function actAs(request: Request, party: Party): Request {
+  actors.set(request, party);
+  return request;
+}
+
 export function requireUser(request: Request, env: Env): Party {
-  const user = sessionUser(request, env);
+  const user = actors.get(request) ?? sessionUser(request, env);
   if (!user) throw new ActionError(401, 'sign in first');
   return user;
 }

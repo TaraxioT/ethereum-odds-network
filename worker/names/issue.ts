@@ -58,8 +58,11 @@ export const resolverSalt = (name: string): bigint => BigInt(keccak256(toBytes(`
 export const labelHash = (label: string): bigint => BigInt(keccak256(toBytes(label)));
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** The resolver initialize() calldata: relayer as admin, addr(60) = user and class = Person written at deploy. */
-export function resolverInitData(admin: Hex, name: string, user: Hex, className = 'Person'): ViemHex {
+/**
+ * The resolver initialize() calldata: relayer as admin, addr(60) = user and class written at deploy
+ * (Person, or Agent for fleet agents and people's agents), plus any extra text records (e.g. ENSIP-26 agent-context).
+ */
+export function resolverInitData(admin: Hex, name: string, user: Hex, className = 'Person', texts: Record<string, string> = {}): ViemHex {
   const dns = dnsEncode(name);
   return encodeFunctionData({
     abi: resolverAbi,
@@ -69,6 +72,7 @@ export function resolverInitData(admin: Hex, name: string, user: Hex, className 
       [
         encodeFunctionData({ abi: resolverAbi, functionName: 'setAddress', args: [dns, 60n, user] }),
         encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'class', className] }),
+        ...Object.entries(texts).map(([key, value]) => encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, value] })),
       ],
     ],
   });
@@ -91,6 +95,10 @@ export interface IssueState {
   className?: string;
   /** Lease length in seconds (default one year; fleet specialists get short leases the network renews). */
   leaseSeconds?: bigint;
+  /** "agent" writes class=Agent instead of Person (people's agents). */
+  kind?: 'person' | 'agent';
+  /** Extra text records written when the resolver is deployed. */
+  texts?: Record<string, string>;
 }
 
 export interface StepResult {
@@ -123,7 +131,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           data: encodeFunctionData({
             abi: factoryAbi,
             functionName: 'deployProxy',
-            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className)],
+            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className ?? (s.kind === 'agent' ? 'Agent' : 'Person'), s.texts ?? {})],
           }),
           label: `${s.label}:resolver`,
         },

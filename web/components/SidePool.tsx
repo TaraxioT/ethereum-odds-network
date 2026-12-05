@@ -21,22 +21,24 @@ export interface SidePoolProps {
   now: number;
   /** null when betting is not possible (closed, in the bet, settled); the reason is shown. */
   blocked?: string | null;
+  /** Set when the bet can never have side bets (touch and big-move on-chain): the reason, shown instead of the buttons. */
+  noSideBets?: string | null;
   busy?: boolean;
   onSideBet?: (side: 'yes' | 'no', dollars: number) => void;
   compact?: boolean;
 }
 
-export function SidePool({ pool, yesName, noName, closesAt, now, blocked, busy, onSideBet, compact }: SidePoolProps) {
+export function SidePool({ pool, yesName, noName, closesAt, now, blocked, noSideBets, busy, onSideBet, compact }: SidePoolProps) {
   const [amount, setAmount] = useState(1);
   const share = leanShare(pool);
-  const open = !blocked && now < closesAt;
-  const state = blocked ? 'closed' : open ? 'open' : 'closed';
+  const open = !noSideBets && !blocked && now < closesAt;
+  const state = noSideBets ? 'no-side-bets' : blocked ? 'closed' : open ? 'open' : 'closed';
   const entries = pool?.entries ?? [];
   return (
     <section className="side-pool" data-state={state} aria-label="Side pool">
       <header className="sp-head">
         <h3>Side pool</h3>
-        <span className="sp-close num">{now < closesAt ? `closes in ${formatLeft(closesAt - now)}` : 'closed'}</span>
+        <span className="sp-close num">{noSideBets ? 'none on this bet' : now < closesAt ? `closes in ${formatLeft(closesAt - now)}` : 'closed'}</span>
       </header>
       <div className="sp-totals">
         <span className="sp-side" data-side="yes">
@@ -66,7 +68,11 @@ export function SidePool({ pool, yesName, noName, closesAt, now, blocked, busy, 
             ))}
         </ol>
       )}
-      {onSideBet && (
+      {noSideBets ? (
+        <p className="sp-blocked" data-state="no-side-bets" role="note">
+          {noSideBets}
+        </p>
+      ) : onSideBet && (
         <div className="sp-act">
           {open ? (
             <>

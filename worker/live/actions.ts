@@ -12,6 +12,7 @@ import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
 import { error, json } from '../http';
 import { partyOf } from '../session';
+import { MIN_TAKE_MICRO, NO_SIDE_BETS_MESSAGE, TAKE_RULE_MESSAGE, takeAmountAllowed } from '../../core/limits';
 import { publicClient } from './clients';
 import { ensAddress } from './ens';
 import { BadRequest, betKey, buildOfferInput, chainId, checkClaim, checkPay, checkSide, checkTake, offerKey, type Pay } from './params';
@@ -68,6 +69,9 @@ export const FRIENDLY: Record<string, string> = {
   BadTimes: 'the deadline or expiry is not allowed',
   BadParams: 'the question parameters are not valid',
   Paused: 'the odds book is paused',
+  NoSideBets: NO_SIDE_BETS_MESSAGE,
+  TakeTooSmall: TAKE_RULE_MESSAGE,
+  StakeTooSmall: 'each stake must be at least 0.50 USDC',
   ERC20InsufficientBalance: 'not enough USDC',
 };
 
@@ -162,6 +166,7 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
       challenge = to;
     }
     const { input } = buildOfferInput(body, Date.now(), challenge);
+    if (input.offererStake < MIN_TAKE_MICRO || input.takerStake < MIN_TAKE_MICRO) throw new BadRequest(400, 'each stake must be at least 0.50 USDC');
     return {
       action: 'post',
       spend: input.offererStake,
@@ -176,6 +181,11 @@ export function liveTakeOffer(request: Request, env: Env, id: string): Promise<R
   return execute(request, env, async () => {
     const offerId = needId(id, 'o');
     const { amount, pay } = checkTake(await readBody(request));
+    const offer = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [offerId] });
+    if (/^0x0{40}$/i.test(offer.offerer)) throw new BadRequest(404, `no offer ${id}`);
+    if (!offer.open) throw new BadRequest(409, FRIENDLY.OfferClosed!);
+    const allowed = takeAmountAllowed(amount, BigInt(offer.takerRemaining));
+    if (!allowed.ok) throw new BadRequest(400, allowed.reason);
     return { action: 'take', spend: amount, pay, call: bookCall('take', encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, amount] })) };
   });
 }
@@ -196,6 +206,8 @@ export function liveSideBet(request: Request, env: Env, id: string): Promise<Res
     // The contract lets anyone side-bet; the network keeps side pools for the crowd, as in fixtures mode.
     const bet = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
     if (bet.status === 0) throw new BadRequest(404, `no bet ${id}`);
+    // Touch and big-move bets (the touch source) have no side pool: the contract reverts NoSideBets.
+    if (bet.source.toLowerCase() === SEPOLIA.touchSource.toLowerCase()) throw new BadRequest(409, NO_SIDE_BETS_MESSAGE);
     const me = user.address.toLowerCase();
     if (bet.offerer.toLowerCase() === me || bet.taker.toLowerCase() === me) throw new BadRequest(409, "you're in this bet; side bets are for the crowd");
     return { action: 'side', spend: amount, call: bookCall('sideBet', encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [betId, onYes, amount] })) };

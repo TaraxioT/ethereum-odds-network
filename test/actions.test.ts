@@ -71,6 +71,18 @@ describe('fixtures actions', () => {
     expect(feed.events.some((e) => e.type === 'offer.taken' && e.data.bet.id === t1.bet.id)).toBe(true);
   });
 
+  it('refuses takes that would leave dust (OddsBook v2 min take 0.50 USDC)', async () => {
+    // o-1003 wants $20 from takers: $19.60 would leave $0.40 behind.
+    const res = await post('/api/offers/o-1003/take', leo, { amount: '19600000', pay: 'usdc' });
+    expect(res.status).toBe(400);
+    expect(((await res.json()) as { error: string }).error).toMatch(/at least 0\.50 USDC/);
+    const o = (await (await fetchApi('/api/offers/o-1003')).json()) as OfferResponse;
+    for (const a of o.takeOptions) {
+      const left = 20_000_000n - BigInt(a);
+      expect(left === 0n || left >= 500_000n).toBe(true);
+    }
+  });
+
   it("won't let the offerer take their own offer or a stranger take a challenge", async () => {
     expect((await post('/api/offers/o-1004/take', maya, { amount: '10000000', pay: 'usdc' })).status).toBe(409);
     const stranger = await login(3);

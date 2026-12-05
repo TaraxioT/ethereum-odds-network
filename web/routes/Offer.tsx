@@ -169,6 +169,9 @@ export function OfferPage() {
                       );
                     })}
                   </div>
+                  <p className="hint" data-state="take-rule">
+                    A take is at least $0.50 and leaves either nothing or at least $0.50 for the next taker.
+                  </p>
                 </div>
               )}
               <div className="field">

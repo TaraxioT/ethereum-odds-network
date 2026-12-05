@@ -29,6 +29,7 @@ import { ActionError, ensureSeeded, loadBook, mutate, startPricesOf, takeOptions
 import { error, json } from './http';
 import { liveBet, liveFeed, liveOffer, liveOffers, livePeople, livePrices } from './live/api';
 import { sessionUser, testLoginEnabled } from './session';
+import { takeAmountAllowed } from '../core/limits';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -390,6 +391,8 @@ export function takeOffer(request: Request, env: Env, id: string): Promise<Respo
       const amount = units(req.amount, 'amount');
       const remaining = remainingStake(offer);
       if (amount < MIN_STAKE || amount > remaining) throw new ActionError(400, `take between ${formatUsd(MIN_STAKE)} and ${formatUsd(remaining)}`);
+      const allowed = takeAmountAllowed(amount, remaining);
+      if (!allowed.ok) throw new ActionError(400, allowed.reason);
       const offererPart = (toBigUnits(offer.offererStake) * amount) / toBigUnits(offer.takerStake);
       const startAt = now + START_DELAY;
       const bet: Bet = {

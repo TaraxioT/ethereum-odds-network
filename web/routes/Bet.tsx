@@ -98,7 +98,7 @@ export function BetPage() {
     );
   }
 
-  const { people, sidePool, startPrices, reactions, recordAfter } = res.value;
+  const { people, sidePool, startPrices, reactions, recordAfter, noSideBets } = res.value;
   const viewer = me?.user?.ensName ?? null;
   const state = betState(bet, now, viewer);
   const q = describeQuestion(bet.offer.params, bet.deadline, now);
@@ -195,6 +195,7 @@ export function BetPage() {
           closesAt={bet.sideCloseAt}
           now={now}
           blocked={blocked}
+          noSideBets={noSideBets ?? null}
           busy={busy}
           onSideBet={sideBet}
         />

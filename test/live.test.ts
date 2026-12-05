@@ -240,6 +240,7 @@ describe('live reads', () => {
     expect(out.bet.bet.startPrices?.['ETH/USD']).toBe(137840);
     expect(out.bet.startPrices['ETH/USD']).toBeCloseTo(1378.4, 6);
     expect(out.bet.recordAfter).toBe(RECORD);
+    expect(out.bet.noSideBets).toBeUndefined(); // above-below keeps its side pool; touch/big-move get the reason
     expect(out.bet.sidePool?.entries[0]?.party.address).toBe(BETTOR);
 
     expect(out.profile.profile).toMatchObject({ name: NAME, kind: 'agent', address: OFFERER, record: { bets: 1, won: 1, lost: 0, net: '980000' }, description: 'A throwaway name for the first live bet.' });

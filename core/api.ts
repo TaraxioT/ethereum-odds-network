@@ -63,6 +63,8 @@ export interface BetResponse {
   startPrices: Record<string, number>;
   /** For a settled bet: the offerer's odds-record after settlement, e.g. "12-7". */
   recordAfter?: string;
+  /** Set when this bet has no side pool on-chain (touch and big-move bets on OddsBook v2): the reason to show. */
+  noSideBets?: string;
 }
 
 /** GET /api/offers/:id */

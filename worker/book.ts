@@ -15,6 +15,7 @@ import { marketOpenAt, priceAt, toCents } from '../core/prices';
 import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
 import type { Bet, Offer, OfferParams, Party, UsdcUnits } from '../core/types';
 import { EVENT_LOG_NAME } from './durable/event-log';
+import { takeAmountAllowed } from '../core/limits';
 
 const MINUTE = 60_000;
 /** Fixtures older than this are replaced by a fresh set (so the board never goes stale). */
@@ -298,7 +299,8 @@ export function takeOptions(remaining: bigint): UsdcUnits[] {
   const seen = new Set<string>();
   const out: UsdcUnits[] = [];
   for (const o of opts) {
-    if (o < 500_000n || o > remaining) continue;
+    // OddsBook v2: at least 0.50 USDC, and leave either nothing or at least 0.50 USDC (core/limits.ts).
+    if (!takeAmountAllowed(o, remaining).ok) continue;
     const s = toUnitsString(o);
     if (!seen.has(s)) {
       seen.add(s);

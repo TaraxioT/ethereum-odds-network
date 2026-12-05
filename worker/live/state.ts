@@ -12,6 +12,7 @@ import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
 import { feedsOf } from '../../core/settle';
 import type { Bet, Offer, Profile } from '../../core/types';
 import { takeOptions } from '../book';
+import { NO_SIDE_BETS_MESSAGE, sideBetsAllowed } from '../../core/limits';
 import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
 import { chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
@@ -315,6 +316,7 @@ export class LiveState {
       people: this.peopleOf(dir, addrs),
       startPrices,
       ...(row.record_after ? { recordAfter: row.record_after } : {}),
+      ...(sideBetsAllowed(bet.offer.params.template) ? {} : { noSideBets: NO_SIDE_BETS_MESSAGE }),
     };
   }
 

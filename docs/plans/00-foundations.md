@@ -1,7 +1,7 @@
 # Plan 00 · Foundations (S0)
 
 Stage window: Saturday 5 December, 07:00–09:30 IST. Started 07:50 IST.
-Published report: _(link added after `plans publish`)_
+Published report: https://plans.georgekm.com/eon-plan-00-foundations-2026-12-05/ (private)
 
 ## Goal
 

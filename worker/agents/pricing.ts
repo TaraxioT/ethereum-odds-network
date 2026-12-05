@@ -291,7 +291,9 @@ export function fairYes(params: OfferParams, seconds: number, view: MarketView, 
       if (params.moveBps !== undefined) {
         const p0 = startPrices ? startPrices[params.feed] : s;
         if (!p0) return null;
-        return probAbove(s / p0, 1 + params.moveBps / 10_000, view.sigma(params.feed), T);
+        const line = 1 + params.moveBps / 10_000;
+        // A negative move is the source's DownPct kind: the price ends at or below the line.
+        return params.moveBps >= 0 ? probAbove(s / p0, line, view.sigma(params.feed), T) : probBelow(s / p0, line, view.sigma(params.feed), T);
       }
       return probAbove(s, params.lineCents / 100, view.sigma(params.feed), T);
     }

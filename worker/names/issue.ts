@@ -59,7 +59,7 @@ export const labelHash = (label: string): bigint => BigInt(keccak256(toBytes(lab
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /** The resolver initialize() calldata: relayer as admin, addr(60) = user and class = Person written at deploy. */
-export function resolverInitData(admin: Hex, name: string, user: Hex): ViemHex {
+export function resolverInitData(admin: Hex, name: string, user: Hex, className = 'Person'): ViemHex {
   const dns = dnsEncode(name);
   return encodeFunctionData({
     abi: resolverAbi,
@@ -68,7 +68,7 @@ export function resolverInitData(admin: Hex, name: string, user: Hex): ViemHex {
       [{ account: admin, roleBitmap: RESOLVER_ROOT_ROLES }],
       [
         encodeFunctionData({ abi: resolverAbi, functionName: 'setAddress', args: [dns, 60n, user] }),
-        encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'class', 'Person'] }),
+        encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'class', className] }),
       ],
     ],
   });
@@ -87,6 +87,10 @@ export interface IssueState {
   dripTx?: Hex | null;
   /** Skip the gas drip (e.g. test users that are funded already). */
   noDrip?: boolean;
+  /** ENSIP-27 class written at deploy (default "Person"; fleet agents use "Agent"). */
+  className?: string;
+  /** Lease length in seconds (default one year; fleet specialists get short leases the network renews). */
+  leaseSeconds?: bigint;
 }
 
 export interface StepResult {
@@ -119,7 +123,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           data: encodeFunctionData({
             abi: factoryAbi,
             functionName: 'deployProxy',
-            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address)],
+            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className)],
           }),
           label: `${s.label}:resolver`,
         },
@@ -147,7 +151,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           ...(await send([
             {
               to: SEPOLIA.userRegistry,
-              data: encodeFunctionData({ abi: registryAbi, functionName: 'register', args: [s.label, s.address, ZERO, resolver, 0n, block.timestamp + YEAR] }),
+              data: encodeFunctionData({ abi: registryAbi, functionName: 'register', args: [s.label, s.address, ZERO, resolver, 0n, block.timestamp + (s.leaseSeconds ?? YEAR)] }),
               label: `${s.label}:register`,
             },
           ])),

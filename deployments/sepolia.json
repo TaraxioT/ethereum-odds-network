@@ -29,6 +29,12 @@
     "universalHelper": "0xd453e5bdb62cc3bea84341b1e306319c8ffd7dfe",
     "mockUsdc": "0x240b0316df57887dbbe58b586508b19e633a14aa"
   },
+  "people": {
+    "maya": { "name": "maya.odds-zzcvgh.eth", "index": 1001, "owner": "0x84Da8D6A9A0313463bC0D9191F4C384B69ECa000", "resolver": "0x494ad92f5C4FfC277B2d1bc926Ee9F1da54A24B1" },
+    "leo": { "name": "leo.odds-zzcvgh.eth", "index": 1002, "owner": "0xC156f3A10a8cBe139c21FaDa3Bc311110999f078", "resolver": "0x3db8A004D048F8E0485473aBec4574Ba889aB38e" },
+    "priya": { "name": "priya.odds-zzcvgh.eth", "index": 1003, "owner": "0xcE4DEf7d440CAC1180Be5ad731A99578C6F8aD49", "resolver": "0x01AC4AA85851c177D19099D21D5Ca6E123821eeD" },
+    "noor": { "name": "noor.odds-zzcvgh.eth", "index": 1004, "owner": "0x207c7A074DF4E40811b8B17AE4B027cacCAeBf0e", "resolver": "0x16374ac9aCfd9C0786F075AE7f4FD30106c75c77" }
+  },
   "agents": {
     "house": {
       "name": "house.odds-zzcvgh.eth",

@@ -108,7 +108,7 @@ async function send(
 async function ensureAllowance(account: HDAccount, name: string, amount: bigint): Promise<void> {
   const allowance = await pub.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, SEPOLIA.oddsBook] });
   if (allowance >= amount) {
-    log(`    ${name} allowance ${usd(allowance)} already covers ${usd(amount)}`);
+    log(`    ${name} allowance ${allowance > 2n ** 128n ? 'unlimited' : usd(allowance)} already covers ${usd(amount)}`);
     return;
   }
   await send(account, `${name}: approve ${usd(amount)}`, { address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'approve', args: [SEPOLIA.oddsBook, amount] });

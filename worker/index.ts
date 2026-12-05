@@ -5,7 +5,6 @@ import {
   cancelOffer,
   devReset,
   getBet,
-  getFeed,
   getOffer,
   getOffers,
   getPeople,
@@ -25,6 +24,8 @@ import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, 
 import { createSession, devIssueName, getConfig, getMeWithName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
+import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pay';
+import { publicFeed } from './feed';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 import { getAgentCard } from './mcp/card';
 import { V1_ROUTES, runV1 } from './mcp/rest';
@@ -56,7 +57,7 @@ const route = (method: string, pathname: string, handler: Handler): Route => ({
 
 const routes: Route[] = [
   route('GET', '/api/health', async (_req, env) => json(await health(env))),
-  route('GET', '/api/feed', (req, env) => getFeed(env, new URL(req.url))),
+  route('GET', '/api/feed', (req, env) => publicFeed(req, env)),
   route('GET', '/api/offers', (req, env) => getOffers(env, req)),
   route('POST', '/api/offers', (req, env) => (isLive(env) ? livePostOffer(req, env) : postOffer(req, env))),
   route('GET', '/api/offers/:id', (_req, env, _ctx, p) => getOffer(env, decodeURIComponent(p.id!))),
@@ -65,6 +66,9 @@ const routes: Route[] = [
   route('GET', '/api/bets/:id', (req, env, _ctx, p) => getBet(env, decodeURIComponent(p.id!), req)),
   route('POST', '/api/bets/:id/react', (req, env, _ctx, p) => react(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/side', (req, env, _ctx, p) => (isLive(env) ? liveSideBet : sideBet)(req, env, decodeURIComponent(p.id!))),
+  route('POST', '/api/bets/:id/payout', (req, env, _ctx, p) => (isLive(env) ? betPayout(req, env, decodeURIComponent(p.id!)) : error(409, 'payouts in another token are live-only'))),
+  route('GET', '/api/me/payment-preference', (req, env) => (isLive(env) ? getPaymentPreference(req, env) : error(409, 'live-only'))),
+  route('POST', '/api/me/payment-preference', (req, env) => (isLive(env) ? setPaymentPreference(req, env) : error(409, 'live-only'))),
   route('POST', '/api/claim', (req, env) => (isLive(env) ? liveClaim(req, env) : json({ ok: true, claimed: '0' }))),
   route('POST', '/api/tx', (req, env) => reportTx(req, env)),
   route('POST', '/api/session', (req, env) => createSession(req, env)),
@@ -118,7 +122,8 @@ export default {
   async fetch(request, env, ctx): Promise<Response> {
     const url = new URL(request.url);
     // DATA=live: make sure the agents' loop is armed (once per isolate; the alarm keeps itself going).
-    if (isLive(env) && !agentsKicked) {
+    // AGENTS_ENABLED=false (local dev against Sepolia) leaves the fleet to the deployed Worker.
+    if (isLive(env) && !agentsKicked && (env as unknown as { AGENTS_ENABLED?: string }).AGENTS_ENABLED !== 'false') {
       agentsKicked = true;
       ctx.waitUntil(env.AGENTS.getByName(AGENTS_NAME).start().catch(() => (agentsKicked = false)));
     }

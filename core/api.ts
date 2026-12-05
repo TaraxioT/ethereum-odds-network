@@ -99,6 +99,8 @@ export interface MeResponse {
   nameReady?: boolean;
   /** Issuance progress of the person's name (Privy sessions). */
   name?: NameProgress | null;
+  /** DATA=live: what the signed-in person holds (pay with ETH when USDC is short). */
+  balances?: Balances;
 }
 
 /** GET /api/people */
@@ -116,6 +118,8 @@ export interface PostOfferRequest {
   deadline: number;
   expiresAt: number;
   challengeTo?: string;
+  /** DATA=live: "eth" swaps ETH to exactly the stake in USDC through Uniswap first. */
+  pay?: 'usdc' | 'eth';
 }
 
 /** POST /api/offers/:id/take */
@@ -129,7 +133,7 @@ export interface TakeResponse {
   ok: true;
   bet: Bet;
   /** Present when paid in ETH: the Uniswap swap that funded the stake. */
-  swap?: { ethIn: string; usdcOut: UsdcUnits; txHash: Hex };
+  swap?: { ethIn: string; usdcOut: UsdcUnits; txHash: Hex; rateLabel?: string };
 }
 
 /** POST /api/bets/:id/side */
@@ -347,12 +351,17 @@ export interface SignRequest {
   to: Hex;
   data: Hex;
   approve?: { to: Hex; data: Hex };
+  /** pay=eth: send these first, in order (the Uniswap swap), then `approve` and the call. */
+  steps?: SignStep[];
+  swap?: EthSwap;
 }
 
 /** DATA=live write result (test sessions directly; Privy sessions from POST /api/tx). */
 export interface LiveTxResponse {
   ok: true;
   txHash: Hex;
+  /** pay=eth: the swap that funded the stake. */
+  swap?: EthSwap;
   /** Set for post, take and cancel. */
   offer?: { id: string };
   /** Set for take, side and claimSide. */
@@ -365,4 +374,75 @@ export interface LiveTxResponse {
 export interface TxReport {
   action: LiveAction;
   hash: Hex;
+  /** pay=eth: the Uniswap swap the browser sent first, and what it was quoted at. */
+  swapHash?: Hex;
+  swap?: EthSwap;
+}
+
+// ---- S4g: Uniswap in the live product -------------------------------------------
+
+/** What a person holds on Sepolia (GET /api/me, DATA=live). */
+export interface Balances {
+  /** Wei, as a decimal string. */
+  eth: string;
+  /** USDC base units. */
+  usdc: UsdcUnits;
+}
+
+/** One transaction a Privy session sends before (or instead of) the OddsBook call. */
+export interface SignStep {
+  kind: 'swap' | 'approve' | 'claim';
+  to: Hex;
+  data: Hex;
+  /** Wei, as a decimal string. */
+  value?: string;
+  /** The UI step in plain words, e.g. "Swap ETH → USDC on Uniswap". */
+  label: string;
+}
+
+/**
+ * A Uniswap ETH → USDC swap that funded a stake. On Sepolia `ethIn` is a
+ * testnet rate (`rateLabel`), never a price.
+ */
+export interface EthSwap {
+  /** ETH quoted for the swap, as a decimal string ("0.0000425"). */
+  ethIn: string;
+  /** USDC received exactly (base units). */
+  usdcOut: UsdcUnits;
+  txHash?: Hex;
+  rateLabel: string;
+}
+
+/** The ENSIP-31 payment preference of the signed-in person's name. */
+export interface PaymentPreferenceResponse {
+  name: string;
+  /** What winnings are paid in on Sepolia. */
+  token: 'USDC' | 'ETH' | 'other';
+  /** "record" when the name's record chose it, else "default". */
+  source: 'record' | 'default';
+  raw: Hex | null;
+  /** Whether the network can write this record on the name's resolver. */
+  canWrite: boolean;
+  /** Why it can't, when it can't. */
+  why?: string;
+}
+
+/** POST /api/bets/:id/payout: a won bet's winnings, paid in the token the winner's ENS name prefers. */
+export interface PayoutResponse {
+  ok: true;
+  betId: string;
+  /** USDC the bet paid the winner (base units). */
+  payout: UsdcUnits;
+  /** The preferred token on Sepolia. */
+  token: 'USDC' | 'ETH';
+  name: string;
+  /** Set when winnings were swapped: ETH out as a decimal string (testnet rate). */
+  ethOut?: string;
+  rateLabel?: string;
+  /** Transactions sent (claim, approve, swap), in order. */
+  txHashes: Hex[];
+  /** Privy sessions: the steps to send, then POST again with { hashes }. */
+  steps?: SignStep[];
+  /** Converted earlier; nothing sent this time. */
+  done?: boolean;
 }

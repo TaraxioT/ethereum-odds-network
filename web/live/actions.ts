@@ -8,7 +8,7 @@ import { useCallback } from 'react';
 import type { LiveTxResponse, SignRequest } from '../../core/api';
 import { announce } from '../components/Announcer';
 import { postJson } from '../lib/api';
-import { useWallet } from './wallet';
+import { useWallet, type OnStep } from './wallet';
 
 type SignAnswer = { ok: true; sign: SignRequest };
 
@@ -16,17 +16,26 @@ const isSign = (v: unknown): v is SignAnswer => typeof v === 'object' && v !== n
 
 export function useActions() {
   const { api } = useWallet();
+  /**
+   * POST a live write. `onStep` reports multi-step progress for Privy sessions
+   * ("1 Swap ETH → USDC on Uniswap", "2 Take the bet").
+   */
   const post = useCallback(
-    async <T,>(url: string, body: unknown): Promise<T> => {
+    async <T,>(url: string, body: unknown, onStep?: OnStep): Promise<T> => {
       const res = await postJson<T | SignAnswer>(url, body);
       if (!isSign(res)) return res;
       if (!api) throw new Error('your wallet is not ready yet');
-      announce('Confirm the transaction in your wallet.', 'info');
-      const hash = await api.send(res.sign);
+      const { sign } = res;
+      const step: OnStep = (n, total, label) => {
+        onStep?.(n, total, label);
+        announce(total > 1 ? `Step ${n} of ${total}: ${label}. Confirm in your wallet.` : 'Confirm the transaction in your wallet.', 'info');
+      };
+      const { hash, stepHashes } = await api.send(sign, step);
       announce(`Sent ${hash.slice(0, 10)}…; waiting for Sepolia.`, 'info');
-      return postJson<T & LiveTxResponse>('/api/tx', { action: res.sign.action, hash });
+      const swapHash = sign.swap ? stepHashes[0] : undefined;
+      return postJson<T & LiveTxResponse>('/api/tx', { action: sign.action, hash, ...(swapHash ? { swapHash, swap: sign.swap } : {}) });
     },
     [api],
   );
-  return { post };
+  return { post, api };
 }

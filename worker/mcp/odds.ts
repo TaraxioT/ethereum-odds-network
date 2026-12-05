@@ -70,11 +70,14 @@ export function takeable(o: Offer, now: number, me?: { name?: string; address?: 
   return true;
 }
 
-/** The deadline is near `minutes` from now: within 10 minutes or half the span, whichever is wider. */
+/** How far an offer's deadline may be from the asked bet length and still match. */
+export const DEADLINE_SLACK_MS = 5 * MINUTE;
+
+/** The deadline is within 5 minutes of `minutes` from now (so "over the next 60 minutes" never returns a 30-minute offer). */
 export function deadlineFits(deadline: number, now: number, minutes?: number): boolean {
   if (minutes === undefined) return true;
   const target = now + minutes * MINUTE;
-  return Math.abs(deadline - target) <= Math.max(10 * MINUTE, (minutes * MINUTE) / 2);
+  return Math.abs(deadline - target) <= DEADLINE_SLACK_MS;
 }
 
 /** What the taker wins per dollar staked: the offerer's stake over the taker's. Higher is better money. */

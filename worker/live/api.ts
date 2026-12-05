@@ -4,6 +4,7 @@
 import { isKnownSymbol } from '../../core/prices';
 import { LIVE_LOG_NAME, type LiveResult } from '../durable/event-log';
 import { error, json } from '../http';
+import { completeProfile } from './profile';
 
 const HOUR = 60 * 60_000;
 
@@ -34,7 +35,9 @@ export async function liveBet(env: Env, id: string): Promise<Response> {
 }
 
 export async function liveProfile(env: Env, name: string): Promise<Response> {
-  return reply(await log(env).liveProfile(name));
+  const r = await log(env).liveProfile(name);
+  if (!r.ok) return reply(r);
+  return json(await completeProfile(env, r.value as Parameters<typeof completeProfile>[1]));
 }
 
 export async function livePeople(env: Env): Promise<Response> {

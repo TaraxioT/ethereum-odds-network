@@ -83,3 +83,17 @@ export function payoutFor(stake: UsdcUnits | bigint, otherStake: UsdcUnits | big
 export function stakeToWin(stake: UsdcUnits | bigint, otherStake: UsdcUnits | bigint): string {
   return `Stake ${formatUsd(toBigUnits(stake))} to win ${formatUsd(payoutFor(stake, otherStake))}`;
 }
+
+/**
+ * Wei (string or bigint) as a short ETH amount with two significant digits:
+ * 42_500_000_000_000n -> "0.000043". For swap amounts, which on Sepolia are a
+ * testnet rate and never a price.
+ */
+export function formatEth(wei: string | bigint): string {
+  const w = typeof wei === 'bigint' ? wei : BigInt(wei);
+  if (w <= 0n) return '0';
+  const eth = Number(w) / 1e18;
+  if (eth >= 1) return eth.toFixed(4).replace(/\.?0+$/, '');
+  const digits = Math.min(18, 1 - Math.floor(Math.log10(eth)));
+  return eth.toFixed(digits).replace(/(\.\d*?[1-9])0+$/, '$1');
+}

@@ -10,7 +10,7 @@ import { SESSION_COOKIE, sessionKey, signSession, verifySession } from '../worke
 import { readPrivyUser, verifyPrivyToken } from '../worker/auth/privy';
 import { RESOLVER_ROOT_ROLES, resolverInitData } from '../worker/names/issue';
 import { pickLabel, randomLabel, sanitizeLabel } from '../worker/names/label';
-import { BadRequest, buildOfferInput, centsToUsd, chainId, checkClaim, checkOfferParams, checkSide, checkTake, encodeOfferParams } from '../worker/live/params';
+import { BadRequest, buildOfferInput, centsToUsd, chainId, checkClaim, checkOfferParams, checkPay, checkSide, checkTake, encodeOfferParams } from '../worker/live/params';
 
 const BASE = 'http://example.com';
 const fetchApi = (path: string, init?: RequestInit) => exports.default.fetch(`${BASE}${path}`, init);
@@ -235,10 +235,16 @@ describe('take, side and claim requests', () => {
   });
 
   it('checks take bodies', () => {
-    expect(checkTake({ amount: '2500000', pay: 'usdc' })).toEqual({ amount: 2_500_000n });
+    expect(checkTake({ amount: '2500000', pay: 'usdc' })).toEqual({ amount: 2_500_000n, pay: 'usdc' });
+    expect(checkTake({ amount: '2500000' })).toEqual({ amount: 2_500_000n, pay: 'usdc' });
     expect(() => checkTake({ amount: 2500000 })).toThrow('base units');
     expect(() => checkTake({ amount: '0' })).toThrow('between');
-    expect(() => checkTake({ amount: '1000000', pay: 'eth' })).toThrow('not live');
+    // Paying in ETH through Uniswap is live: the Worker swaps to exactly the stake first.
+    expect(checkTake({ amount: '1000000', pay: 'eth' })).toEqual({ amount: 1_000_000n, pay: 'eth' });
+    expect(() => checkTake({ amount: '1000000', pay: 'doge' })).toThrow('usdc or eth');
+    expect(checkPay({ pay: 'eth' })).toBe('eth');
+    expect(checkPay({})).toBe('usdc');
+    expect(() => checkPay({ pay: 1 })).toThrow('usdc or eth');
   });
 
   it('checks side bets', () => {

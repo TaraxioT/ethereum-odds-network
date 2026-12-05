@@ -9,11 +9,11 @@ import { PrivyProvider, getEmbeddedConnectedWallet, useLogin, usePrivy, useWalle
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPublicClient, createWalletClient, custom } from 'viem';
 import { sepolia } from 'viem/chains';
-import type { SessionResponse, SignRequest } from '../../core/api';
+import type { SessionResponse, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { announce } from '../components/Announcer';
 import { onSignOut, useSession } from '../lib/session';
-import type { LoginMethod, WalletApi } from './wallet';
+import { ACTION_STEP, type LoginMethod, type OnStep, type WalletApi } from './wallet';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -94,22 +94,53 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
     if (ready && authenticated && !loading && !me?.user) void sync();
   }, [ready, authenticated, loading, me?.user, sync]);
 
-  const send = useCallback(async (req: SignRequest): Promise<Hex> => {
+  /** The embedded wallet as a viem client on the request's chain. */
+  const walletFor = useCallback(async (chainId: number) => {
     const wallet = getEmbeddedConnectedWallet(walletsRef.current);
     if (!wallet) throw new Error('your wallet is not ready yet');
-    await wallet.switchChain(req.chainId);
+    await wallet.switchChain(chainId);
     const provider = await wallet.getEthereumProvider();
     const account = wallet.address as Hex;
     const wc = createWalletClient({ account, chain: sepolia, transport: custom(provider) });
-    if (req.approve) {
-      announce('Approving USDC for the odds book (once).', 'info');
-      const approveHash = await wc.sendTransaction({ account, chain: sepolia, to: req.approve.to, data: req.approve.data });
-      const pc = createPublicClient({ chain: sepolia, transport: custom(provider) });
-      const receipt = await pc.waitForTransactionReceipt({ hash: approveHash, pollingInterval: 2_000 });
-      if (receipt.status !== 'success') throw new Error('the USDC approval failed');
-    }
-    return wc.sendTransaction({ account, chain: sepolia, to: req.to, data: req.data });
+    const pc = createPublicClient({ chain: sepolia, transport: custom(provider) });
+    return { account, wc, pc };
   }, []);
+
+  /**
+   * Send transactions one by one, waiting for each receipt (no EIP-5792 batch:
+   * a later call's gas estimate fails until the earlier one is mined).
+   */
+  const sendSteps = useCallback(
+    async (chainId: number, steps: SignStep[], onStep?: OnStep, offset = 0, total = steps.length): Promise<Hex[]> => {
+      const { account, wc, pc } = await walletFor(chainId);
+      const hashes: Hex[] = [];
+      for (const [i, step] of steps.entries()) {
+        onStep?.(offset + i + 1, total, step.label);
+        const hash = await wc.sendTransaction({ account, chain: sepolia, to: step.to, data: step.data, ...(step.value ? { value: BigInt(step.value) } : {}) });
+        const receipt = await pc.waitForTransactionReceipt({ hash, pollingInterval: 2_000 });
+        if (receipt.status !== 'success') throw new Error(`${step.label} failed (${hash})`);
+        hashes.push(hash);
+      }
+      return hashes;
+    },
+    [walletFor],
+  );
+
+  const send = useCallback(
+    async (req: SignRequest, onStep?: OnStep): Promise<{ hash: Hex; stepHashes: Hex[] }> => {
+      const before: SignStep[] = [
+        ...(req.steps ?? []),
+        ...(req.approve ? [{ kind: 'approve' as const, to: req.approve.to, data: req.approve.data, label: 'Approve USDC for the odds book (once)' }] : []),
+      ];
+      const total = before.length + 1;
+      const stepHashes = await sendSteps(req.chainId, before, onStep, 0, total);
+      const { account, wc } = await walletFor(req.chainId);
+      onStep?.(total, total, ACTION_STEP[req.action]);
+      const hash = await wc.sendTransaction({ account, chain: sepolia, to: req.to, data: req.data });
+      return { hash, stepHashes: stepHashes.slice(0, req.steps?.length ?? 0) };
+    },
+    [sendSteps, walletFor],
+  );
 
   // Privy's login/logout change identity on every render; read them through refs so
   // the API handed to the app only changes when ready/busy change (no render loop).
@@ -124,8 +155,9 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
       login: (method: LoginMethod) => loginRef.current({ loginMethods: [method] }),
       logout: () => logoutRef.current(),
       send,
+      sendSteps: (chainId, steps, onStep) => sendSteps(chainId, steps, onStep),
     });
-  }, [ready, busy, send, onApi]);
+  }, [ready, busy, send, sendSteps, onApi]);
 
   useEffect(() => onSignOut(() => logoutRef.current()), []);
   useEffect(() => () => onApi(null), [onApi]);

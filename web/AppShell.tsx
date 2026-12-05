@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { Announcer, announce } from './components/Announcer';
 import { EnsName } from './components/EnsName';
 import { IdentityDisc } from './components/IdentityDisc';
 import { useSession } from './lib/session';
+import { loadConfig } from './live/wallet';
 
 export function Mark() {
   return (
@@ -46,6 +48,15 @@ function SessionArea() {
   );
 }
 
+/** "Sepolia · live" or "Sepolia · fixtures", from GET /api/config. */
+function DataMode() {
+  const [mode, setMode] = useState<string | null>(null);
+  useEffect(() => {
+    void loadConfig().then((c) => setMode(c?.data ?? null));
+  }, []);
+  return <span data-state={mode ?? 'loading'}>Sepolia{mode ? ` · ${mode}` : ''}</span>;
+}
+
 export function AppShell() {
   return (
     <div className="shell">
@@ -80,7 +91,7 @@ export function AppShell() {
         <Outlet />
       </main>
       <footer className="foot">
-        <span>Sepolia · fixtures</span>
+        <DataMode />
         <span>Odds are shown only in money. Every name is an ENS name under odds-zzcvgh.eth.</span>
       </footer>
       <Announcer />

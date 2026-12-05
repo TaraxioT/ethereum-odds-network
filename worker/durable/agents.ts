@@ -927,7 +927,8 @@ export class Agents extends DurableObject<Env> {
       address: addr,
       parent: r.parent ? fullName(r.parent) : null,
       isHouse: label === HOUSE_LABEL,
-      status: r.status === 'pruned' ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
+      // A name the network stopped renewing has lapsed: that agent is out, whatever its row says.
+      status: r.status === 'pruned' || (reg !== null && !reg.live && r.step === 'done') ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
       settings: s,
       children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: recOf(kidRecs[i]).net, thesis: k.reason })),
       balance: ((bal?.result as bigint | undefined) ?? 0n).toString(),

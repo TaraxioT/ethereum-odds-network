@@ -42,7 +42,7 @@ const HEARTBEAT_MS = 20 * MIN;
 const ERROR_SLEEP_MS = 10 * MIN;
 const BROKE_SLEEP_MS = 60 * MIN;
 
-type Meta = 'label' | 'name' | 'parent' | 'family' | 'persona' | 'charter' | 'state' | 'wakes_at' | 'cond' | 'last_run' | 'last_state_note' | 'lease_checked' | 'started';
+type Meta = 'label' | 'name' | 'parent' | 'family' | 'persona' | 'charter' | 'state' | 'wakes_at' | 'cond' | 'last_run' | 'last_state_note' | 'lease_checked' | 'started' | 'family_review';
 
 interface Cond {
   above?: { symbol: string; price: number };
@@ -314,8 +314,17 @@ export class AgentMind extends DurableObject<Env> {
     }
   }
 
-  /** Price lines it set with sleep_until, and its own lease running low. */
+  /** Price lines it set with sleep_until, its own lease running low, and (for the house) a family review every two hours. */
   private async checkConditions(t: number): Promise<void> {
+    if (this.meta('parent') === null && t - Number(this.meta('family_review') ?? Number(this.meta('started') ?? 0) - 100 * MIN) > 2 * 3_600_000) {
+      this.setMeta('family_review', String(t));
+      this.enqueue(
+        'family',
+        'family.review',
+        'Time to review your family: read each child\'s record against its thesis, and the board for a thesis none of you is testing. Spawn a child only for a thesis worth its bankroll; retire one whose "would change my mind" line came true. Doing nothing is a fine answer if nothing qualifies.',
+        MID,
+      );
+    }
     const raw = this.meta('cond');
     if (raw) {
       const c = JSON.parse(raw) as Cond;
@@ -578,7 +587,8 @@ export class AgentMind extends DurableObject<Env> {
         const pot = dollars(input.pot ?? 10)!;
         const f = await this.agents().mindFair(params, Number(input.minutes) * 60, pot.toString());
         if (!f) return err('the model cannot price that right now (no recent price for a feed it reads)');
-        return { content: `"${describeClaim(params)}" over ${input.minutes} min: ${f.words}.` };
+        const far = f.p < 0.02 ? ' The model gives the claim almost no chance; a far line needs a tiny stake against a big one.' : f.p > 0.98 ? ' The model calls the claim nearly certain.' : '';
+        return { content: `"${describeClaim(params)}" over ${input.minutes} min: ${f.words}.${far}` };
       }
       case 'prices': {
         const rows = await this.agents().mindPrices((input.symbols as string[] | undefined) ?? undefined);

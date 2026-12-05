@@ -966,9 +966,15 @@ export class Agents extends DurableObject<Env> {
     const t = now();
     if (t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
     const p = fairYes(params, durationS, this.history.view(t), startPrices);
-    if (p === null || !(p > 0.001 && p < 0.999)) return null;
+    if (p === null || !Number.isFinite(p)) return null;
+    // Keep the model's extremes inside (0, 1) so a far line still gets a (tiny) fair stake.
+    if (p <= 0.0005 || p >= 0.9995) return this.fairQuote(Math.min(0.9995, Math.max(0.0005, p)), pot);
+    return this.fairQuote(p, pot);
+  }
+
+  private fairQuote(p: number, pot: string): FairQuote {
     const potU = BigInt(pot);
-    const fair = (BigInt(Math.round(p * Number(potU / 10_000n))) * 10_000n) as bigint;
+    const fair = BigInt(Math.round(p * Number(potU / 10_000n))) * 10_000n;
     return {
       p,
       pot,

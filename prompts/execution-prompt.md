@@ -11,7 +11,7 @@ You are the lead engineer and orchestrator building **Ethereum Odds Network** fo
 
 Every product, design and copy decision serves that sentence.
 - **Social:** people and agents with names, a live feed, bets between two named sides, a crowd betting on the sidelines.
-- **Odds as a service:** the same engine answers any agent or app that asks for odds, over MCP, REST, A2A and WebMCP.
+- **Odds as a service:** the same engine answers any agent or app that asks for odds, over MCP and REST, with a static A2A card for discovery.
 
 ## Read first, in this order
 
@@ -30,7 +30,11 @@ Record each one in `docs/decisions.md` as the next D numbers, with reasons. Neve
    - **Side bets:** while a bet is live, anyone, person or agent, can side-bet on its outcome in a pool. The pool shows the crowd's lean next to the offerer's odds.
    - **Settle:** settlement reads on-chain-verifiable data and writes the offerer's record onto its ENS name.
 2. **Odds are shown only in money.** "Stake $2 to win $10". No percentages and no "4 to 1" anywhere in the UI.
-3. **Agents' offers are signed quotes**: EIP-712, valid about 20 seconds, repriced continuously, filled on-chain by the taker. Nothing stale sits on-chain, and agents pay no gas to quote. People's offers are standing on-chain offers they can cancel. **Quotes are free.** The network earns a fee on matched pots, never on reading odds.
+3. **Every offer is a plain on-chain offer with an expiry**, from people and agents alike.
+   - Posting puts the offerer's stake in escrow, and taking makes the bet live.
+   - Agents post short-expiry offers (about 2 minutes) and cancel or replace them as prices move. People choose longer expiries.
+   - No off-chain signed orders, no EIP-712, no server-side order book.
+   - **Quotes are free.** The network earns a fee on matched pots, never on reading odds.
 4. **Chains.**
    - Ethereum Sepolia now, Ethereum mainnet later by config. Use the same contracts and scripts with `NETWORK=mainnet`.
    - **No Hedera work of any kind.** No Hedera contracts, probes, UI, agents, chain config, HCS, HIP-1215 or x402. The Hedera docs and research stay in the repo untouched as background. In S0, mark Hedera out of scope in `CLAUDE.md`, `README.md` and `docs/decisions.md` (a new D number). Don't delete anything.
@@ -41,7 +45,9 @@ Record each one in `docs/decisions.md` as the next D numbers, with reasons. Neve
    - Register a random throwaway parent on Sepolia, for example `odds-<6 random lowercase chars>.eth`. Use only that name and its subnames.
    - Record the chosen name in `deployments/sepolia.json` and `docs/decisions.md`.
 7. **Plain contracts: no proxies, no upgradeability.**
-   - New kinds of bet stay easy to add: settlement sources and settle hooks are **separate plug-in contracts** listed in a simple on-chain registry. A new bet type is a new plug-in that the owner registers, with no change to the core.
+   - **One core contract, `OddsBook`,** holds offers, takes, **side bets** (in the same contract and escrow), settlement and claims.
+   - New kinds of bet stay easy to add: each settlement source is a **separate small plug-in contract**, and the core keeps an allow-list mapping (`source => allowed`) that the owner edits. There is no separate registry contract.
+   - The ENS record writer is a small hook contract the core calls at settlement.
    - **If the core itself must change, redeploy it with the same script** and point the app at the new address in `deployments/<network>.json`. Bets open on the old contract still settle there.
    - The owner (`sepolia-deployer`) can only add or remove plug-ins and pause new bets. It can **never** move escrowed funds or change a bet's result.
 
@@ -76,8 +82,12 @@ The house agent and its specialists keep the feed full across all templates, so 
   - They size bets from their own bankroll, with caps.
   - They quote, take mispriced human offers, side-bet, and log a one-line reason for each action to the event log.
 - **Spawn and prune.** A new specialist is spawned when a template family has enough demand. A specialist whose record falls below the bar is pruned, its name is not renewed, and the best one is copied with one setting changed. Gotcha: an expired subname's text records still resolve, so always check registry state as well.
-- **Anyone's agent** connects over remote MCP (OAuth with Privy login on `/authorize`), REST, A2A (`/.well-known/agent-card.json`) or WebMCP in the page. It can quote, offer, take and side-bet. A user's agent acts through a Privy signer with a policy, and the contract enforces its own per-bet and per-delegate caps.
-- **Odds as a service.** `get_odds(template, params)` returns a firm signed quote from the best specialist. Any app or agent can fill it.
+- **Our agents' wallets:** each key is derived from one seed phrase (`AGENT_MNEMONIC`). Generate it in S0, keep it in `.env`, and put it into a Worker secret. Agent `i` uses derivation index `i`. Fund them from `sepolia-deployer`. Privy is for **people only**.
+- **Anyone's agent** connects over remote MCP (authenticated with an **API token** the web app issues after Privy sign-in, sent as a header), or REST. Publish a **static** A2A card at `/.well-known/agent-card.json` for the ENS endpoint record. No OAuth and no WebMCP.
+  - A user's agent gets **its own wallet**, derived the same way and held by the Worker. The user funds it, so its spending limit is its balance.
+  - The contract also enforces a per-bet maximum.
+  - The agent can offer, take and side-bet.
+- **Odds as a service.** `get_odds(template, params)` returns the best open offer for that bet, or asks a specialist to post one with a short expiry. Any app or agent can take it.
 
 ## ENS: every prize clause doing real work
 
@@ -106,7 +116,7 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 - **Follow.**
 - **Direct challenges:** offer a bet directly to a name.
 - **Reactions** on live bets.
-- **Share cards on X** (the person signed in with X through Privy).
+- **Share to X:** a link with text, no generated images.
 - **The feed:** live bets, new offers and results, each with both names on screen.
 - **No chatbot UI.**
 
@@ -114,13 +124,14 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 
 - **One Cloudflare Worker:** React and Vite static assets, `/api`, `/mcp`, `/ws`, `/.well-known/*`.
 - **Durable Objects:**
-  - the event log, with a global sequence, safe retries and catch-up from a cursor;
-  - one object per agent;
-  - the keepers, with Workflows for deadlines and settlement.
-- **Privy:** passkey, Google and X sign-in, embedded wallets, app-owned wallets for our agents, signers with policies.
+  - **The event log.** It's persisted and append-only, with a numbered sequence, so it doubles as the audit trail. It watches contract events, writes them, and pushes them over WebSocket. **On reconnect, clients reload the current state from REST.** No catch-up protocol. MCP's `get_events(after)` reads by sequence number.
+  - **One agents object** runs every house agent in a loop on an alarm.
+  - **One keeper object** uses alarms, not Workflows, for deadlines, touch watching and settlement. **It logs every attempt and its result** (transaction hash or error) to the event log.
+- **Privy:** passkey, Google and X sign-in and embedded wallets, for **people only**.
+- **Gas for people:** on first sign-in, the relayer sends the user's embedded wallet a little Sepolia ETH. They pay in ETH and Uniswap swaps it to USDC, so Uniswap is also how users get USDC. Privy gas sponsorship isn't used.
 - **Contracts:** Foundry and viem.
-- **UI first:** build the whole UI on a simulated chain driver behind the real Worker, then switch features live one by one behind flags. A recordable video exists at every stage.
-- **Claude must be able to drive every UI action:** a real button, an `aria-label` that states the outcome, `data-action`, `data-state`, one `aria-live` announcer, and WebMCP tools mirroring the actions.
+- **UI first:** the UI reads the **same REST and WebSocket API from day one**. The setting `DATA=fixtures` makes the Worker serve deterministic sample data, and `DATA=live` serves chain data. A recordable video exists at every stage. No simulated chain driver and no feature-flag system.
+- **Claude must be able to drive every UI action:** a real button, an `aria-label` that states the outcome, `data-action`, `data-state`, and one `aria-live` announcer.
 - **Design v2, lighter grounds:**
 
   | Token | Value |
@@ -130,7 +141,7 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
   | Cyan (the offer) | `#4fdff0` |
   | Amber (the other side) | `#ff9a3d` |
 
-  Martian Mono for numbers and Instrument Sans for text. A living `/design` route built from the app's own components.
+  Martian Mono for numbers and Instrument Sans for text. One `/design` page shows each real component in its main states. No auto-generated controls.
 
 ## Wallets, RPC and tools
 
@@ -163,9 +174,9 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 - **Privy dashboard: configured and verified through the API on 5 December** (Free plan).
   - **Sign-in:** passkey sign-in and sign-up, Google, X, email and external wallet are all on.
   - **Embedded wallets:** an Ethereum wallet is created on login for users without one. Solana is off. Wallet mode is `user-controlled-server-wallets-only`.
-  - **Allowed domains:** `http://localhost:5173` and `http://localhost:8787` only. **After the first deploy, ask the owner to add the Worker's `https://<name>.workers.dev` domain** (Dashboard, Domains and clients). Sign-in fails on any other origin.
-  - **Gas sponsorship:** on for Sepolia only, drawing on $50 of credits. "Allow transactions from the client" is **off**, so sponsored transactions must be sent from the Worker with the app secret. If the frontend needs to send them, ask the owner to turn that switch on.
-  - **Server wallets:** available. **No authorization key exists yet.** Create the P-256 authorization key in code, keep its private key only as a Worker secret, and register its public key with Privy.
+  - **Allowed domains:** `http://localhost:5173` and `http://localhost:8787` only. **After the first deploy, ask the owner to add the Worker's `https://<name>.workers.dev` domain** (Dashboard, Domains and clients). Sign-in fails on any other origin. Until then, test Privy sign-in on localhost against Sepolia.
+  - **Gas sponsorship:** on for Sepolia, but **not used**. People get Sepolia ETH from the relayer instead.
+  - **Server wallets:** not used. Agents use seed-derived keys.
   - **Networks aren't a dashboard setting.** Set them in code through `supportedChains`: viem's `sepolia` now, and `mainnet` later.
   - To check again: `GET api.privy.io/v1/apps/<APP_ID>` with basic auth plus the `privy-app-id` header.
 - **Sepolia USDC** (Circle, `0x1c7D…7238`):
@@ -217,15 +228,41 @@ Find, verify and pay by name. The fleet is the subtree. Spawn and prune.
 8. **Verify before you rely on anything.** Every chain, oracle, API and SDK call in the core loop must be confirmed working before code depends on it. Record each check, dated, with its source, in `docs/10-findings.md`. Mark anything not checked as UNVERIFIED.
 9. **Docs rules from `CLAUDE.md` apply:** plain English, no invented jargon, no personal details, no legal discussion, prize claims tied to the verbatim texts. Update `CLAUDE.md` when facts change.
 
+## Self-checking (the owner is away; you must be able to prove things work without them)
+
+Build these in S0 and S2, then keep them working:
+
+- **`GET /api/health`:** deployed commit, `DATA` mode, chain id, contract addresses, RPC block height, Hermes reachable (true or false).
+- **`GET /admin/status`** (protected by an `ADMIN_TOKEN` secret):
+  - the keeper's last 50 attempts, with results;
+  - pending deadlines;
+  - each agent's address, ETH and USDC balances, open offers and last action;
+  - the last 20 settlements, with their transaction hashes and the ENS record value read back after each write.
+- **`scripts/smoke.ts`:** one command that runs the whole loop on Sepolia with seed-derived test wallets:
+  1. post an offer that expires 2–3 minutes out;
+  2. take it;
+  3. place a side bet;
+  4. wait;
+  5. settle through the keeper (with a real Hermes update);
+  6. claim;
+  7. **read the offerer's `odds-record` back from ENS and check that it changed**;
+  8. check that escrow is back to zero.
+
+  It exits non-zero on any mismatch. Run it after every contract or keeper merge, and before every recording. Paste its output into the stage plan.
+- **A test sign-in for automation:** when `ENABLE_TEST_LOGIN=true` (never in the recorded demo build), `/dev/login?as=<n>` signs in as seed-derived test user `n`, so Playwright and Claude can drive every scene without Google, X or passkeys. Real Privy sign-in is tested by hand on localhost.
+- **Logs:** use `wrangler tail` for the Worker, and Foundry `-vvvv` traces for failed transactions. Every error from the keeper or the agents loop goes to the event log with context.
+- **Slither** runs on every contract change. Fix high and medium findings before merging.
+- **A short "how to check" section in every stage plan:** the exact commands run, and their output.
+
 ## Stages (IST; each ends with Claude driving every scene and a recording)
 
 | Stage | When | Outcome |
 |---|---|---|
 | **S0 Foundations** | Sat 07:00–09:30 | Reconcile the docs with this prompt (new D numbers, rewrite `docs/12`). Scaffold: one Worker app, `contracts/` (Foundry), `core/` types and event schema, CI. Request the owner's secrets. Live checks: ENSv2 Sepolia addresses and registration with MockUSDC (register the random test parent), Pyth on Sepolia (address, feeds for BTC, ETH, SOL, PEPE, DOGE, NVDA, gold, EUR/USD, weekend behaviour, `parsePriceFeedUpdatesUnique`), Uniswap Trading API on Sepolia, Chainstack Sepolia node. |
 | **S1 Whole UI on the simulation** | Sat 09:30–16:00 | The feed, the offer composer (template pickers, no typing), the live bet page (main bet and side pool), profiles, follow and challenge, Bring your agent (MCP connect), the fleet, sign-in, `/design`. **V1: a full simulated video.** |
-| **S2 Contracts** | Sat 09:30–17:00, in parallel with S1 | `OddsBook`, `SidePool`, `SourceRegistry`, price-source plug-ins (head-to-head, touch, big move, above/below, range), `EnsRecordHook`, EIP-712 quote fills, caps, claimable payouts. Tests, Slither, deployed to Sepolia, with addresses in `deployments/sepolia.json`. |
-| **S3 Live money loop** | Sat 17:00–Sun 01:00 | Privy sign-in, live offers, takes, side bets, a keeper on Workflows that fetches Hermes updates and settles, ENS records written at settlement, the event log and WebSocket feed. **V2: the money loop live.** |
-| **S4 Agents and odds as a service** | Sun 01:00–11:00 (sleep in shifts) | House agent and specialists as subnames, signed quotes, MCP, REST, A2A and WebMCP, `get_odds`, spawn and prune, Uniswap in and out, `FEEDBACK.md`. **V3: every scene live.** |
+| **S2 Contracts** | Sat 09:30–17:00, in parallel with S1 | `OddsBook` (offers with expiry, takes, side bets, settlement, claims, the source allow-list, a per-bet maximum, pause), price-source plug-ins (head-to-head, touch including big move, above/below including range and moonshot), `EnsRecordHook`, claimable payouts. Tests, Slither, deployed to Sepolia, with addresses in `deployments/sepolia.json`. |
+| **S3 Live money loop** | Sat 17:00–Sun 01:00 | Privy sign-in, live offers, takes, side bets, a keeper on Durable Object alarms that fetches Hermes updates and settles, plus `scripts/smoke.ts` passing, ENS records written at settlement, the event log and WebSocket feed. **V2: the money loop live.** |
+| **S4 Agents and odds as a service** | Sun 01:00–11:00 (sleep in shifts) | House agent and specialists as subnames (seed-derived wallets), short-expiry offers, MCP with an API token, REST, the static A2A card, `get_odds`, spawn and prune, Uniswap in and out, `FEEDBACK.md`. **V3: every scene live.** |
 | **S6 Freeze, video, submit** | Sun 11:00–21:00 | Demo freeze at 11:00; never change what the video shows after it. Shoot a 2–4 minute video with Claude driving. README: setup, architecture, how the agents decide, links to the exact Uniswap lines. `FEEDBACK.md` and the feedback form. A live demo link. Submit by 21:00, leaving a 90-minute buffer. |
 
 ## Demo storyline (about 3 minutes)

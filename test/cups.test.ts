@@ -1,18 +1,11 @@
-// D79, the Agentic Markets Cup: standings by the contract's rules, the fixture cup routes, and the indexer turning
-// Cups logs into cup events.
+// D79, the Agentic Markets Cup: standings by the contract's rules and the fixture cup routes. The indexer turning
+// Cups logs into cup events is tested in test/live.test.ts ("indexer: cups"), the one file that imports
+// `cloudflare:test`.
 
-import { env, exports } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
-import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toHex, type Abi, type Hex } from 'viem';
+import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { cupsAbi, ensRecordHookAbi, oddsBookAbi } from '../core/abi';
-import { AtTimeKind, dnsEncode, encodeAtTime, price18, SEPOLIA } from '../core/chain';
 import type { Cup, CupsResponse } from '../core/cup';
-import type { EventLog } from '../worker/durable/event-log';
-import type { ChainReader } from '../worker/live/chain';
-import type { RawLog } from '../worker/live/decode';
 import { claimIds, cupStatus, cupTitle, standings, toCup, type SettledBet } from '../worker/cups/model';
-import type { Fetcher } from '../worker/live/prices';
 
 const HOUSE = new Set(['0xdesk', '0xclosing', '0xworker']);
 const isHouse = (a: string) => HOUSE.has(a);
@@ -136,68 +129,5 @@ describe('cup routes (DATA=fixtures)', () => {
   it('keeps the admin routes behind the token and live mode', async () => {
     const res = await exports.default.fetch('http://example.com/admin/cups/launch', { method: 'POST', body: '{}' });
     expect(res.status).toBe(401);
-  });
-});
-
-// ---- the indexer --------------------------------------------------------------------------------
-
-const CUPS = getAddress('0x00000000000000000000000000000000000c0b5a');
-const DESK = getAddress('0x84da8d6a9a0313463bc0d9191f4c384b69eca000');
-const MAYA = getAddress('0xc156f3a10a8cbe139c21fada3bc311110999f078');
-const T0 = 1_796_440_000;
-
-function mkLog(abi: Abi, address: Hex, eventName: string, args: Record<string, unknown>, block: number, tx: string, logIndex = 0): RawLog {
-  const ev = abi.find((x) => x.type === 'event' && x.name === eventName) as unknown as { inputs: Array<{ name: string; type: string; indexed?: boolean }> };
-  const topics = encodeEventTopics({ abi, eventName, args } as never) as Hex[];
-  const plain = ev.inputs.filter((i) => !i.indexed);
-  const data = encodeAbiParameters(plain.map((i) => ({ type: i.type })), plain.map((i) => args[i.name]) as never);
-  return { address, topics, data, blockNumber: BigInt(block), transactionHash: keccak256(toHex(tx)), logIndex };
-}
-const cupLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(cupsAbi as Abi, CUPS, name, args, block, tx, i);
-const hookLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(ensRecordHookAbi as Abi, SEPOLIA.ensRecordHook, name, args, block, tx, i);
-const bookLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(oddsBookAbi as Abi, SEPOLIA.oddsBook, name, args, block, tx, i);
-
-function cupLogs(): RawLog[] {
-  const params = encodeAtTime('ETH/USD', AtTimeKind.Above, price18('1378'));
-  return [
-    hookLog('Linked', { account: DESK, resolver: DESK, dnsName: dnsEncode('agent.oddsdesk.eth') }, 100, 'link-desk'),
-    hookLog('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya', 1),
-    cupLog('CupLaunched', { cupId: 1n, launcher: DESK, bounty: 20_000_000n, rule: 0, winsNeeded: 1, distinctOpponents: true, verifiedOnly: false, startsAt: BigInt(T0), endsAt: BigInt(T0 + 3_600) }, 101, 'launch'),
-    cupLog('CupNamed', { cupId: 1n, resolver: DESK, dnsName: dnsEncode('agentic-markets.cup.oddsdesk.eth') }, 102, 'name'),
-    bookLog('OfferPosted', { offerId: 1_000_000n, offerer: DESK, source: SEPOLIA.atTimeSource, params, offererStake: 2_000_000n, takerStake: 2_000_000n, expiresAt: BigInt(T0 + 600), deadline: 0n, duration: 120n, challengeTo: '0x0000000000000000000000000000000000000000' }, 103, 'post'),
-    bookLog('OfferTaken', { offerId: 1_000_000n, betId: 1_000_000n, taker: MAYA, offererStake: 2_000_000n, takerStake: 2_000_000n, startAt: BigInt(T0 + 40), deadline: BigInt(T0 + 160), sideCloseAt: BigInt(T0 + 100) }, 104, 'take'),
-    bookLog('BetSettled', { betId: 1_000_000n, outcome: 2, winner: MAYA, payout: 3_960_000n, fee: 40_000n }, 105, 'settle'),
-    cupLog('CupWon', { cupId: 1n, winner: MAYA, bounty: 20_000_000n, betIds: [1_000_000n] }, 106, 'claim'),
-  ];
-}
-
-function fakeChain(logs: RawLog[]): ChainReader {
-  return {
-    blockNumber: async () => 110n,
-    logs: async (from, to) => logs.filter((l) => l.blockNumber >= from && l.blockNumber <= to),
-    blockTime: async (b) => T0 + Number(b - 100n) * 12,
-    text: async (name, key) => (key === 'class' && name.startsWith('agent.') ? 'Agent' : null),
-  };
-}
-const noHermes: Fetcher = async () => new Response('{}', { status: 404 });
-
-describe('indexer: cups', () => {
-  it('announces a cup when it is named, then its winner, and serves the settled bets and claim', async () => {
-    const log = env.EVENT_LOG.getByName('live-cups-1');
-    const res = await runInDurableObject(log, async (i: EventLog) => {
-      const live = i.liveState({ chain: fakeChain(cupLogs()), fetcher: noHermes, deployBlock: 100n, cups: CUPS });
-      const step = await live.indexer.step({ deployBlock: 100n, now: (T0 + 200) * 1000 });
-      const cupEvents = step.events.filter((e) => e.type.startsWith('cup.'));
-      return { cupEvents: cupEvents.map((e) => [e.type, e.data]), bets: await live.cupBets(T0, T0 + 3_600), claims: await live.cupClaims() };
-    });
-    expect(res.cupEvents).toEqual([
-      [
-        'cup.launched',
-        expect.objectContaining({ cup: 'agentic-markets.cup.oddsdesk.eth', title: 'Agentic Markets Cup', launcher: 'agent.oddsdesk.eth', bounty: '20000000', winsNeeded: 1, rule: 'house-offers', startsAt: T0 * 1000, endsAt: (T0 + 3_600) * 1000 }),
-      ],
-      ['cup.won', expect.objectContaining({ cup: 'agentic-markets.cup.oddsdesk.eth', winner: 'maya.oddsdesk.eth', bounty: '20000000', betIds: ['b-1000000'] })],
-    ]);
-    expect(res.bets).toEqual([{ id: 'b-1000000', winner: MAYA.toLowerCase(), loser: DESK.toLowerCase(), winnerName: 'maya.oddsdesk.eth', startAtS: T0 + 40, deadlineS: T0 + 160 }]);
-    expect(res.claims['agentic-markets.cup.oddsdesk.eth']).toBe(keccak256(toHex('claim')));
   });
 });

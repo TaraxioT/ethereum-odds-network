@@ -1870,6 +1870,11 @@ textarea:focus {
   .tx-phases li[data-state='active'] {
     animation: none;
   }
+
+  /* the trace's node holds lit instead of pulsing while its agent thinks (D69) */
+  .card[data-thinking='true'] .card-light::after {
+    animation: none;
+  }
 }
 
 /* ---------- the Now block, above the Wire in the desktop rail (D64) ---------- */

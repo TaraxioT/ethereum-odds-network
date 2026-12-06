@@ -3,6 +3,8 @@
 
 import { getAddress, type Hex } from 'viem';
 import type { PersonSummary } from '../../core/api';
+import type { DeskStats } from '../../core/jobs';
+import { houseIdentity, isHouseName } from '../agents/jobs';
 import { toBigUnits, toUnitsString } from '../../core/money';
 import type { Bet, Offer, OfferParams, Party, ProfileRecord, SidePool } from '../../core/types';
 import { EMPTY_RECORD } from '../../core/odds-record';
@@ -74,7 +76,36 @@ export class Directory {
 
   summary(address: string): PersonSummary {
     const p = this.party(address);
-    return { name: p.ensName, kind: p.kind, record: this.record(address) };
+    // D74: a house agent's card carries its role, its job and its market-maker record.
+    const house = isHouseName(p.ensName) ? houseIdentity(p.ensName, { stats: this.deskStats(address) }) : undefined;
+    return { name: p.ensName, kind: p.kind, record: this.record(address), ...(house ? { house } : {}) };
+  }
+
+  /**
+   * "posted 12 · taken 3 · up $1.70": offers it posted, of those how many someone took, and its net on settled
+   * bets whose other side is not the house (D75's money from people; fees not counted).
+   */
+  deskStats(address: string): DeskStats {
+    const a = address.toLowerCase();
+    const posted = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM offers WHERE offerer = ?', a).one().n;
+    const taken = this.sql.exec<{ n: number }>('SELECT COUNT(DISTINCT b.offer_id) AS n FROM bets b JOIN offers o ON o.id = b.offer_id WHERE o.offerer = ?', a).one().n;
+    const rows = this.sql
+      .exec<{ offerer: string; taker: string; offerer_stake: string; taker_stake: string; outcome: 'offerer' | 'taker' }>(
+        "SELECT o.offerer AS offerer, b.taker AS taker, b.offerer_stake AS offerer_stake, b.taker_stake AS taker_stake, b.outcome AS outcome FROM bets b JOIN offers o ON o.id = b.offer_id WHERE b.status = 'settled' AND b.outcome IS NOT NULL AND (o.offerer = ? OR b.taker = ?)",
+        a,
+        a,
+      )
+      .toArray();
+    let net = 0n;
+    for (const r of rows) {
+      const mine = r.offerer.toLowerCase() === a ? 'offerer' : 'taker';
+      const other = mine === 'offerer' ? r.taker : r.offerer;
+      if (isHouseName(this.party(other).ensName)) continue;
+      const myStake = toBigUnits(mine === 'offerer' ? r.offerer_stake : r.taker_stake);
+      const theirStake = toBigUnits(mine === 'offerer' ? r.taker_stake : r.offerer_stake);
+      net += r.outcome === mine ? theirStake : -myStake;
+    }
+    return { posted, taken, net: toUnitsString(net) };
   }
 }
 

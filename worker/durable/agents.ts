@@ -16,19 +16,38 @@ import { SEPOLIA, bookFor, stateName } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
-import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, provisionStep, readRecord, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
-import { birthLabel, brainError, causeLine, contextStamp, defaultEvolution, fitnessOf, modelValue, mutate, patchEvolution, planEvolution, seedGenome, withModelLine, type EvoMember, type EvolutionSettings } from '../agents/evolution';
+import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, isPermanent, provisionStep, readRecord, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
+import { brainError, causeLine, contextStamp, defaultEvolution, fitnessOf, modelValue, mutate, patchEvolution, planEvolution, seedGenome, signedMoney, withModelLine, type EvoMember, type EvolutionSettings } from '../agents/evolution';
+import {
+  DEPARTMENTS,
+  DEPARTMENT_FAMILY,
+  DEPARTMENT_TOPIC,
+  JOBS,
+  checkJob,
+  deptLabel,
+  formatJob,
+  houseIdentity,
+  isHouseName,
+  jobByStem,
+  jobOfLabel,
+  jobStem,
+  nextWorkerLabel,
+  parseJob,
+  roleOfLabel,
+  toAgentJob,
+  type JobDef,
+} from '../agents/jobs';
+import type { AgentJob, DeskStats } from '../../core/jobs';
 import { MODEL_KEY } from '../agents/records';
 import { demoPace } from '../pace';
 import { describeOtherSide, shortName } from '../../core/describe';
 import type { Bet } from '../../core/types';
-import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
+import { BAR_BETS, BAR_NET, belowBar, type MemberView } from '../agents/fleet';
 import { PriceHistory, closedNow } from '../agents/history';
 import { formatSettings, parseSettings, registrationFile, registrationUrl, type AgentSettings, type Family } from '../agents/records';
 import { agentMcpUrl } from '../../core/network';
-import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, RENAMED, agentContext, familyOf, fullName } from '../agents/roster';
-import { checkChildLeaf, nextGeneration } from '../names/agent-label';
-import { depthOf, leafOf, parentLabelOf } from '../names/tree';
+import { CORE_AGENTS, HOUSE_LABEL, HOUSE_NAME, RENAMED, agentContext, familyOf, fullName } from '../agents/roster';
+import { depthOf, leafOf } from '../names/tree';
 import { decideSide, decideTake, marketsOpen, OFFER_EXPIRY_S, priceOffer, proposeOffer, shouldReplace, START_DELAY_S, type OwnOffer, type Proposal } from '../agents/strategy';
 import { labelTakenOnChain } from '../names/issue';
 import { publicClient, relayerAccount } from '../live/clients';
@@ -106,6 +125,8 @@ type AgentRow = {
 type OfferRow = { offer_id: number; label: string; slot: number; params: string; duration_s: number; expires_at: number; p: number; open: number };
 
 type EvoRow = { label: string; genome: string; generation: number; born_at: number; birth: string | null; obituary: string | null; model_key: number };
+/** One agent's fitness inputs at a review (D75: net from people and untaken offers; edge and thinking shown). */
+type Fit = { fitness: Fitness; edge: bigint; thinking: bigint; fromPeople: bigint; untaken: number; streak: number; bornAt: number; best: EdgeRow | null };
 type EdgeRow = { bet_id: number; label: string; role: string; fair_stake: string; my_stake: string; edge: string; pot: string; counterparty: string; words: string; at: number };
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -118,9 +139,12 @@ const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 /** D63: the one fresh name that proves the relayer can give up its record rights before the rest follow. */
 export const HANDOVER_PROOF = 'closing.agent';
 
-function provisionState(r: AgentRow, thesis?: string | null, handoverAll = false, model?: string | null): ProvisionState {
+function provisionState(r: AgentRow, thesis?: string | null, _handoverAll = false, model?: string | null): ProvisionState {
+  const job = jobOfLabel(r.label);
   return {
-    handover: handoverAll || r.label === HANDOVER_PROOF,
+    // D63, always (the xrp-levels fix): every name ends its issuing with the relayer's roles revoked.
+    handover: true,
+    ...(job ? { job: formatJob(toAgentJob(job)) } : {}),
     ...(thesis ? { thesis } : {}),
     ...(model ? { model } : {}),
     label: r.label,
@@ -174,6 +198,11 @@ export class Agents extends DurableObject<Env> {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS edges (
         bet_id INTEGER NOT NULL, label TEXT NOT NULL, role TEXT NOT NULL, fair_stake TEXT NOT NULL, my_stake TEXT NOT NULL, edge TEXT NOT NULL,
         pot TEXT NOT NULL, counterparty TEXT NOT NULL, words TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (bet_id, label))`);
+      // D75: every offer an agent posted (was it ever taken?) and each settled bet's result for it (against people?).
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS posts (
+        offer_id INTEGER PRIMARY KEY, label TEXT NOT NULL, at INTEGER NOT NULL, expires_at INTEGER NOT NULL, taken INTEGER NOT NULL DEFAULT 0)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS results (
+        bet_id INTEGER NOT NULL, label TEXT NOT NULL, delta TEXT NOT NULL, people INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (bet_id, label))`);
       const t = now();
       this.renameFleet(t);
       for (const a of CORE_AGENTS) {
@@ -371,7 +400,9 @@ export class Agents extends DurableObject<Env> {
       await Promise.all([this.trade(board), this.provision(PROVISION_BUDGET_MS)]);
       await this.retireFlat();
       await this.review(board);
-      await this.evolve().catch((err) => this.fail(HOUSE_LABEL, 'evolution review', err));
+      const forced = this.meta('force') === '1';
+      if (forced) this.setMeta('force', '0');
+      await this.evolve(forced).catch((err) => this.fail(HOUSE_LABEL, 'evolution review', err));
       await this.modelLines();
       if (mindsOn(this.env)) await this.wakeMinds();
     } finally {
@@ -429,9 +460,13 @@ export class Agents extends DurableObject<Env> {
       for (const r of traders) {
         const s = parseSettings(r.settings)!;
         const budget = this.budget(balance.get(r.label) ?? 0n);
+        const job = jobOfLabel(r.label);
         for (const o of board.offers) {
           if (claimed.has(o.id)) continue;
+          // D73: the house never takes a house agent's offer (fleet addresses and house names alike).
+          if (isHouseName(o.offerer.ensName)) continue;
           const d = decideTake(s, o, view, t, budget, this.feeBps, fleet, this.address(r));
+          if (d && job && checkJob(toAgentJob(job), o.params, d.amount)) continue;
           if (d) {
             takes.set(r.label, d);
             claimed.add(o.id);
@@ -458,6 +493,18 @@ export class Agents extends DurableObject<Env> {
 
   private budget(balance: bigint): bigint {
     return (balance * BigInt(Math.round(BUDGET_SHARE * 100))) / 100n;
+  }
+
+  /** D74: a worker's proposal only when it fits its job (question and largest stake); anyone else's as it is. */
+  private inJob<T extends { params: OfferParams; stakes: { offererStake: bigint } }>(label: string, prop: T | null): T | null {
+    const job = jobOfLabel(label);
+    if (!prop || !job) return prop;
+    return checkJob(toAgentJob(job), prop.params, prop.stakes.offererStake) === null ? prop : null;
+  }
+
+  /** D75: remember an offer an agent posted, to count the ones nobody took. */
+  private notePost(offerId: number, label: string, expiresAtS: number): void {
+    this.sql.exec('INSERT OR IGNORE INTO posts (offer_id, label, at, expires_at, taken) VALUES (?, ?, ?, ?, 0)', offerId, label, now(), expiresAtS * 1000);
   }
 
   /** USD start prices for a live bet, from our own history (exact) or the board's cents (assets of $5 or more). */
@@ -583,7 +630,7 @@ export class Agents extends DurableObject<Env> {
         const ownOffer: OwnOffer = { offerId: cur.offer_id, params: JSON.parse(cur.params) as OfferParams, durationS: cur.duration_s, expiresAt: cur.expires_at, p: cur.p };
         const why = shouldReplace(ownOffer, s, t, view);
         if (!why.replace) continue;
-        const prop = proposeOffer(s, k, t, view, budget, this.feeBps, 'Replaced its quote with');
+        const prop = this.inJob(r.label, proposeOffer(s, k, t, view, budget, this.feeBps, 'Replaced its quote with'));
         if (!prop) continue;
         const expiresAt = Math.floor(t / 1000) + OFFER_EXPIRY_S;
         try {
@@ -600,6 +647,7 @@ export class Agents extends DurableObject<Env> {
           const res = await this.sendOffer(r, calls);
           this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', cur.offer_id);
           this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, ?, ?, ?, ?, ?, 1)', res.offerId, r.label, slot, JSON.stringify(prop.params), prop.durationS, expiresAt, prop.p);
+          this.notePost(res.offerId, r.label, expiresAt);
           await this.act(r.label, 'replace', `${prop.reason.replace(/\.$/, '')}; o-${cur.offer_id} → o-${res.offerId} because ${why.why}.`);
           posted++;
         } catch (err) {
@@ -608,7 +656,7 @@ export class Agents extends DurableObject<Env> {
           await this.fail(r.label, `replace o-${cur.offer_id}`, err);
         }
       } else {
-        const prop = proposeOffer(s, k, t, view, budget, this.feeBps);
+        const prop = this.inJob(r.label, proposeOffer(s, k, t, view, budget, this.feeBps));
         if (!prop) {
           if (s.family === 'rwa' && slot === 0 && this.meta(`idle:${r.label}`) !== String(rotation)) {
             this.setMeta(`idle:${r.label}`, String(rotation));
@@ -625,6 +673,7 @@ export class Agents extends DurableObject<Env> {
           ];
           const res = await this.sendOffer(r, calls);
           this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, ?, ?, ?, ?, ?, 1)', res.offerId, r.label, slot, JSON.stringify(prop.params), prop.durationS, expiresAt, prop.p);
+          this.notePost(res.offerId, r.label, expiresAt);
           budget -= prop.stakes.offererStake;
           await this.act(r.label, 'post', `${prop.reason.replace(/\.$/, '')} (o-${res.offerId}).`);
           posted++;
@@ -747,7 +796,14 @@ export class Agents extends DurableObject<Env> {
     if (this.env.DATA !== 'live') return null;
     const fam = familyOf(params.template, params.template === 'head-to-head' ? [params.a, params.b] : [params.feed]);
     const traders = this.traders();
-    const r = traders.find((x) => parseSettings(x.settings)?.family === fam) ?? traders.find((x) => x.label === HOUSE_LABEL);
+    // A worker whose job covers it first (D74), then its department's family, then the desk.
+    const r =
+      traders.find((x) => {
+        const j = jobOfLabel(x.label);
+        return j !== null && checkJob(toAgentJob(j), params, 0n) === null;
+      }) ??
+      traders.find((x) => parseSettings(x.settings)?.family === fam && roleOfLabel(x.label) !== 'worker') ??
+      traders.find((x) => x.label === HOUSE_LABEL);
     if (!r) return null;
     return this.quoteWith(r, params, durationS, 'Asked for over MCP');
   }
@@ -772,7 +828,7 @@ export class Agents extends DurableObject<Env> {
     const balance = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
     const dur = Math.max(2 * 60, Math.min(24 * 3600, Math.round(durationS)));
     if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur) * 1000)) return null;
-    const prop = priceOffer(s, { params, durationS: dur, why }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted');
+    const prop = this.inJob(r.label, priceOffer(s, { params, durationS: dur, why }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted'));
     if (!prop) return null;
     const expiresAt = Math.floor(t / 1000) + QUOTE_EXPIRY_S;
     const res = await this.sendOffer(r, [
@@ -780,6 +836,7 @@ export class Agents extends DurableObject<Env> {
       { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'quote' },
     ]);
     this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, -1, ?, ?, ?, ?, 1)', res.offerId, r.label, JSON.stringify(prop.params), prop.durationS, expiresAt, prop.p);
+    this.notePost(res.offerId, r.label, expiresAt);
     await this.act(r.label, 'quote', `${prop.reason.replace(/\.$/, '')} (o-${res.offerId}, open ${QUOTE_EXPIRY_S} s).`);
     return {
       offerId: `o-${res.offerId}`,
@@ -867,7 +924,9 @@ export class Agents extends DurableObject<Env> {
   async handoverAll(): Promise<Array<{ label: string; txs: string[]; error?: string }>> {
     this.setMeta('handover', 'all');
     const out: Array<{ label: string; txs: string[]; error?: string }> = [];
-    for (const r of this.rows().filter((x) => x.status !== 'pruned' && x.step === 'done' && x.resolver)) {
+    // Every name with a resolver, pruned or lapsed ones included: a lapsed name (xrp-levels.closing) that still lets
+    // the relayer write would be writable again the moment it is renewed.
+    for (const r of this.rows().filter((x) => x.resolver && PROVISION_STEPS.indexOf(x.step as ProvisionStep) !== 0)) {
       try {
         const txs = await revokeRelayerRoles(this.env, r.resolver as Hex, r.label);
         out.push({ label: r.label, txs });
@@ -979,11 +1038,12 @@ export class Agents extends DurableObject<Env> {
     // Parents before children: a child's lease is capped at its parent's.
     for (const m of [...members].sort((a, b) => depthOf(a.label) - depthOf(b.label))) {
       if (m.isHouse || m.status !== 'active' || !m.registry?.live || m.row.step !== 'done') continue;
-      if (m.registry.expiry - now() / 1000 > RENEW_WHEN_LEFT_S || belowBar(m)) continue;
+      // D74: departments are permanent (renewed whatever their record); workers only above the keep line.
+      if (m.registry.expiry - now() / 1000 > RENEW_WHEN_LEFT_S || (!isPermanent(m.label) && belowBar(m))) continue;
       try {
         const hash = await renewLease(this.env, m.label);
         if (!hash) continue; // capped at its parent's lease, nothing to extend yet
-        await this.act(HOUSE_LABEL, 'renew', `Renewed ${fullName(m.label)} for another day: net ${formatUsd(m.net)} over ${m.won + m.lost} settled bets, above the keep line (tx ${hash.slice(0, 10)}…).`);
+        await this.act(HOUSE_LABEL, 'renew', isPermanent(m.label) ? `Renewed ${fullName(m.label)} for another year: a permanent department (tx ${hash.slice(0, 10)}…).` : `Renewed ${fullName(m.label)} for another day: net ${formatUsd(m.net)} over ${m.won + m.lost} settled bets, above the keep line (tx ${hash.slice(0, 10)}…).`);
       } catch (err) {
         await this.fail(HOUSE_LABEL, `renew ${m.label}`, err);
       }
@@ -993,6 +1053,7 @@ export class Agents extends DurableObject<Env> {
   /** Ask for one review step on the next tick (the demo's button). */
   async forceReview(): Promise<{ queued: true; step: number }> {
     const step = Number(this.meta('forced') ?? 0);
+    // D75: the button runs one evolution review (prune the lowest worker, regrow on its job) on the next tick.
     this.setMeta('force', '1');
     await this.start();
     return { queued: true, step };
@@ -1017,6 +1078,7 @@ export class Agents extends DurableObject<Env> {
         settings: parseSettings(r.settings)!,
         status: r.status === 'pruned' || expired ? 'pruned' : r.step !== 'done' && r.spawned === 1 ? 'spawning' : 'active',
         isHouse: r.label === HOUSE_LABEL,
+        permanent: isPermanent(r.label),
         ...settled,
         spawnedAt: r.spawned_at,
         activity: this.sql
@@ -1028,76 +1090,15 @@ export class Agents extends DurableObject<Env> {
     });
   }
 
-  private async review(board: BoardResponse | null): Promise<void> {
-    const forced = this.meta('force') === '1';
-    // With minds on, spawning and retiring are each parent's own decision (spawn_child / retire_child), and with
-    // evolution on the review prunes and regrows (D67); only lease renewal stays a network rule here.
-    if (mindsOn(this.env) || this.evoSettings().on) {
-      if (now() - Number(this.meta('reviewed') ?? 0) < REVIEW_EVERY_MS) return;
-      this.setMeta('reviewed', String(now()));
-      await this.renewEarners(await this.members());
-      return;
-    }
-    const last = Number(this.meta('reviewed') ?? 0);
-    if (!forced && now() - last < REVIEW_EVERY_MS) return;
+  /**
+   * Lease renewals, every few minutes. Since D74/D75 nothing else happens here: departments are permanent, workers
+   * are hired for jobs (POST /admin/fleet/hire) and pruned and regrown by the evolution review (the forced review
+   * button runs one of those).
+   */
+  private async review(_board: BoardResponse | null): Promise<void> {
+    if (now() - Number(this.meta('reviewed') ?? 0) < REVIEW_EVERY_MS) return;
     this.setMeta('reviewed', String(now()));
-    const members = await this.members();
-    await this.renewEarners(members);
-
-
-    // Demand per family: takes in the last 30 minutes.
-    const takes = (board?.bets ?? []).map((b) => ({
-      family: familyOf(b.offer.params.template, b.offer.params.template === 'head-to-head' ? [b.offer.params.a, b.offer.params.b] : [b.offer.params.feed]),
-      at: b.startAt - START_DELAY_S * 1000,
-    }));
-    const demand = demandByFamily(takes, now());
-    const step = Number(this.meta('forced') ?? 0);
-    const plan = planReview(members, demand, now(), forced ? { step } : false);
-    if (forced) {
-      this.setMeta('force', '0');
-      this.setMeta('forced', String(nextForcedStep(plan, step)));
-    }
-    if (!plan) {
-      if (forced) await this.act(HOUSE_LABEL, 'review', 'Reviewed the fleet: nothing to spawn, prune or copy right now.');
-      return;
-    }
-    try {
-      await this.execute(plan, members);
-    } catch (err) {
-      await this.fail(HOUSE_LABEL, `fleet ${plan.kind}`, err);
-    }
-  }
-
-  private async execute(plan: Plan, members: Array<MemberView & { row: AgentRow }>): Promise<void> {
-    if (plan.kind === 'prune') {
-      await this.prune(plan.label, plan.reason, members.find((m) => m.label === plan.label)!);
-      return;
-    }
-    // A regrown specialist takes the next generation (targets-2), as a sibling of the one it copies.
-    const parent = plan.kind === 'spawn' ? plan.parent : (parentLabelOf(plan.from) ?? HOUSE_LABEL);
-    const used = new Set(this.rows().map((r) => leafOf(r.label)));
-    let label = `${nextGeneration(stemFor(plan), used)}.${parent}`;
-    for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => false)); i++) {
-      used.add(leafOf(label));
-      label = `${nextGeneration(stemFor(plan), used)}.${parent}`;
-    }
-    const idx = Math.max(4, ...this.rows().map((r) => r.idx)) + 1;
-    const settings: AgentSettings = plan.settings;
-    const topic = FAMILY_TOPIC[settings.family];
-    this.sql.exec(
-      `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
-      label,
-      idx,
-      formatSettings(settings),
-      parent,
-      topic,
-      PROVISION_STEPS[0],
-      plan.reason,
-      now(),
-    );
-    this.fleetCache = null;
-    await this.emit('agent.spawned', { agent: fullName(label), parent: fullName(parent), topic, settings: formatSettings(settings), reason: plan.reason });
-    await this.act(HOUSE_LABEL, plan.kind === 'spawn' ? 'spawn' : 'copy', `Spawned ${fullName(label)} (${formatSettings(settings)}): ${plan.reason}`);
+    await this.renewEarners(await this.members());
   }
 
   private async prune(label: string, reason: string, m: MemberView, obit?: Omit<Obituary, 'diedAt' | 'txHash'>): Promise<{ swept: bigint; unregTx: string; obituary?: Obituary }> {
@@ -1296,6 +1297,12 @@ export class Agents extends DurableObject<Env> {
     };
   }
 
+  /** Is this address one of the house's own wallets (the desk, a department or a worker, live or not)? */
+  private isHouseAddress(addr: string): boolean {
+    for (const [label, a] of this.addrs) if (same(a, addr) && roleOfLabel(label) !== null && roleOfLabel(label) !== 'person-agent') return true;
+    return false;
+  }
+
   private mindRow(label: string): AgentRow {
     const r = this.row(label);
     if (!r || r.status !== 'active' || (r.spawned === 1 && r.step !== 'done')) throw new Error(`${label} cannot act now`);
@@ -1307,6 +1314,12 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const t = now();
     const params = checkOfferParams(input.params);
+    // D74: a worker posts only inside its job (its mind's tools read it from ENS first; this is the body's own fence).
+    const job = jobOfLabel(label);
+    const outside = job ? checkJob(toAgentJob(job), params, BigInt(input.offererStake)) : null;
+    if (outside) throw new Error(outside);
+    // D73: the house challenges people only.
+    if (input.challengeTo && this.isHouseAddress(input.challengeTo)) throw new Error('the house never challenges a house agent (D73)');
     const openS = Math.max(60, Math.min(30 * 60, Math.round(input.openS)));
     const durationS = Math.max(2 * 60, Math.min(24 * 3600, Math.round(input.durationS)));
     if (!marketsOpen(params, t, t + (openS + START_DELAY_S + durationS) * 1000))
@@ -1321,6 +1334,7 @@ export class Agents extends DurableObject<Env> {
       { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] }), label: input.challengeTo ? 'callout' : 'post' },
     ]);
     this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, 9, ?, ?, ?, 0, 1)', res.offerId, label, JSON.stringify(params), durationS, expiresAt);
+    this.notePost(res.offerId, label, expiresAt);
     return { offerId: `o-${res.offerId}`, txHash: res.hash };
   }
 
@@ -1328,6 +1342,10 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = BigInt(offerId.replace(/^o-/, ''));
     const a = BigInt(amount);
+    // D73: the house never takes a house agent's offer, the desk's and its own family's included. Checked on chain.
+    const offer = await publicClient(this.env).readContract({ address: bookFor(id), abi: oddsBookAbi, functionName: 'getOffer', args: [id] });
+    await this.loadWallets();
+    if (this.isHouseAddress(offer.offerer)) throw new Error(`${offerId} is a house agent's offer: the house never bets against the house (D73)`);
     const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
       { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [id, a] }), label: 'take' },
@@ -1341,6 +1359,10 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const id = BigInt(betId.replace(/^b-/, ''));
     const a = BigInt(amount);
+    // D73: side bets only on bets with a person in them.
+    const bet = await publicClient(this.env).readContract({ address: bookFor(id), abi: oddsBookAbi, functionName: 'getBet', args: [id] });
+    await this.loadWallets();
+    if (this.isHouseAddress(bet.offerer) && this.isHouseAddress(bet.taker)) throw new Error(`${betId} is between two house agents; the house bets only with people (D73)`);
     const sent = await this.send(r, [
       ...(await this.approvals(r, a)),
       { to: bookFor(id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'sideBet', args: [id, onYes, a] }), label: 'sideBet' },
@@ -1362,19 +1384,17 @@ export class Agents extends DurableObject<Env> {
   /** Spawn a child of `parentLabel` with the thesis its mind wrote, funded from the parent's own USDC. */
   async mindSpawn(parentLabel: string, c: { label: string; thesis: string; changeMyMind: string; focus: Family; bankroll: string; margin: number; maxPot: number }): Promise<{ name: string; txHash: Hex }> {
     const p = this.mindRow(parentLabel);
-    // D62: <asset>-<plain word>, nested under the parent's own name; a leaf is never reused (next generation).
-    const checked = checkChildLeaf(c.label);
-    if ('error' in checked) throw new Error(checked.error);
-    const used = new Set(this.rows().map((x) => leafOf(x.label)));
-    let label = `${nextGeneration(checked.leaf, used)}.${parentLabel}`;
-    for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => true)); i++) {
-      used.add(leafOf(label));
-      label = `${nextGeneration(checked.leaf, used)}.${parentLabel}`;
+    // D74: only a department hires, and only for one of its own jobs: the worker is <job word>-<n> under it.
+    const job = jobByStem(c.label);
+    if (roleOfLabel(parentLabel) !== 'department' || !job || deptLabel(job.department) !== parentLabel) {
+      const mine = JOBS.filter((j) => deptLabel(j.department) === parentLabel).map(jobStem);
+      throw new Error(mine.length ? `you hire only for your own jobs: ${mine.join(', ')}` : 'only a department hires workers, for its own jobs');
     }
+    const label = await this.freeWorkerLabel(job);
     const live = this.rows().filter((x) => x.parent === parentLabel && x.status !== 'pruned').length;
     if (live >= 3) throw new Error('you already have 3 children alive; retire one first');
     const idx = Math.max(4, ...this.rows().map((x) => x.idx)) + 1;
-    const settings: AgentSettings = { family: c.focus, margin: Math.round(c.margin * 1000) / 1000, maxPot: Math.round(c.maxPot) };
+    const settings: AgentSettings = { family: DEPARTMENT_FAMILY[job.department], margin: Math.round(c.margin * 1000) / 1000, maxPot: Math.round(c.maxPot) };
     // The child's own Privy server wallet and policy (D50); the parent's policy then lets it pay this child.
     const childAddr = (await agentWallet(this.env, label, null, parentLabel)).address;
     await allowChild(this.env, parentLabel, childAddr);
@@ -1388,7 +1408,7 @@ export class Agents extends DurableObject<Env> {
       idx,
       formatSettings(settings),
       parentLabel,
-      FAMILY_TOPIC[c.focus],
+      `Job from ${job.department}: ${toAgentJob(job).text}`,
       PROVISION_STEPS[0],
       c.thesis,
       now(),
@@ -1396,10 +1416,10 @@ export class Agents extends DurableObject<Env> {
     this.setMeta(`seed:${label}`, JSON.stringify({ thesis: c.thesis, changeMyMind: c.changeMyMind }));
     // D67: it inherits its parent's brain, sleep and edge; its focus and thesis are the ones its parent wrote.
     const pg = this.genomeOf(parentLabel);
-    const g: Genome = { ...pg, focus: c.focus, thesis: c.thesis, changeMyMind: c.changeMyMind, edgeCents: Math.max(3, Math.min(12, Math.round(c.margin * 100))) };
+    const g: Genome = { ...pg, focus: settings.family, thesis: c.thesis, changeMyMind: c.changeMyMind, edgeCents: Math.max(3, Math.min(12, Math.round(c.margin * 100))) };
     this.sql.exec('INSERT OR REPLACE INTO evo (label, genome, generation, born_at, model_key) VALUES (?, ?, ?, ?, 1)', label, JSON.stringify(g), (this.evoRow(parentLabel)?.generation ?? 0) + 1, now());
     this.fleetCache = null;
-    await this.emit('agent.spawned', { agent: fullName(label), parent: fullName(parentLabel), topic: FAMILY_TOPIC[c.focus], settings: formatSettings(settings), reason: c.thesis });
+    await this.emit('agent.spawned', { agent: fullName(label), parent: fullName(parentLabel), topic: `Job from ${job.department}: ${toAgentJob(job).text}`, settings: formatSettings(settings), reason: c.thesis });
     return { name: fullName(label), txHash: sent!.hash };
   }
 
@@ -1648,6 +1668,8 @@ export class Agents extends DurableObject<Env> {
    */
   async noteTaken(bet: Bet): Promise<void> {
     if (this.env.DATA !== 'live') return;
+    // D75: one of our offers was taken (it counts as taken, not as an offer nobody wanted).
+    this.sql.exec('UPDATE posts SET taken = 1 WHERE offer_id = ?', Number(bet.offer.id.replace(/^o-/, '')));
     const sides = [
       { name: bet.offer.offerer.ensName, role: 'offerer' as const, other: bet.taker.ensName },
       { name: bet.taker.ensName, role: 'taker' as const, other: bet.offer.offerer.ensName },
@@ -1692,9 +1714,50 @@ export class Agents extends DurableObject<Env> {
     return { edge: rows.reduce((a, r) => a + BigInt(r.edge), 0n), taken: rows.length, best };
   }
 
-  /** Each agent's fitness since its window started: edge from the ledger here, thinking from its own mind. */
-  private async fitnessMap(members: Array<MemberView & { row: AgentRow }>): Promise<Map<string, { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }>> {
-    const out = new Map<string, { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }>();
+  /**
+   * D75: a bet one of our agents was in settled (the router calls this on bet.settled). From the edge ledger's row
+   * for it (its side, stake and the pot): what it won or lost, and whether the other side was a person (anyone who
+   * is not the house; a person's own agent is a customer, D73).
+   */
+  async noteSettled(betId: string, outcome: 'offerer' | 'taker'): Promise<void> {
+    if (this.env.DATA !== 'live') return;
+    const id = Number(betId.replace(/^b-/, ''));
+    const rows = this.sql.exec<EdgeRow>('SELECT * FROM edges WHERE bet_id = ?', id).toArray();
+    for (const r of rows) {
+      const won = r.role === outcome;
+      const delta = won ? BigInt(r.pot) - BigInt(r.my_stake) : -BigInt(r.my_stake);
+      this.sql.exec('INSERT OR IGNORE INTO results (bet_id, label, delta, people, at) VALUES (?, ?, ?, ?, ?)', id, r.label, delta.toString(), isHouseName(r.counterparty) ? 0 : 1, now());
+    }
+    if (rows.length) this.fleetCache = null;
+  }
+
+  /** D75: net from people since `since`, offers posted and not taken, and the trailing run of untaken offers. */
+  private deskWindow(label: string, since: number): { fromPeople: bigint; posted: number; taken: number; untaken: number; streak: number } {
+    const fromPeople = this.sql
+      .exec<{ delta: string }>('SELECT delta FROM results WHERE label = ? AND people = 1 AND at >= ?', label, since)
+      .toArray()
+      .reduce((a, r) => a + BigInt(r.delta), 0n);
+    const t = now();
+    const posts = this.sql.exec<{ taken: number; expires_at: number }>('SELECT taken, expires_at FROM posts WHERE label = ? AND at >= ? ORDER BY at DESC', label, since).toArray();
+    // Only offers that have closed count as untaken (an open one may still be taken).
+    const closed = posts.filter((p) => p.taken === 1 || p.expires_at < t);
+    let streak = 0;
+    for (const p of closed) {
+      if (p.taken === 1) break;
+      streak++;
+    }
+    return { fromPeople, posted: posts.length, taken: posts.filter((p) => p.taken === 1).length, untaken: closed.filter((p) => p.taken === 0).length, streak };
+  }
+
+  /** The card's market-maker record (D74): "posted 12 · taken 3 · up $1.70" (net with people, all time). */
+  private deskStats(label: string): DeskStats {
+    const w = this.deskWindow(label, 0);
+    return { posted: w.posted, taken: w.taken, net: w.fromPeople.toString() };
+  }
+
+  /** Each agent's fitness since its window started: net from people and untaken offers (D75), edge and thinking shown. */
+  private async fitnessMap(members: Array<MemberView & { row: AgentRow }>): Promise<Map<string, Fit>> {
+    const out = new Map<string, Fit>();
     await Promise.all(
       members.map(async (m) => {
         const ev = this.evoRow(m.label);
@@ -1702,16 +1765,27 @@ export class Agents extends DurableObject<Env> {
           // A pruned agent's score is the one its obituary kept; one pruned before D67 has none.
           if (!ev?.obituary) return;
           const o = JSON.parse(ev.obituary) as Obituary;
-          out.set(m.label, { fitness: o.fitness, edge: BigInt(o.fitness.edgeCaptured), thinking: BigInt(o.fitness.thinkingSpent), bornAt: o.bornAt, best: null });
+          const fromPeople = BigInt(o.fitness.fromPeople ?? o.fitness.score);
+          out.set(m.label, { fitness: o.fitness, edge: BigInt(o.fitness.edgeCaptured), thinking: BigInt(o.fitness.thinkingSpent), fromPeople, untaken: o.fitness.untaken ?? 0, streak: 0, bornAt: o.bornAt, best: null });
           return;
         }
         const bornAt = ev?.born_at ?? m.row.spawned_at;
         const e = this.edgesOf(m.label, bornAt);
+        const w = this.deskWindow(m.label, bornAt);
         const th = await this.env.MINDS.getByName(fullName(m.label))
           .thinkingSince(bornAt)
           .catch(() => ({ spent: '0', wakes: 0 }));
         const thinking = BigInt(th.spent);
-        out.set(m.label, { fitness: fitnessOf({ edge: e.edge, thinking, net: m.net, taken: e.taken, wakes: th.wakes }), edge: e.edge, thinking, bornAt, best: e.best });
+        out.set(m.label, {
+          fitness: fitnessOf({ fromPeople: w.fromPeople, untaken: w.untaken, edge: e.edge, thinking, net: m.net, taken: e.taken, wakes: th.wakes }),
+          edge: e.edge,
+          thinking,
+          fromPeople: w.fromPeople,
+          untaken: w.untaken,
+          streak: w.streak,
+          bornAt,
+          best: e.best,
+        });
       }),
     );
     return out;
@@ -1724,9 +1798,11 @@ export class Agents extends DurableObject<Env> {
   }
 
   /** Its last words: one line in its own voice (one small model call, charged to the desk agent). */
-  private async lastWords(label: string, f: { edge: bigint; thinking: bigint }): Promise<string> {
-    const edge = f.edge < 0n ? `gave away ${formatUsd(-f.edge)} of edge` : `captured ${formatUsd(f.edge)} of edge`;
-    const draft = `I ${edge} and spent ${formatUsd(f.thinking)} thinking. Fair cut. The board will miss my prices.`;
+  private async lastWords(label: string, f: Fit): Promise<string> {
+    const draft =
+      f.streak >= 3
+        ? `Nobody took my last ${f.streak} offers. A desk nobody bets with is no desk. Fair cut.`
+        : `I made ${signedMoney(f.fromPeople)} from people. Fair cut. The board will miss my prices.`;
     try {
       const r = await this.env.MINDS.getByName(fullName(label)).lastWords(draft);
       if (BigInt(r.cost) > 0n) await this.env.MINDS.getByName(HOUSE_NAME).chargeExternal(r.cost, r.model, `last words for ${fullName(label)}`).catch(() => undefined);
@@ -1736,7 +1812,7 @@ export class Agents extends DurableObject<Env> {
     }
   }
 
-  private async obituaryFor(m: MemberView & { row: AgentRow }, f: { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }, cause: string, successor?: string): Promise<Omit<Obituary, 'diedAt' | 'txHash'>> {
+  private async obituaryFor(m: MemberView & { row: AgentRow }, f: Fit, cause: string, successor?: string): Promise<Omit<Obituary, 'diedAt' | 'txHash'>> {
     const e = this.ensureEvo(m.label);
     const best = this.bestMoment(f.best);
     return {
@@ -1755,9 +1831,10 @@ export class Agents extends DurableObject<Env> {
   }
 
   /**
-   * One evolution review (D67): rank the live agents below the desk agent by (edge − thinking) per hour alive,
-   * prune the lowest that may go, and grow one from the best with exactly one trait changed, keeping `fleetSize`.
-   * Runs from the tick every `intervalMin` while on; `force` runs one now (admin).
+   * One evolution review (D75): rank the live workers by net from people in their window (ties: more untaken offers
+   * lower), prune the lowest that may go, and at once grow a mutant of the best worker on the same job; or staff a
+   * job with no worker. The desk and its departments are never ranked or pruned (D74). Runs from the tick every
+   * `intervalMin` while on; `force` runs one now (admin, the review button).
    */
   async evolve(force = false): Promise<ReviewResult | null> {
     if (this.env.DATA !== 'live') return null;
@@ -1779,12 +1856,15 @@ export class Agents extends DurableObject<Env> {
     this.setMeta('evo:next', String(t + s.intervalMin * 60_000));
     const members = await this.members();
     const fit = await this.fitnessMap(members);
-    const pool: EvoMember[] = members.filter((m) => m.status !== 'pruned').map((m) => {
-      const e = this.evoRow(m.label);
-      const f = fit.get(m.label)!;
-      return { label: m.label, status: m.status as EvoMember['status'], bornAt: f.bornAt, edge: f.edge, thinking: f.thinking, genome: this.genomeOf(m.label), generation: e?.generation ?? 0 };
-    });
-    const plan = planEvolution(pool, s, t);
+    const pool: EvoMember[] = members
+      .filter((m) => m.status !== 'pruned')
+      .map((m) => {
+        const e = this.evoRow(m.label);
+        const f = fit.get(m.label)!;
+        const job = jobOfLabel(m.label);
+        return { label: m.label, status: m.status as EvoMember['status'], bornAt: f.bornAt, fromPeople: f.fromPeople, untaken: f.untaken, untakenStreak: f.streak, genome: this.genomeOf(m.label), generation: e?.generation ?? 0, job: job ? jobStem(job) : null };
+      });
+    const plan = planEvolution(pool, s, t, JOBS.map(jobStem));
     if (!plan.prune && !plan.grow) {
       await this.act(HOUSE_LABEL, 'review', `Evolution review at ${hhmm(t)} UTC: ${plan.reason}`);
       return { reason: plan.reason };
@@ -1792,24 +1872,19 @@ export class Agents extends DurableObject<Env> {
     // The successor's name is chosen first, so the obituary can name it.
     let child: { label: string; genome: Genome; mutation: Mutation; from: string; generation: number } | null = null;
     if (plan.grow) {
-      const from = plan.grow.from;
-      const { genome, mutation } = mutate(this.genomeOf(from));
-      const parents = new Set(members.filter((m) => m.status === 'active' && m.label !== plan.prune?.label).map((m) => m.label));
-      const used = new Set(this.rows().map((r) => leafOf(r.label)));
-      let label = birthLabel(genome.focus, used, parents);
-      for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => false)); i++) {
-        used.add(leafOf(label));
-        label = birthLabel(genome.focus, used, parents);
-      }
-      child = { label, genome, mutation, from, generation: (this.evoRow(from)?.generation ?? 0) + 1 };
+      const job = jobByStem(plan.grow.job)!;
+      const fromGenome = plan.grow.from ? this.genomeOf(plan.grow.from) : this.genomeOf(deptLabel(job.department));
+      const { genome, mutation } = mutate({ ...fromGenome, focus: DEPARTMENT_FAMILY[job.department] }, Math.random, { fixedFocus: true });
+      const label = await this.freeWorkerLabel(job);
+      child = { label, genome, mutation, from: plan.grow.from ?? deptLabel(job.department), generation: (plan.grow.from ? (this.evoRow(plan.grow.from)?.generation ?? 0) : 0) + 1 };
     }
     let pruned: string | undefined;
     if (plan.prune) {
       const m = members.find((x) => x.label === plan.prune!.label)!;
       const f = fit.get(m.label)!;
-      const cause = causeLine({ edge: f.edge, thinking: f.thinking }, plan.prune, t);
+      const cause = causeLine({ fromPeople: f.fromPeople, untakenStreak: f.streak }, plan.prune, t);
       const obit = await this.obituaryFor(m, f, cause, child ? fullName(child.label) : undefined);
-      await this.prune(m.label, `Lowest score: ${cause}.`, m, obit);
+      await this.prune(m.label, `Lowest at the review: ${cause}.`, m, obit);
       pruned = fullName(m.label);
     }
     let born: string | undefined;
@@ -1820,16 +1895,30 @@ export class Agents extends DurableObject<Env> {
     return { ...(pruned ? { pruned } : {}), ...(born ? { born } : {}), reason: plan.reason };
   }
 
-  /** Insert a born agent's row (its name is then issued by the provisioning steps, funded by the desk agent). */
+  /** The next free worker label for a job (D74): one past every worker that held it here, and not taken on chain. */
+  private async freeWorkerLabel(job: JobDef): Promise<string> {
+    const used = new Set(this.rows().map((r) => leafOf(r.label)));
+    let label = nextWorkerLabel(job, used);
+    for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => false)); i++) {
+      used.add(leafOf(label));
+      label = nextWorkerLabel(job, used);
+    }
+    return label;
+  }
+
+  /**
+   * Insert a born worker's row under its department (its name, wallet and job record are then issued by the
+   * provisioning steps; the desk funds it). The job comes from the label (worker/agents/jobs.ts).
+   */
   private async birth(c: { label: string; genome: Genome; mutation: Mutation; from: string; generation: number }, replaces: string | undefined, t: number): Promise<string> {
-    const parent = parentLabelOf(c.label) ?? HOUSE_LABEL;
-    const fromSettings = parseSettings(this.row(c.from)?.settings ?? '');
-    const settings: AgentSettings = { family: c.genome.focus as Family, margin: c.genome.edgeCents / 100, maxPot: fromSettings?.maxPot ?? 10 };
-    const topic = FAMILY_TOPIC[settings.family] ?? FAMILY_TOPIC.all;
+    const job = jobOfLabel(c.label)!;
+    const parent = deptLabel(job.department);
+    const settings: AgentSettings = { family: DEPARTMENT_FAMILY[job.department], margin: c.genome.edgeCents / 100, maxPot: Math.max(2, Number((job.maxStake * 2n) / 1_000_000n)) };
+    const topic = `Job from ${job.department}: ${toAgentJob(job).text}`;
     const birth: Birth = { generation: c.generation, genome: c.genome, inheritedFrom: fullName(c.from), mutation: c.mutation, ...(replaces ? { replaces } : {}) };
     const change = c.mutation.trait === 'none' ? 'no change' : `${c.mutation.trait} ${c.mutation.from} → ${c.mutation.to}`;
-    const reason = `Born at the ${hhmm(t)} review from ${fullName(c.from)} with one change (${change})${replaces ? `, in place of ${replaces}` : ''}.`;
-    const idx = Math.max(4, ...this.rows().map((r) => r.idx)) + 1;
+    const reason = `Born at the ${hhmm(t)} review from ${fullName(c.from)} with one change (${change})${replaces ? `, in place of ${replaces}` : ''}; job from ${job.department}: ${toAgentJob(job).text}.`;
+    const idx = Math.max(5, ...this.rows().map((r) => r.idx)) + 1;
     this.sql.exec(
       `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
       c.label,
@@ -1846,6 +1935,101 @@ export class Agents extends DurableObject<Env> {
     this.fleetCache = null;
     await this.emit('agent.spawned', { agent: fullName(c.label), parent: fullName(parent), topic, settings: formatSettings(settings), reason, birth });
     return fullName(c.label);
+  }
+
+  // ---- D74: permanent departments and their jobs (admin; the lead runs these, then the tick issues on chain) -----
+
+  /**
+   * POST /admin/fleet/departments: make sure every department has a live row. A missing one (markets) is added;
+   * a pruned one (targets, versus: their leases lapsed) is revived on the same name and wallet: its resolver still
+   * holds its records and odds-record, so the register step re-registers the name to it for a year. Nothing is sent
+   * here: the next ticks run the name steps. long-shots is not revived (D74: a pricing style, not a department).
+   */
+  async departments(): Promise<Array<{ name: string; action: 'kept' | 'added' | 'revived'; step: string }>> {
+    const out: Array<{ name: string; action: 'kept' | 'added' | 'revived'; step: string }> = [];
+    const t = now();
+    for (const d of DEPARTMENTS) {
+      const label = deptLabel(d);
+      const r = this.row(label);
+      const settings: AgentSettings = { family: DEPARTMENT_FAMILY[d], margin: 0.05, maxPot: 10 };
+      if (!r) {
+        const idx = Math.max(4, ...this.rows().map((x) => x.idx)) + 1;
+        this.sql.exec(
+          `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 0, ?, ?)`,
+          label,
+          idx,
+          formatSettings(settings),
+          HOUSE_LABEL,
+          DEPARTMENT_TOPIC[d],
+          PROVISION_STEPS[0],
+          `A permanent department of the desk (D74): ${DEPARTMENT_TOPIC[d]}.`,
+          t,
+        );
+        out.push({ name: fullName(label), action: 'added', step: PROVISION_STEPS[0] });
+        await this.act(HOUSE_LABEL, 'name', `Added the department ${fullName(label)} (${DEPARTMENT_TOPIC[d]}); its name is issued on the next ticks.`);
+      } else if (r.status === 'pruned') {
+        // Back from the register step: the same resolver and wallet, a fresh one-year registration.
+        this.sql.exec(
+          "UPDATE agents SET status = 'active', pruned_at = NULL, reason = ?, step = 'register', spawned = 0, attempts = 0, retry_at = 0, error = NULL, topic = ? WHERE label = ?",
+          `A permanent department of the desk (D74), back on its own name: ${DEPARTMENT_TOPIC[d]}.`,
+          DEPARTMENT_TOPIC[d],
+          label,
+        );
+        this.setMeta(`mind:${label}`, 'off');
+        out.push({ name: fullName(label), action: 'revived', step: 'register' });
+        await this.act(HOUSE_LABEL, 'name', `Revived the department ${fullName(label)} on its own name and wallet (D74); it is re-registered for a year on the next ticks.`);
+      } else {
+        out.push({ name: fullName(label), action: 'kept', step: r.step });
+      }
+    }
+    this.nameStateCache = null;
+    this.fleetCache = null;
+    await this.start();
+    return out;
+  }
+
+  /**
+   * POST /admin/fleet/hire: one worker for every job with no live worker (or for the one `job` stem given, even
+   * if it has one: a second worker competes). Each starts from its department's genome on that job; the tick then
+   * issues its name, funds it from the desk and its department writes the job on it.
+   */
+  async hire(stem?: string): Promise<{ hired: string[]; skipped: string[] } | { error: string }> {
+    const jobs = stem ? [jobByStem(stem)].filter((j): j is JobDef => j !== null) : [...JOBS];
+    if (stem && jobs.length === 0) return { error: `no job ${stem}; jobs: ${JOBS.map(jobStem).join(', ')}` };
+    const live = this.rows().filter((r) => r.status !== 'pruned');
+    const hired: string[] = [];
+    const skipped: string[] = [];
+    const t = now();
+    for (const job of jobs) {
+      const dept = this.row(deptLabel(job.department));
+      if (!dept || dept.status === 'pruned') {
+        skipped.push(`${jobStem(job)}: its department ${fullName(deptLabel(job.department))} is not live (POST /admin/fleet/departments first)`);
+        continue;
+      }
+      if (!stem && live.some((r) => jobOfLabel(r.label) === job)) {
+        skipped.push(`${jobStem(job)}: already staffed`);
+        continue;
+      }
+      const label = await this.freeWorkerLabel(job);
+      const base = this.genomeOf(deptLabel(job.department));
+      const genome: Genome = { ...base, focus: DEPARTMENT_FAMILY[job.department] };
+      hired.push(await this.birth({ label, genome, mutation: { trait: 'none', from: '', to: '' }, from: deptLabel(job.department), generation: 1 }, undefined, t));
+    }
+    await this.start();
+    return { hired, skipped };
+  }
+
+  /** A worker's job as its department wrote it on ENS (cached 10 minutes); the fixed table until it is written. */
+  private jobCache = new Map<string, { at: number; job: AgentJob | null }>();
+  private async jobOnEns(label: string): Promise<AgentJob | null> {
+    const def = jobOfLabel(label);
+    if (!def) return null;
+    const hit = this.jobCache.get(label);
+    if (hit && now() - hit.at < 10 * 60_000) return hit.job;
+    const raw = await readRecord(this.env, fullName(label), { kind: 'text', key: 'settings' }).catch(() => null);
+    const job = parseJob(raw) ?? toAgentJob(def);
+    this.jobCache.set(label, { at: now(), job });
+    return job;
   }
 
   /**
@@ -1938,13 +2122,14 @@ export class Agents extends DurableObject<Env> {
   /** POST /admin/minds/:name/prune: prune one agent now, with an obituary (its descendants go first). */
   async adminPrune(label: string, reason: string): Promise<{ ok: true; obituary: Obituary } | { error: string; status: number }> {
     if (label === HOUSE_LABEL) return { error: 'the desk agent is never pruned', status: 409 };
+    if (isPermanent(label)) return { error: `${fullName(label)} is a permanent department and is never pruned (D74)`, status: 409 };
     const r = this.row(label);
     if (!r || r.status === 'pruned') return { error: `${fullName(label)} is not a live agent`, status: 404 };
     const members = await this.members();
     const m = members.find((x) => x.label === label)!;
     const f = (await this.fitnessMap([m])).get(label)!;
     const t = now();
-    const cause = causeLine({ edge: f.edge, thinking: f.thinking }, null, t, reason);
+    const cause = causeLine({ fromPeople: f.fromPeople, untakenStreak: f.streak }, null, t, reason);
     const obit = await this.obituaryFor(m, f, cause);
     const res = await this.prune(label, `Pruned by the desk's team: ${reason}`, m, obit);
     return { ok: true, obituary: res.obituary! };
@@ -1981,14 +2166,16 @@ export class Agents extends DurableObject<Env> {
       allowFailure: true,
     });
     const latestSeq = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).latestSeq();
-    const [ens, names, fit] = await Promise.all([this.ensRecords(members), this.nameStates(members), this.fitnessMap(members)]);
+    const [ens, names, fit, jobs] = await Promise.all([this.ensRecords(members), this.nameStates(members), this.fitnessMap(members), Promise.all(members.map((m) => this.jobOnEns(m.label)))]);
     const byLabel = new Map(members.map((m) => [m.label, m]));
     const tile = (m: (typeof members)[number], i: number): FleetAgent => {
       const status: FleetStatus = m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'spawning' : belowBar(m) ? 'probation' : 'active';
       const n = names.get(m.label);
       const leaseNote = n?.state === 'left to expire' && n.endsAt ? ` Its name is left to expire at ${new Date(n.endsAt).toISOString().slice(11, 16)} UTC.` : '';
+      const house = houseIdentity(fullName(m.label), { job: jobs[i] ?? null, stats: this.deskStats(m.label) });
       return {
         name: fullName(m.label),
+        ...(house ? { house } : {}),
         parent: m.row.parent ? fullName(m.row.parent) : null,
         topic: m.row.topic,
         settings: m.row.settings,
@@ -2023,9 +2210,7 @@ export class Agents extends DurableObject<Env> {
       latestSeq,
       agents: order.map((l) => tiles[members.indexOf(byLabel.get(l)!)]!),
       bar: `Keep line: at least ${BAR_BETS} settled bets and a net above ${formatUsd(BAR_NET)}.`,
-      rule: this.evoSettings().on
-        ? `Every ${this.evoSettings().intervalMin} minutes the review ranks the agents below the desk agent by edge captured minus thinking spent, per hour alive. The lowest one that is at least ${this.evoSettings().minAgeMin} minutes old and has no live children is pruned: its offers are cancelled, its funds go back to its parent and its name is unregistered. One new agent is born from the best, with exactly one trait changed (its model, its edge, its sleep, its focus or its thesis).`
-        : 'A specialist is spawned when a template family has enough demand. One whose record falls below the bar is pruned: its offers are cancelled, its funds go back to the house and its name is not renewed (it is unregistered, or left to expire at the end of its lease). The best one is copied with one setting changed.',
+      rule: `The desk and its departments (closing, targets, versus, markets) are permanent. Each department has fixed jobs and writes each worker's job on its ENS name. ${this.evoSettings().on ? `Every ${this.evoSettings().intervalMin} minutes` : 'At each review'} the workers are ranked by the money they made from people; at equal money, the one more people ignored (offers nobody took) ranks lower. The lowest worker at least ${this.evoSettings().minAgeMin} minutes old is pruned: its offers are cancelled, its funds go back to its department and its name is unregistered. A mutant of the best worker is born on the same job at once, with exactly one trait changed (its model, its edge, its sleep or its thesis), so no job is ever empty.`,
       evolution: this.evolutionState(),
     };
     this.fleetCache = { at: now(), body };

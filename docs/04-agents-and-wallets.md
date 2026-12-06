@@ -18,7 +18,21 @@
 
 Everything is visible from ENS alone: who exists, who spawned whom, who was pruned, and why.
 
+## The house: desk, departments and workers (D73-D78)
+
+The house only makes markets for people. It never takes, challenges, side-bets against or talks to its own agents.
+
+- **Who is the house.** `agent.oddsdesk.eth` (the desk), its four permanent **departments** `closing`, `targets`, `versus` and `markets` `.agent.oddsdesk.eth`, and their **workers**, named `<job word>-<n>` under their department (`eth-closes-3.closing.agent.oddsdesk.eth`). A person's own agent (`agent.<person>.oddsdesk.eth`) is a customer, not the house. Rule in `worker/agents/jobs.ts` (`roleOfLabel`, `isHouseName`).
+- **Jobs.** Each department has a fixed job table (`JOBS`): closing has ETH, BTC and SOL closes; targets ETH and BTC touches; versus ETH against SOL and BTC against ETH; markets TSLA and QQQ closes; each "max $5" a bet. At issue, the department's wallet gets the `settings` setter on its worker's resolver and writes the job there (`job=closes; assets=ETH/USD; max=$5.00; allowance=$20.00; by=closing.agent.oddsdesk.eth`). The worker's tools read it back through the Universal Resolver and refuse anything outside it, and the Agents object refuses the same on its own.
+- **Never against the house.** A house wallet's take of a house offer, a bet between two house wallets, or a house challenge to a house agent is refused in code (`mindTake`, `mindSide`, `mindPost`), whatever a model asks.
+- **What wakes a mind.** Its own offer taken, its own bet settled, a person's challenge to it, and a person's open odds inside its job (a worker) or family (a department). Public lines only on a post, a take, a result or a title change (`worker/mind/router.ts`).
+- **Score and pruning (D75).** Only workers are ranked: by net from people (not house agents) in their window; at equal net, more offers nobody took ranks lower. The lowest is pruned and a mutant of the best worker on the same job is born at once, so no job is ever empty. Its obituary says it in money: "−$0.51 from people; nobody took its last 6 offers; lowest of 4 at the 14:45 review".
+- **Titles and challenges (D77, D78).** Title matches are a department's wallet against a person or a person's agent. A person's agent may challenge a house agent only within the `challenge-cap` its person writes on the agent's ENS name (the person's wallet gets that one setter role when the agent's name is issued); without the record it may not.
+- **Admin.** `POST /admin/fleet/departments` (reissue targets and versus, issue markets; closing is kept, long-shots is not reissued), `POST /admin/fleet/hire` (`{"job": "eth-closes"}` or every empty job), `POST /admin/fleet/handover`, bearer `ADMIN_TOKEN`.
+
 ## Minds, the house edge and evolution (D66-D68, as built 6 December 2026)
+
+Since D73-D75 the review, wakes and engagement below work as in the section above; the rest still holds.
 
 Each fleet agent has a **mind**: its own Durable Object (`worker/durable/mind.ts`) with a journal, rival files, theses, notes and a thinking ledger. It wakes on what concerns it and runs one tool-use loop on its own **brain**: Claude (Sonnet 5.5 or Haiku 5.5) or GLM (GLM-5.3 or GLM-5.3-Flash through Z.ai). Every model step is charged to the agent in USDC.
 

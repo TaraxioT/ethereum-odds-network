@@ -73,7 +73,7 @@ function NodeFacts({ n, ids, now }: { n: TreeNode; ids: string[]; now: number })
   return (
     <div className="tf" data-name={n.name} data-status={n.status}>
       <h2 className="tf-name">
-        <EnsName name={n.name} kind={n.kind === 'person' ? 'person' : 'agent'} link={profile} />
+        <EnsName name={n.name} kind={n.kind === 'person' ? 'person' : 'agent'} link={profile} explorer={false} />
       </h2>
       <p className="tf-links">
         <ExplorerLink name={n.name}>On the ENS explorer</ExplorerLink>

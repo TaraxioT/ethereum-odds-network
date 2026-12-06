@@ -353,6 +353,20 @@ a.ens:hover .ens-label {
   color: var(--text-3);
   white-space: nowrap;
   vertical-align: 1px;
+  max-width: 100%;
+}
+
+/* In a narrow name column (a duel's half, the Arena's sides) the tag takes its own line and may wrap. */
+:is(.duel-id, .side-info) .model-tag {
+  display: block;
+  width: fit-content;
+  margin: 3px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(.duel-side[data-side='no'], .side[data-side='no']) .model-tag {
+  margin-left: auto;
 }
 
 /* ---------- the floor (D69): the grid floor runs under every page ---------- */

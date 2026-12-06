@@ -46,7 +46,7 @@ export function ObituaryPage() {
         <div className="empty" role="status">
           {tile?.status === 'pruned' ? (
             <p>
-              <EnsName name={name} kind="agent" /> was pruned
+              <EnsName name={name} kind="agent" explorer={false} /> was pruned
               {tile.prunedAt ? ` ${formatAgo(tile.prunedAt, now)}` : ''}, before obituaries were written. {tile.reason}
             </p>
           ) : fleet.state === 'loading' ? (
@@ -93,7 +93,7 @@ export function ObituaryPage() {
           />
           <div className="obit-id">
             <h2 className="obit-name">
-              <EnsName name={o.agent} kind="agent" />
+              <EnsName name={o.agent} kind="agent" explorer={false} />
             </h2>
             <p className="obit-links">
               <ExplorerLink name={o.agent}>On the ENS explorer</ExplorerLink>
@@ -177,7 +177,7 @@ export function ObituaryPage() {
           <h3 className="obit-h">Born in its place</h3>
           {o.successor ? (
             <p>
-              <EnsName name={o.successor} kind="agent" />
+              <EnsName name={o.successor} kind="agent" explorer={false} />
               {born?.birth ? `, generation ${born.birth.generation}, copied from ${nameText(born.birth.inheritedFrom)} on ${brainLabel(born.birth.genome)}.` : '.'}{' '}
               <ExplorerLink name={o.successor}>ENS explorer</ExplorerLink>
             </p>

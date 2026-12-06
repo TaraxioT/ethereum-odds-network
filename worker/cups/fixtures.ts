@@ -1,6 +1,6 @@
 // D79 in DATA=fixtures: one live cup, the Agentic Markets Cup. $20 in escrow from the desk agent, first to 3 wins
-// against house offers, with D79's entry rules (verified sign-in, 5 settled bets before it began, each win
-// against a different opponent). Three entrants stand at 2, 1 and 1 wins. Their bets are real settled wins
+// against house offers, with the entry rules (a verified X sign-in, D83; each win against a different
+// opponent). Joining is POST /api/cups/:name/join (worker/cups/join.ts). Three entrants stand at 2, 1 and 1 wins. Their bets are real settled wins
 // against house agents in the fixture book where it has them, otherwise stable sample ids.
 
 import type { Cup } from '../../core/cup';

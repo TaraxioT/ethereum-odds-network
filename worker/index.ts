@@ -47,6 +47,7 @@ import { logStore, refreshSnapshot } from './snapshot';
 import { readTitles } from './names/titles';
 import { getObituaries } from './obituaries';
 import { adminCups, getCup, getCups } from './cups/routes';
+import { getCupMe, postCupJoin } from './cups/join';
 
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
@@ -149,6 +150,9 @@ const routes: Route[] = [
   // D79: the Agentic Markets Cup (worker/cups).
   route('GET', '/api/cups', (_req, env, ctx) => getCups(env, ctx)),
   route('GET', '/api/cups/:name', (_req, env, ctx, p) => getCup(env, decodeURIComponent(p.name!), ctx)),
+  // D83: one-tap join for a verified X sign-in; the relayer admits the person on chain.
+  route('GET', '/api/cups/:name/me', (req, env, ctx, p) => getCupMe(req, env, decodeURIComponent(p.name!), ctx)),
+  route('POST', '/api/cups/:name/join', (req, env, ctx, p) => postCupJoin(req, env, decodeURIComponent(p.name!), ctx)),
   route('POST', '/admin/cups/:what', (req, env, _ctx, p) => adminCups(req, env, p.what!)),
   route('GET', '/api/marks', (req, env) => getMarks(env, new URL(req.url))),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),

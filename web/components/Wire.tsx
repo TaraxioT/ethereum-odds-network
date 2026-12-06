@@ -169,6 +169,8 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
       return { text: `${nameText(e.data.title)} lapsed: ${nameText(e.data.holder)} did not defend it`, tone: 'hostile', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'champion.crowned':
       return { text: `${nameText(e.data.champion.holder)} crowned: ${e.data.champion.name}, a permanent name`, tone: 'title', who: e.data.champion.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+    case 'cup.joined':
+      return { text: `${nameText(e.data.name)} joined the ${e.data.title}`, tone: 'title', who: e.data.name, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'agent.spawned':
       // D71: a birth from the evolution review says what it was copied from and what changed.
       if (e.data.birth) return { text: birthLine(e.data.agent, e.data.birth), tone: 'ok', who: e.data.agent };

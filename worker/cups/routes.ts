@@ -18,12 +18,13 @@ import { LIVE_LOG_NAME } from '../durable/event-log';
 const live = (env: Env) => env.DATA === 'live';
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 
-async function liveCups(env: Env, ctx?: ExecutionContext): Promise<Cup[]> {
+/** The live cups from the shared last-good snapshot (also read by worker/cups/join.ts). */
+export async function liveCupList(env: Env, ctx?: ExecutionContext): Promise<Cup[]> {
   return snapshot(liveSnapshot(env, ctx, 'cups', 10_000), async () => (await readCups(env)).map((r) => r.cup));
 }
 
 async function allCups(env: Env, ctx?: ExecutionContext): Promise<{ now: number; cups: Cup[] }> {
-  if (live(env)) return { now: Date.now(), cups: await liveCups(env, ctx) };
+  if (live(env)) return { now: Date.now(), cups: await liveCupList(env, ctx) };
   const state = await loadBook(env);
   return { now: state.now, cups: fixtureCups(state.anchor, state.book) };
 }
@@ -64,7 +65,7 @@ export async function adminCups(req: Request, env: Env, what: string): Promise<R
         if (!Array.isArray(accounts) || accounts.length === 0 || !accounts.every((a) => typeof a === 'string' && ADDRESS.test(a))) return error(400, 'accounts: addresses');
         // D79: entrants of a cup with entry rules need MIN_SETTLED_BETS settled bets before it began. Counted from the
         // index, both sides: the ENS odds-record counts only bets someone offered. `force: true` admits anyway.
-        if (ok !== false && (body as { force?: unknown }).force !== true) {
+        if (MIN_SETTLED_BETS > 0 && ok !== false && (body as { force?: unknown }).force !== true) {
           const short = await shortOfSettled(env, cupId, accounts as Hex[]);
           if (short.length) return error(409, `fewer than ${MIN_SETTLED_BETS} settled bets before the cup began: ${short.join(', ')} (send force: true to admit anyway)`);
         }

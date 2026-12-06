@@ -111,6 +111,8 @@ export interface EventPayloads {
   'cup.won': { cup: string; title: string; winner: string; bounty: UsdcUnits; betIds: string[] } & ChainRef;
   /** Nobody won by the end: the bounty went back to the launcher. */
   'cup.refunded': { cup: string; title: string; launcher: string; bounty: UsdcUnits } & ChainRef;
+  /** D83: a person with a verified X sign-in joined a cup; the network admitted `accounts` (their wallet and their agent's) on chain. */
+  'cup.joined': { cup: string; title: string; name: string; accounts: Hex[] } & ChainRef;
 }
 
 export type EventType = keyof EventPayloads;
@@ -152,6 +154,7 @@ export const EVENT_TYPES = [
   'cup.launched',
   'cup.won',
   'cup.refunded',
+  'cup.joined',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

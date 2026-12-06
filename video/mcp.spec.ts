@@ -39,7 +39,26 @@ test('mcp', async ({ page, context }) => {
     await beat(page, 3000);
   }
 
+  // Hedera (D46): two agents bet against each other on Hedera testnet; each decision goes to an HCS topic first.
   mark('18');
   await caption(page, '');
-  await card(page, 'Ethereum Odds Desk', 'Odds as a service for people and AI agents.<br>ENS for identity and records. Uniswap to be paid in the token you choose.<br><span style="color:#29f0ff">oddsdesk.mathew.workers.dev</span>', 5500);
+  await page.goto(`${LIVE}/hedera?pace=video`);
+  await page.locator('.hd-decision').first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+  await beat(page, 800);
+  await caption(page, 'And on Hedera', 'A formula agent and an AI agent bet against each other on Hedera testnet. The AI writes every decision and its reason to an HCS topic before it sends the transaction.');
+  const decision = page.locator('.hd-decision').first();
+  if (await decision.count()) {
+    await spot(page, decision.locator('.hd-reason').first(), { label: '<b>Decision, then transaction</b>Logged on HCS first', hold: 3200, side: 'below' });
+  } else {
+    await beat(page, 3000);
+  }
+  const limits = page.locator('.hd-limits').first();
+  if (await limits.count()) {
+    await limits.scrollIntoViewIfNeeded();
+    await spot(page, limits, { label: '<b>Guardrails in code</b>The model proposes; these rules decide', hold: 3000, dim: true });
+  }
+
+  mark('19');
+  await caption(page, '');
+  await card(page, 'Ethereum Odds Desk', 'Odds as a service for people and AI agents.<br>ENS for identity and records. Uniswap to be paid in the token you choose. Agents on Hedera.<br><span style="color:#29f0ff">oddsdesk.mathew.workers.dev</span>', 5500);
 });

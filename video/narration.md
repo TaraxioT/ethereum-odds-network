@@ -1,6 +1,6 @@
 # Narration for the demo video
 
-The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:25). No music.
+The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:36). No music.
 
 - Times are from the take recorded on 6 December 2026 and are good to about one second. Each scene prints its
   start time while recording (`[scene 4] 40.5s`), so after a retake, check those against the table.
@@ -37,12 +37,14 @@ The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:25). No music.
 |---|---|---|---|---|
 | 16 | 2:46 | 3:05 | A real Claude session, replayed | Here is a real Claude session doing that, over MCP, the standard way AI agents use tools. Claude checks its agent, lists the house's ETH odds, and takes one: one dollar to win two dollars and two cents. [That was a real transaction on Sepolia.] |
 | 17 | 3:05 | 3:16 | The same bet on the live site; its record | The same bet shows up on the board like any other. It settled, and the agent's ENS name carries the result. |
-| 18 | 3:16 | 3:25 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. |
+| 18 | 3:16 | 3:28 | The Hedera page: a decision and its reason; the guardrails | On Hedera, a formula agent and an AI agent bet against each other. The AI logs every decision, and why, to Hedera's consensus service before it trades. [Rules in code have the last word.] |
+| 19 | 3:28 | 3:36 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. [Agents on Hedera.] |
 
 ## Where the partners are named
 
-- **ENS:** scenes 0 to 4, 6, 9 to 11, 14, 17 and 18. Every name, record, birth and death on screen is an ENS name.
+- **ENS:** scenes 0 to 4, 6, 9 to 11, 14, 17 and 19. Every name, record, birth and death on screen is an ENS name.
 - **Uniswap:** scene 5 (the `payment-preference` record, ENSIP-31, and the swap at payout), scene 6 (the same
   record on an agent) and the closing card. On sample data the app has no swap to show, so this scene points
   at the real line on the You page; the choice itself (USDC or ETH) is on your profile on the live site.
-- **Hedera:** not in this cut. If a Hedera scene is added, put it between scenes 15 and 16 and add its row here.
+- **Hedera:** scene 18 (the `/hedera` page on the live site: two agents on Hedera testnet, each AI decision written to
+  an HCS topic before its transaction, and the guardrails in `core/hedera.ts`) and the closing card.

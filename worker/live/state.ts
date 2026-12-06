@@ -16,6 +16,7 @@ import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
 import { betKey, chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
+import { isFixedLine } from './params';
 import { createLiveTables, type BetRow, type ChampionRow, type MarkRow, type OfferRow, type SideRow } from './schema';
 
 const MINUTE = 60_000;
@@ -253,8 +254,9 @@ export class LiveState {
     if (o.status === 'cancelled') return 'The offerer cancelled this offer.';
     if (o.status === 'expired' || now >= o.expiresAt) return 'This offer has expired.';
     if (now >= o.deadline) return 'The deadline has passed.';
-    const closed = feedsOf(o.params).find((f) => !marketOpenAt(f, now + START_DELAY_S * 1000));
-    if (closed) return `The ${assetLabel(closed)} market is closed.`;
+    // D76: a fixed-line question may be taken while its market is closed if the deadline falls in open hours.
+    const closed = isFixedLine(o.params) ? feedsOf(o.params).find((f) => !marketOpenAt(f, o.deadline)) : feedsOf(o.params).find((f) => !marketOpenAt(f, now + START_DELAY_S * 1000));
+    if (closed) return isFixedLine(o.params) ? `The ${assetLabel(closed)} market is closed at the deadline.` : `The ${assetLabel(closed)} market is closed.`;
     return undefined;
   }
 

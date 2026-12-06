@@ -54,6 +54,8 @@ export interface PriceRow {
   ageS: number;
   /** Recent volatility against the feed's usual pace: >1 jumpier than usual. */
   pace: number;
+  /** D76: its market is closed now; `price` is its last price (fixed-line questions may still be offered). */
+  closed?: boolean;
 }
 
 export interface FairQuote {

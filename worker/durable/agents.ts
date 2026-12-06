@@ -23,7 +23,7 @@ import { demoPace } from '../pace';
 import { describeOtherSide, shortName } from '../../core/describe';
 import type { Bet } from '../../core/types';
 import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
-import { PriceHistory } from '../agents/history';
+import { PriceHistory, closedNow } from '../agents/history';
 import { formatSettings, parseSettings, registrationFile, registrationUrl, type AgentSettings, type Family } from '../agents/records';
 import { agentMcpUrl } from '../../core/network';
 import { CORE_AGENTS, FAMILY_TOPIC, HOUSE_LABEL, HOUSE_NAME, RENAMED, agentContext, familyOf, fullName } from '../agents/roster';
@@ -32,7 +32,7 @@ import { depthOf, leafOf, parentLabelOf } from '../names/tree';
 import { decideSide, decideTake, marketsOpen, OFFER_EXPIRY_S, priceOffer, proposeOffer, shouldReplace, START_DELAY_S, type OwnOffer, type Proposal } from '../agents/strategy';
 import { labelTakenOnChain } from '../names/issue';
 import { publicClient, relayerAccount } from '../live/clients';
-import { encodeOfferParams } from '../live/params';
+import { encodeOfferParams, isFixedLine } from '../live/params';
 import { approvalCalls, revertReason, sendCalls, type Call } from '../live/tx';
 import { revokeRelayerRoles } from '../names/issue';
 import { agentWallet, agentWalletLabel, allowChild, sendFrom } from '../wallets';
@@ -771,7 +771,7 @@ export class Agents extends DurableObject<Env> {
     const s = parseSettings(r.settings)!;
     const balance = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
     const dur = Math.max(2 * 60, Math.min(24 * 3600, Math.round(durationS)));
-    if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur + 600) * 1000)) return null;
+    if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur) * 1000)) return null;
     const prop = priceOffer(s, { params, durationS: dur, why }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted');
     if (!prop) return null;
     const expiresAt = Math.floor(t / 1000) + QUOTE_EXPIRY_S;
@@ -1268,7 +1268,7 @@ export class Agents extends DurableObject<Env> {
     for (const sym of want) {
       const l = this.history.latest(sym);
       if (!l) continue;
-      out.push({ symbol: sym, price: l.price, ageS: Math.round((t - l.t) / 1000), pace: Math.round((view.sigma(sym) / fallbackSigma(sym)) * 100) / 100 });
+      out.push({ symbol: sym, price: l.price, ageS: Math.round((t - l.t) / 1000), pace: Math.round((view.sigma(sym) / fallbackSigma(sym)) * 100) / 100, ...(closedNow(sym, t) ? { closed: true } : {}) });
     }
     return out;
   }
@@ -1309,7 +1309,8 @@ export class Agents extends DurableObject<Env> {
     const params = checkOfferParams(input.params);
     const openS = Math.max(60, Math.min(30 * 60, Math.round(input.openS)));
     const durationS = Math.max(2 * 60, Math.min(24 * 3600, Math.round(input.durationS)));
-    if (!marketsOpen(params, t, t + (openS + START_DELAY_S + durationS + 600) * 1000)) throw new Error('a market this question reads is closed before its deadline (prices freeze when markets close)');
+    if (!marketsOpen(params, t, t + (openS + START_DELAY_S + durationS) * 1000))
+      throw new Error(isFixedLine(params) ? 'its market is closed at the deadline: a fixed-line question needs its deadline in open hours' : 'a market this question reads is closed before its deadline (a touch or head-to-head question needs its market open for the whole bet)');
     const offererStake = BigInt(input.offererStake);
     const takerStake = BigInt(input.takerStake);
     const { source, params: encoded } = encodeOfferParams(params);

@@ -105,12 +105,26 @@ export function encodeOfferParams(params: OfferParams): { source: Hex; params: H
 
 const feedsOfParams = (p: OfferParams): string[] => (p.template === 'head-to-head' ? [p.a, p.b] : [p.feed]);
 
-/** Refuse a question whose market is closed when the bet would start or at its deadline. */
-export function checkMarketsOpen(params: OfferParams, times: number[]): void {
+/**
+ * D76: a fixed-line question (above or below a line at a time, or a range at a time) needs a price only at its
+ * deadline, so it may be posted and taken while its market is closed, as long as the deadline falls in open hours.
+ */
+export const isFixedLine = (p: OfferParams): boolean => p.template === 'above-below' || p.template === 'range';
+
+/**
+ * The times a question's market must be open: only the deadline for a fixed-line question (D76), else the start and
+ * the deadline (touch and head-to-head read the whole window; the agents' own check walks it, worker/agents/strategy.ts).
+ */
+export const marketTimes = (p: OfferParams, startMs: number, deadlineMs: number): number[] => (isFixedLine(p) ? [deadlineMs] : [startMs, deadlineMs]);
+
+/** Refuse a question whose market is closed when the bet would start (unless fixed-line, D76) or at its deadline. */
+export function checkMarketsOpen(params: OfferParams, startMs: number, deadlineMs: number): void {
   for (const symbol of feedsOfParams(params)) {
     const f = feedByLabel(symbol)!;
     if (!f.entitled) bad(`${f.label} can't be settled with our Pyth access`, 409);
-    for (const t of times) if (!isMarketOpen(f.marketHours, t)) bad(`the ${f.label} market is closed then; pick a time when it trades`, 409);
+    for (const t of marketTimes(params, startMs, deadlineMs)) {
+      if (!isMarketOpen(f.marketHours, t)) bad(t === deadlineMs ? `the ${f.label} market is closed at that deadline; pick a deadline when it trades` : `the ${f.label} market is closed then; pick a time when it trades`, 409);
+    }
   }
 }
 
@@ -150,7 +164,7 @@ export function buildOfferInput(body: unknown, now: number, challengeTo: Hex = Z
   const deadline = b.deadline as number;
   if (!isInt(b.expiresAt, now + 30_000, deadline - 16_000)) bad('the offer must stay open at least 30 seconds and close 16 seconds before the deadline');
   const expiresAt = b.expiresAt as number;
-  checkMarketsOpen(params, [now + 15_000, deadline]);
+  checkMarketsOpen(params, now + 15_000, deadline);
   const { source, params: encoded } = encodeOfferParams(params);
   return {
     params,

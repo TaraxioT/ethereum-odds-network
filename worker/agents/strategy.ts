@@ -10,6 +10,7 @@ import type { Bet, Offer, OfferParams, SidePool } from '../../core/types';
 import { bestSideBet, fairYes, fallbackSigma, MIN_STAKE, niceLineCents, offerStakes, takerEdge, type MarketView, type Stakes } from './pricing';
 import type { AgentSettings, Family } from './records';
 import { familyOf } from './roster';
+import { isFixedLine } from '../live/params';
 
 const MIN = 60;
 /** Offers stay open about two minutes, then are replaced at the current price. */
@@ -35,11 +36,19 @@ export interface Proposal {
 
 const symbolsOf = (p: OfferParams): string[] => (p.template === 'head-to-head' ? [p.a, p.b] : [p.feed]);
 
-/** Is every market this question reads open from now through the deadline plus grace? */
-export function marketsOpen(params: OfferParams, fromMs: number, toMs: number): boolean {
+/**
+ * Can this question be bet on now and settle? Every market it reads must be open at its deadline and through the
+ * settlement grace; a touch or head-to-head question (which reads the whole window) also from `fromMs` on. A
+ * fixed-line question (above/below or a range at a time) needs only the deadline, so it may be posted and taken
+ * while its market is closed (D76).
+ */
+export function marketsOpen(params: OfferParams, fromMs: number, deadlineMs: number): boolean {
+  const fixed = isFixedLine(params);
+  const toMs = deadlineMs + GRACE_S * 1000;
   return symbolsOf(params).every((s) => {
     const f = feedByLabel(s);
     if (!f || !f.entitled) return false;
+    if (fixed) return isMarketOpen(f.marketHours, deadlineMs) && isMarketOpen(f.marketHours, toMs);
     for (let t = fromMs; t <= toMs; t += 5 * 60_000) if (!isMarketOpen(f.marketHours, t)) return false;
     return isMarketOpen(f.marketHours, toMs);
   });
@@ -183,7 +192,7 @@ export function proposeOffer(settings: AgentSettings, k: number, now: number, vi
   for (let tries = 0; tries < 4; tries++) {
     const q = questionFor(settings.family, k + tries * 7, view);
     if (!q) continue;
-    if (!marketsOpen(q.params, now, now + (OFFER_EXPIRY_S + START_DELAY_S + q.durationS + GRACE_S) * 1000)) continue;
+    if (!marketsOpen(q.params, now, now + (OFFER_EXPIRY_S + START_DELAY_S + q.durationS) * 1000)) continue;
     const prop = priceOffer(settings, q, k + tries, view, budget, feeBps, verb);
     if (prop) return prop;
   }
@@ -246,7 +255,7 @@ export function decideTake(
   const startMs = now + START_DELAY_S * 1000;
   const seconds = (o.deadline - startMs) / 1000;
   if (seconds < 60) return null;
-  if (!marketsOpen(o.params, startMs, o.deadline + GRACE_S * 1000)) return null;
+  if (!marketsOpen(o.params, startMs, o.deadline)) return null;
   const T = BigInt(o.takerStake);
   const O = BigInt(o.offererStake);
   const tRem = T - BigInt(o.takenStake ?? '0');

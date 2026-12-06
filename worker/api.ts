@@ -28,6 +28,7 @@ import { feedsOf } from '../core/settle';
 import { TEMPLATE_IDS, type Bet, type Offer, type OfferParams, type Party } from '../core/types';
 import { ActionError, ensureSeeded, loadBook, mutate, startPricesOf, takeOptions, type BookState, type Timed } from './book';
 import { error, json } from './http';
+import { isFixedLine, marketTimes } from './live/params';
 import { liveBet, liveFeed, liveOffer, liveOffers, livePeople, livePrices } from './live/api';
 import { sessionUser, testLoginEnabled } from './session';
 
@@ -139,7 +140,8 @@ function blockedReason(state: BookState, o: Offer): string | undefined {
   if (o.status === 'cancelled') return 'The offerer cancelled this offer.';
   if (o.status === 'expired' || now >= o.expiresAt) return 'This offer has expired.';
   if (now >= o.deadline) return 'The deadline has passed.';
-  const closed = feedsOf(o.params).find((f) => !marketOpenAt(f, now + START_DELAY));
+  // D76: a fixed-line question may be taken while its market is closed if the deadline falls in open hours.
+  const closed = isFixedLine(o.params) ? feedsOf(o.params).find((f) => !marketOpenAt(f, o.deadline)) : feedsOf(o.params).find((f) => !marketOpenAt(f, now + START_DELAY));
   if (closed) return `${marketClosedMessage(closed, now)}.`;
   return undefined;
 }
@@ -373,7 +375,7 @@ export function postOffer(request: Request, env: Env): Promise<Response> {
       }
       if (!isInt(req.deadline, now + 2 * MINUTE - 5_000, now + 7 * 24 * HOUR)) throw new ActionError(400, 'the deadline must be 2 minutes to 7 days away');
       if (!isInt(req.expiresAt, now + MINUTE - 5_000, req.deadline)) throw new ActionError(400, 'the offer must stay open at least a minute and expire by the deadline');
-      checkMarkets(params, [now + START_DELAY, req.deadline], now);
+      checkMarkets(params, marketTimes(params, now + START_DELAY, req.deadline), now);
       let challengeTo: string | undefined;
       if (req.challengeTo !== undefined) {
         if (!state.people[req.challengeTo]) throw new ActionError(400, `no one is called ${req.challengeTo}`);

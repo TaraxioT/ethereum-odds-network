@@ -799,7 +799,7 @@ export class AgentMind extends DurableObject<Env> {
     const recent = this.sql.exec<JournalRow>('SELECT * FROM journal ORDER BY at DESC LIMIT 5').toArray();
     if (recent.length) lines.push(`YOUR LAST STEPS:\n${recent.map((j) => `- ${hhmm(j.at)} ${j.action}: ${j.thought.slice(0, 160)}`).join('\n')}`);
     const prices = await this.agents().mindPrices();
-    if (prices.length) lines.push(`PRICES: ${prices.map((p) => `${p.symbol} $${p.price.toLocaleString('en-US', { maximumFractionDigits: p.price < 10 ? 4 : 2 })}${p.ageS > 180 ? ' (frozen, market closed)' : p.pace > 1.4 ? ' (jumpier than usual)' : p.pace < 0.7 ? ' (quieter than usual)' : ''}`).join('; ')}`);
+    if (prices.length) lines.push(`PRICES: ${prices.map((p) => `${p.symbol} $${p.price.toLocaleString('en-US', { maximumFractionDigits: p.price < 10 ? 4 : 2 })}${p.closed ? ' (market closed: last price; only above/below or range questions with a deadline after it reopens)' : p.ageS > 180 ? ' (stale)' : p.pace > 1.4 ? ' (jumpier than usual)' : p.pace < 0.7 ? ' (quieter than usual)' : ''}`).join('; ')}`);
     if (board) lines.push(boardLines(board, s.name, t));
     else lines.push('BOARD: unavailable right now.');
     const lastCall = this.sql.exec<{ at: number }>("SELECT at FROM journal WHERE action = 'call_out' ORDER BY at DESC LIMIT 1").toArray()[0]?.at;
@@ -837,7 +837,7 @@ export class AgentMind extends DurableObject<Env> {
       }
       case 'prices': {
         const rows = await this.agents().mindPrices((input.symbols as string[] | undefined) ?? undefined);
-        return { content: rows.map((p) => `${p.symbol}: $${p.price} (updated ${p.ageS}s ago; ${p.pace > 1.4 ? 'jumpier than usual' : p.pace < 0.7 ? 'quieter than usual' : 'usual pace'})`).join('\n') || 'no prices' };
+        return { content: rows.map((p) => (p.closed ? `${p.symbol}: market closed, last $${p.price} (fixed-line questions only, deadline after it reopens)` : `${p.symbol}: $${p.price} (updated ${p.ageS}s ago; ${p.pace > 1.4 ? 'jumpier than usual' : p.pace < 0.7 ? 'quieter than usual' : 'usual pace'})`)).join('\n') || 'no prices' };
       }
       case 'read_records': {
         const n = qualify(String(input.name));

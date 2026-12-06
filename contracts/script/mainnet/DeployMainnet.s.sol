@@ -31,9 +31,11 @@ contract DeployMainnet is Script {
     uint16 constant FEE_BPS = 200; // 2%
     uint256 constant MIN_BET = 2e6; // $2
     uint256 constant MAX_BET = 20e6; // $20
-    /// Gas forwarded to the hook. Hook v3 writes two records (offerer and taker) and may report a title; a first
-    /// write is the expensive one. Only gas used is charged, so the floor costs nothing when it is not needed.
-    uint256 constant HOOK_GAS = 500_000;
+    /// Gas forwarded to the hook. Hook v3 (D84) writes both sides' records, may write a `marked-by` and report a
+    /// title; with every resolver write burning 300k gas that came to about 2.6M on Sepolia (docs/10-findings.md),
+    /// and mainnet storage costs a half to a quarter of Sepolia's. Only gas used is charged: the floor only makes a
+    /// settle's gas limit at least about 1.6M.
+    uint256 constant HOOK_GAS = 1_500_000;
     uint64 constant GRACE = 600; // 10 minutes
 
     function run() external {

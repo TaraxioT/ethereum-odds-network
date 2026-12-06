@@ -19,7 +19,8 @@ import {MockUSDC, MockPythStrict, MockResolver} from "./mocks/Mocks.sol";
 contract OddsBookV3Test is Test {
     bytes32 constant ETH = 0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace;
     uint64 constant GRACE = 600;
-    uint256 constant HOOK_GAS = 350_000;
+    /// As on mainnet (DeployMainnet): hook v3 writes both sides' records, a mark and a title.
+    uint256 constant HOOK_GAS = 1_500_000;
     uint256 constant USD = 1e6;
     int256 constant WAD = 1e18;
     bytes constant WORKER_DNS = hex"0d6574682d636c6f7365732d3107636c6f73696e67056167656e74076f6464736465736b0365746800";
@@ -377,6 +378,18 @@ contract OddsBookV3Test is Test {
         assertEq(resolver.text(WORKER_DNS, "odds-record"), "v1 bets=1 won=1 lost=0 net=+9.60");
     }
 
+    /// @notice Hook v3 (D84): the taker's record is written too, mirroring the offerer's.
+    function test_bothSidesRecordsWritten() public {
+        bytes memory takerDns = hex"0574616b6572086f6464736465736b0365746800"; // taker.oddsdesk.eth
+        vm.prank(owner);
+        hook.link(taker, address(resolver), takerDns);
+        IOddsBookV3.SignedOffer memory o = offerBy(person, 8 * USD, 2 * USD);
+        uint256 betId = takeAs(taker, o, sign(o, personKey), 2 * USD);
+        settleAt(betId, 1399); // the taker wins $8 less the $0.20 fee
+        assertEq(resolver.text(takerDns, "odds-record"), "v1 bets=1 won=1 lost=0 net=+7.80");
+        assertEq(resolver.text(WORKER_DNS, "odds-record"), "v1 bets=1 won=0 lost=1 net=-8.00");
+    }
+
     function test_takerWins() public {
         IOddsBookV3.SignedOffer memory o = offerBy(person, 8 * USD, 2 * USD);
         uint256 betId = takeAs(taker, o, sign(o, personKey), 2 * USD);
@@ -611,7 +624,7 @@ contract OddsBookV3Test is Test {
 contract OddsBookV3HashVector is Test {
     function test_hashVector() public {
         vm.chainId(1);
-        OddsBookV3 book = new OddsBookV3(IERC20(address(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48)), address(1), address(1), 200, 2e6, 20e6, 350_000, 0);
+        OddsBookV3 book = new OddsBookV3(IERC20(address(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48)), address(1), address(1), 200, 2e6, 20e6, 1_500_000, 0);
         IOddsBookV3.SignedOffer memory o = IOddsBookV3.SignedOffer({
             offerer: address(0x1111111111111111111111111111111111111111),
             funder: address(0x2222222222222222222222222222222222222222),

@@ -277,5 +277,5 @@ The only route is a new resolver for every name (the relayer still holds `ROLE_S
 - ENSv2 mainnet contracts from `docs/research/ethereum-stack.md` all have bytecode; the Universal Resolver answers `isENSv2() = true` with root `0x2553…a91e`, and the root's `eth` subregistry is the ETHRegistry `0xf60a…85e2`.
 - **Pyth on mainnet (`0x4305…69C6`) charges 0 per update**, so mainnet sources need no ETH float.
 - ERC-8004's registries are at their usual addresses on mainnet (`0x8004A169…a432`, `0x8004BAa1…9b63`); Uniswap's Universal Router 2.0 (`0x66a9…A8Af`) has code. UNVERIFIED: that the Trading API targets only that router on mainnet.
-- **Dry runs** (plan 11): contracts 8,957,491 gas (0.0037 ETH at 0.41 gwei; the deployer holds 0.0035 ETH); ENS setup 670,196 gas; one desk-tree name about 1.2M relayer gas.
+- **Dry runs** (plan 11): contracts 9,360,131 gas with hook v3 (0.0038 ETH at 0.41 gwei; the deployer holds 0.0035 ETH); ENS setup 670,196 gas; one desk-tree name about 1.2M relayer gas.
 

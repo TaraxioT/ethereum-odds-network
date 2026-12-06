@@ -1,13 +1,13 @@
 # Plan 11: Ethereum mainnet launch (D92, D93)
 
-Mainnet is a **second deployment** beside the Sepolia one. Sepolia keeps running unchanged at https://oddsdesk.mathew.workers.dev as the free demo. Nothing in this plan has been sent: every number below comes from a dry run (`forge script` against mainnet without `--broadcast`) on 6 December 2026, block 26,572,124, when gas was about 0.35–0.41 gwei.
+Mainnet is a **second deployment** beside the Sepolia one. Sepolia keeps running unchanged at https://oddsdesk.mathew.workers.dev as the free demo. Nothing in this plan has been sent: every number below comes from a dry run (`forge script` against mainnet without `--broadcast`) on 6 December 2026 (blocks around 26,572,000), when gas was 0.30–0.41 gwei. The contracts include hook v3 (D84, merged in #34).
 
 ## What is built
 
 | Piece | Where | What it does |
 |---|---|---|
 | OddsBook v3 | `contracts/src/OddsBookV3.sol` | Signed off-chain offers (EIP-712): an offer costs nothing until someone takes it. Nonces and cancel, fee 2%, bets $2–$20, allowance lines with a daily loss pause. Same `Bet` struct, side pools, settlement and record hook as v2. |
-| Tests | `contracts/test/OddsBookV3.t.sol` (36 tests) | Take with signature, replay, cancel, caps, allowance lines, daily loss pause, fee, settle, refund, record write with the gas floor, and a hash vector shared with TypeScript. |
+| Tests | `contracts/test/OddsBookV3.t.sol` (37 tests) | Take with signature, replay, cancel, caps, allowance lines, daily loss pause, fee, settle, refund, both sides' records (hook v3), the record write with its gas floor, and a hash vector shared with TypeScript. |
 | Network split | `core/deployment.ts`, `deployments/mainnet.json` | One codebase, network fixed at build time. `CLOUDFLARE_ENV=mainnet pnpm build` reads `deployments/mainnet.json`; every other build is Sepolia. Chain id, USDC, Pyth, ENS contracts, Universal Resolver, Uniswap routers, Privy chain, explorers, origin and parent name all follow it. |
 | Second Worker | `wrangler.jsonc` env `mainnet` | Worker `oddsdesk-mainnet`, its own Durable Objects and KV, `DATA=live`, `PACE=mainnet`. Its RPC secret is `MAINNET_RPC_URL`. |
 | Slower evolution | `worker/pace.ts`, `worker/agents/evolution.ts` | `PACE=mainnet`: the desk reviews its workers every 2 hours (15 minutes on the demo pace, 60 otherwise). |
@@ -38,13 +38,13 @@ forge script script/mainnet/DeployMainnet.s.sol --rpc-url "$MAINNET_RPC_URL" --s
 | Create PythHeadToHeadSource | 830,467 |
 | Create PythAtTimeSource | 958,942 |
 | Create PythTouchSource | 927,272 |
-| Create EnsRecordHook | 1,998,397 |
+| Create EnsRecordHook (v3) | 2,401,062 |
 | `setSource` × 3 | 152,970 |
 | `setRecordHook` | 50,310 |
-| `hook.transferOwnership(relayer)` | 53,803 |
-| **Total** | **8,957,491** |
+| `hook.transferOwnership(relayer)` | 53,778 |
+| **Total** | **9,360,131** |
 
-At 0.41 gwei that is **0.00367 ETH**. Forge's own price allowance (about 0.82 gwei, twice the base fee) gives 0.00736 ETH. The deployer holds **0.0035 ETH**: about 0.0002 ETH short at today's price, and 0.0039 ETH short of forge's allowance. **Top it up to 0.008 ETH** before the real run.
+At 0.41 gwei that is **0.00384 ETH** (0.00285 ETH at the 0.30 gwei of the last read). Forge's own price allowance (about twice the base fee, 0.61–0.82 gwei during the day) asks for 0.0057–0.0077 ETH. The deployer holds **0.0035 ETH**: about 0.0003 ETH short at 0.41 gwei, and up to 0.0042 ETH short of forge's allowance. **Top it up to 0.008 ETH** before the real run.
 
 Pyth's update fee on mainnet is 0 (read 6 December), so the sources need no ETH float. The deployer owns the book and is its treasury unless `MAINNET_TREASURY` is set. The relayer then sends `acceptOwnership()` to the hook (about 30,000 gas) so it can link issued names, as on Sepolia.
 
@@ -110,10 +110,10 @@ The desk, 4 departments and 9 workers are 14 names and 5 subregistries: about **
 
 | Wallet | Pays for | ETH | Holds now |
 |---|---|---|---|
-| Deployer | contracts | 0.0037 (0.0074 with forge's allowance) | 0.0035 |
+| Deployer | contracts | 0.0038 (up to 0.0077 with forge's allowance) | 0.0035 |
 | Name holder | ENS setup | 0.0003 | 0.273 |
 | Relayer (new mainnet key) | hook ownership, desk tree, first settlements | 0.0075 plus about 0.00015 per settlement | not created yet |
-| **Total** | | **about 0.0115** | |
+| **Total** | | **about 0.0116** | |
 
 ## Before mainnet can take bets: the Worker's v3 paths (not built in this pull request)
 
@@ -139,4 +139,4 @@ The contracts, config, deploy scripts and tests are ready; the Worker still spea
 - **The holder is an EIP-7702 delegated wallet.** It can send these calls (simulated), but a token sent to it may be refused by its delegate code. Nothing in this plan sends it a token.
 - **A line can be claimed first.** `setLine` binds a child to the first parent that names it. Someone who sees a new worker's address before the department's transaction could claim it; the worker's offers would then fail to fund (no money is at risk) and the department would issue a new worker. Departments should set lines in the same transaction batch that issues the worker.
 - **Shared RPC.** The Chainstack node is shared with other bots; the Worker's indexer and keeper should poll gently on mainnet.
-- **Hook gas.** `HOOK_GAS` is 500,000. Hook v3 writes two records; if a first write for both sides plus a title ever needs more, the record is skipped with `RecordWriteFailed` (the bet still settles) and `sync` repairs it.
+- **Hook gas.** `HOOK_GAS` is 1,500,000: hook v3 writes both sides' records and may write a mark and a title. If a settlement ever needs more, the record is skipped with `RecordWriteFailed` (the bet still settles) and `sync` repairs it. Only gas used is charged; the floor only raises a settle's gas limit to about 1.6M. Measure the first real settlement (`scripts/check.ts bet latest`).

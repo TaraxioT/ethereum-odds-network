@@ -8,9 +8,9 @@
   },
   "agentNamespace": {
     "name": "agent.oddsdesk.eth",
-    "registry": "0xFF769d9F94846f0276dFEd468a0d02DA79eC3496",
-    "resolver": "0x2b3022063148E2e178735DAAc3946a90be79313f",
-    "note": "Nested UserRegistry for people's agents (<label>.agent.oddsdesk.eth). Deployed and registered 6 Dec 2026 by sepolia-relayer (scripts/ens/probe-agent-namespace.sh), which holds its root roles."
+    "registry": "0xf09348e82801A838f7E4b120184740CA393cDc6C",
+    "resolver": "0xD3817C6242bc19fD282E305E8b6F3c5aAd110ABF",
+    "note": "D62: agent.oddsdesk.eth is the desk agent; its subregistry (salt generation 2) holds its specialists. The old people's-agent namespace (registry 0xFF769d9F94846f0276dFEd468a0d02DA79eC3496, resolver 0x2b3022063148E2e178735DAAc3946a90be79313f) is detached."
   },
   "contracts": {
     "oddsBook": "0x04dbB47B440659090c217B4DDbebBE203188c3DD",
@@ -103,44 +103,49 @@
     }
   },
   "agents": {
-    "house": {
-      "name": "house.oddsdesk.eth",
+    "agent": {
+      "name": "agent.oddsdesk.eth",
       "wallet": "0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915",
       "privyWallet": "agent-house",
-      "resolver": "0x85174811Ee259145B2Da2b5Aa631101ac5e0ecb6",
-      "erc8004AgentId": 11854
+      "resolver": "0xD3817C6242bc19fD282E305E8b6F3c5aAd110ABF",
+      "erc8004AgentId": 11854,
+      "was": "house.oddsdesk.eth"
     },
-    "pairs": {
-      "name": "pairs.oddsdesk.eth",
+    "versus.agent": {
+      "name": "versus.agent.oddsdesk.eth",
       "wallet": "0x858763A7E0A4Ca52C185cCd426CAb074299a96e9",
       "privyWallet": "agent-pairs",
-      "parent": "house.oddsdesk.eth",
-      "resolver": "0x14CC81d1C1E8d35cfD67cA1857ab8c3FD3E87718",
-      "erc8004AgentId": 11856
+      "parent": "agent.oddsdesk.eth",
+      "resolver": "0x4ee471F8ff7494fa5c7FB3a0c0Bfd87329a37A0d",
+      "erc8004AgentId": 11856,
+      "was": "pairs.oddsdesk.eth"
     },
-    "touch": {
-      "name": "touch.oddsdesk.eth",
+    "targets.agent": {
+      "name": "targets.agent.oddsdesk.eth",
       "wallet": "0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531",
       "privyWallet": "agent-touch",
-      "parent": "house.oddsdesk.eth",
-      "resolver": "0xC0209Ec69991Ca2f9E5de549B2BCbcb24dcdb44A",
-      "erc8004AgentId": 11858
+      "parent": "agent.oddsdesk.eth",
+      "resolver": "0x4f8F30EAe19902AA3DCff599e5c0025741e11f79",
+      "erc8004AgentId": 11858,
+      "was": "touch.oddsdesk.eth"
     },
-    "moonshot": {
-      "name": "moonshot.oddsdesk.eth",
+    "long-shots.agent": {
+      "name": "long-shots.agent.oddsdesk.eth",
       "wallet": "0xb65495d5a2497a99dCE647bc3bA22aAB9E4bCF5D",
       "privyWallet": "agent-moonshot",
-      "parent": "house.oddsdesk.eth",
-      "resolver": "0xDCb7423af75B4C0a9F312Ac366160E3911f55aFb",
-      "erc8004AgentId": 11860
+      "parent": "agent.oddsdesk.eth",
+      "resolver": "0xaA4b7B404553dABcB93a07A9C96B7D8085A8FdA7",
+      "erc8004AgentId": 11860,
+      "was": "moonshot.oddsdesk.eth",
+      "status": "pruned 6 Dec 2026 00:12 UTC by the desk agent's mind (idle)"
     },
-    "rwa": {
-      "name": "rwa.oddsdesk.eth",
-      "wallet": "0x8Fa60788Aed892fF8EA955014370e78E67ca7F2E",
-      "privyWallet": "agent-rwa",
-      "parent": "house.oddsdesk.eth",
-      "resolver": "0xbC91A363817394947e05957E73351366Ddc4eD72",
-      "erc8004AgentId": 11863
+    "closing.agent": {
+      "name": "closing.agent.oddsdesk.eth",
+      "wallet": "0x710fD0c1e9611260dFB2d5Ef6193914E264eaF53",
+      "privyWallet": "agent-closing",
+      "parent": "agent.oddsdesk.eth",
+      "resolver": "0x32F23D0303d5D26cBcEE83B4BbE3307f5ca242c7",
+      "erc8004AgentId": 11905
     }
   },
   "erc8004": {

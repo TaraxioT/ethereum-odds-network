@@ -53,7 +53,7 @@ function ArenaTug({ bet, viewer }: { bet: Bet; viewer: string | null }) {
   const state = ahead === null ? 'even' : ahead ? 'a' : 'b';
   const verdict = ahead === null ? 'Too close to call' : `${nameText(ahead ? a : b)} would win at ${m!.label}`;
   return (
-    <div className="arena-tug" data-state={state}>
+    <div className="arena-tug" data-state={state} data-you={viewer === a ? 'a' : viewer === b ? 'b' : undefined}>
       <p className="tug-names">
         <span className="side-a">{nameText(a)}</span>
         <span className="side-b">{nameText(b)}</span>

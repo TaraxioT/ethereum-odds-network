@@ -49,7 +49,7 @@ export function LiveRow({
   const lead = ahead === null ? 'Too close to call' : `${nameText(ahead ? a : b)} would win now`;
   const blocked = settling ? 'Settling now.' : mine ? "You're in this one." : now >= bet.sideCloseAt ? 'Backing closed halfway through.' : null;
   return (
-    <div className="liverow" data-variant="live" data-id={bet.id} data-state={state} data-mine={mine ? 'true' : undefined}>
+    <div className="liverow" data-variant="live" data-id={bet.id} data-state={state} data-mine={mine ? 'true' : undefined} data-you={viewer === a ? 'a' : viewer === b ? 'b' : undefined}>
       <p className="liverow-q">
         <Link to={`/bet/${bet.id}`} data-action="open-bet" aria-label={`Watch the bet live: ${q}`}>
           {mine && <span className="mine">Your bet </span>}

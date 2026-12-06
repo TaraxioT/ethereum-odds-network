@@ -4,6 +4,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { MeResponse } from '../../core/api';
 import { getJson, postJson } from './api';
+import { viewerProp } from './house';
 
 interface Session {
   me: MeResponse | null;
@@ -41,6 +42,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  // Cyan is the viewer only (D81): the signed-in person's own colour property is set on the
+  // page root, so their name and disc (and their agent's) turn cyan everywhere at once.
+  const viewer = me?.user?.ensName ?? null;
+  useEffect(() => {
+    if (!viewer) return;
+    const prop = viewerProp(viewer);
+    document.documentElement.style.setProperty(prop, 'var(--you)');
+    return () => {
+      document.documentElement.style.removeProperty(prop);
+    };
+  }, [viewer]);
   return <SessionContext.Provider value={{ me, loading, refresh, signOut }}>{children}</SessionContext.Provider>;
 }
 

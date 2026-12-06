@@ -65,7 +65,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
   );
 
   const bar = (
-    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `Side bets: ${formatUsd(yes)} on ${nameText(a)}, ${formatUsd(no)} on ${nameText(b)}` : 'No side bets yet'}>
+    <div className="split" data-you={viewer === a ? 'yes' : viewer === b ? 'no' : undefined} style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `Side bets: ${formatUsd(yes)} on ${nameText(a)}, ${formatUsd(no)} on ${nameText(b)}` : 'No side bets yet'}>
       <i className="split-yes" aria-hidden="true" />
       <i className="split-no" aria-hidden="true" />
     </div>

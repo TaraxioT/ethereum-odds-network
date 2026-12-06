@@ -3,30 +3,36 @@
    (profile, compose, bet, tree, control, Hedera) take the v5 palette and type.
    The shell, the cards, the rail and the new pages live in web/styles/v5.css.
    Rules (selective emphasis):
-   1. Cyan is the viewer: what you get, where you win, your action. Green and red
-      are results and price changes only. Gold is the Cup, titles and the Hall
-      only. A department's colour sits on the disc ring and the first word of
-      the name, nowhere else.
-   2. Nothing glows or moves while idle. Glow and motion mark a change of state
+   1. Cyan is the viewer: what you get, where you win, your action, your own
+      name. Green and red are results and price changes only. Gold is the Cup,
+      titles and the Hall only. A department's colour sits on the disc ring and
+      the first word of the name, nowhere else.
+   2. Two brightness tiers. The four meaning colours (cyan, green, red, gold) are
+      at full strength. The four department colours are one tier dimmer, about
+      oklch(0.74 0.14 h), on hues no meaning colour uses: orange 50, blue 265,
+      violet 300, magenta 335. So nothing is brighter than the viewer's cyan
+      and no department can be read as a win, a loss or a title.
+   3. Nothing glows or moves while idle. Glow and motion mark a change of state
       (a post arriving, live, a win, a birth, a de-rez); each has a reduced-motion still.
-   3. Flat ground, no grid. Odds are always money. Names are always full and linked.
+   4. Flat ground, no grid. Odds are always money. Names are always full and linked.
    Type: Oxanium (display), Saira (text), Saira Semi Condensed (ENS names), Chivo Mono (numbers). */
 
 :root {
   --void: #05070a;
-  --panel: #0b1118;
-  --panel-2: #131c27;
-  --line: #1b2632;
+  --panel: #0e161f;
+  --panel-2: #18232f;
+  --line: #243343;
   --line-2: #2e4052;
   --ink: #f3fbff;
   --ink-2: #a9bccb;
-  --ink-3: #73889c;
+  --ink-3: #7a8fa3;
   --you: #29f0ff;
   --you-ink: #00191d;
-  --closing: #ff8a1e;
-  --targets: #ff46a8;
-  --versus: #a986ff;
-  --markets: #c4ff3a;
+  /* departments: one dimmer tier, oklch(0.74 0.14 h) at h = 50, 335, 300, 265 */
+  --closing: #f08e54;
+  --targets: #e087ce;
+  --versus: #b995f6;
+  --markets: #82a8fe;
   --gold: #ffd21f;
   --win: #35ff9e;
   --loss: #ff4f6e;
@@ -241,7 +247,8 @@ h2.section-head::before {
   flex: none;
   width: 12px;
   height: 2px;
-  background: var(--cta);
+  /* a quiet tick: cyan is the viewer only */
+  background: var(--line-2);
 }
 
 h1.section-head::after,
@@ -1204,9 +1211,12 @@ a.ens:hover .ens-label {
 }
 
 /* variants */
+/* A challenge is an invitation, not a loss or a failure, so it carries no red: a plain panel with
+   the stronger hairline. Red (--hostile, the same red as --loss) is left for things that went
+   wrong: a failed action, a decline, a prune, a title about to lapse. */
 .card[data-variant='callout'] {
-  background: var(--hostile-surface);
-  border-color: color-mix(in srgb, var(--hostile) 45%, var(--line-1));
+  background: var(--surface-1);
+  border-color: var(--line-2);
 }
 
 .card[data-variant='champion'] {

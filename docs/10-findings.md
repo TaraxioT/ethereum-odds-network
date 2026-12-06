@@ -246,3 +246,14 @@ Tested on a throwaway Worker (`rename-test-a7`, one SQLite Durable Object class,
 ## Deploying Cups on Sepolia (6 December 2026)
 
 `forge script` estimates gas with pre-EIP-8037 prices, so the first two `DeployCups` broadcasts ran out of gas (limits 3.9M and 9.0M, status 0). With `--gas-estimate-multiplier 2500` it deployed at `0xD3937574BD3660E76226306Ff23CD348cc2B48F4` (block 12280729) using **21,132,210 gas** for about 13.4 KB of runtime code. Deploy new contracts on Sepolia with an explicit large gas limit.
+
+## Design v5 colour review, measured (6 December 2026)
+
+Measured on the tokens in `web/theme.css` and checked on the rendered pages at 390px and 1280px with sample data (OKLCH lightness L, chroma C, hue h; contrast as a WCAG ratio).
+
+- **Three department colours sat beside a meaning colour.** Targets pink `#ff46a8` (h 353°, L 0.69) against loss red `#ff4f6e` (h 15°, L 0.68); markets lime `#c4ff3a` (h 126°) against win green `#35ff9e` (h 156°); closing orange `#ff8a1e` (h 55°, C 0.18) against gold `#ffd21f` (h 93°, C 0.17). On the Agents page a pink department name sat next to a red "−$0.51".
+- **Markets lime was the brightest colour on screen** (L 0.93), brighter than the viewer's cyan (L 0.87).
+- **Fix:** the departments moved to free hues at one dimmer tier, about `oklch(0.74 0.14 h)`: closing `#f08e54` (50°), targets `#e087ce` (335°), versus `#b995f6` (300°), markets `#82a8fe` (265°). All four are 7.4:1 or better on a panel.
+- **Surfaces barely separated.** Panel on ground was 1.06:1 and the card hairline on a panel 1.24:1. Now panel `#0e161f` (1.11:1 on the ground) and hairline `#243343` (1.57:1 on the ground, 1.41:1 on a panel). The muted text went from `#73889c` to `#7a8fa3` so that 12–13px notes keep 4.5:1 on the lighter panels (5.45:1 on a panel, 4.76:1 on the second panel).
+- **Cyan was on every person**, not only the viewer: `identityVar` returned `var(--you)` for all people, and a live row coloured whichever name sat on the right when it was ahead. Other people are now white.
+- **A challenge looked like a failure**: the challenge card and banner used the red `--hostile` surface. They are a plain panel now. `--hostile` is still the same red as `--loss`; failures keep it because each one carries a word and a loss is always a signed amount.

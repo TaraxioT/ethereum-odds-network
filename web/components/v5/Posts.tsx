@@ -17,6 +17,7 @@ import type { Bet, Offer } from '../../../core/types';
 import { remaining, takeQuote } from '../../lib/bets';
 import { houseOf, jobLine, netWords } from '../../lib/house';
 import { nameText } from '../../lib/names';
+import { useSession } from '../../lib/session';
 import { trackModel } from '../../lib/standing';
 import { formatAgo, formatLeft } from '../../lib/time';
 import { announce } from '../Announcer';
@@ -295,6 +296,7 @@ function TxLink({ hash, what }: { hash: string; what: string }) {
 }
 
 export function SettledPost({ bet, mark, now, people, ens, rez }: { bet: Bet; mark: Mark | null; now: number; people: People; ens: EnsWrite[]; rez?: boolean }) {
+  const viewer = useSession().me?.user?.ensName ?? null;
   const o = bet.offer;
   const q = describeQuestion(o.params, bet.deadline, now);
   const pot = payoutFor(o.offererStake, o.takerStake);
@@ -349,10 +351,18 @@ export function SettledPost({ bet, mark, now, people, ens, rez }: { bet: Bet; ma
           </p>
         }
       />
-      <p className="payout">
-        <b className="num">+{formatUsd(paidOut(pot))}</b>
-        <span>paid to {nameText(winner)} · {formatAgo(bet.deadline, now)}</span>
-      </p>
+      {/* the viewer's own loss is never a big green number: it shows what they lost, in red */}
+      {viewer === loser ? (
+        <p className="payout" data-you="lost">
+          <b className="num">−{formatUsd(offererWon ? o.takerStake : o.offererStake)}</b>
+          <span>you lost · {formatUsd(paidOut(pot))} paid to {nameText(winner)} · {formatAgo(bet.deadline, now)}</span>
+        </p>
+      ) : (
+        <p className="payout" data-you={viewer === winner ? 'won' : undefined}>
+          <b className="num">+{formatUsd(paidOut(pot))}</b>
+          <span>paid to {viewer === winner ? 'you' : nameText(winner)} · {formatAgo(bet.deadline, now)}</span>
+        </p>
+      )}
       <p className="say">
         <Link to={`/bet/${bet.id}`} data-action="open-bet" aria-label={`Open bet: ${q}`}>
           {q}
@@ -426,7 +436,8 @@ export function BirthPost({ agent, parent, reason, at, now, people, fresh }: { a
         }
         clock={
           <p className="clock">
-            <span className="chip" style={{ ['--k' as string]: 'var(--win)' }}>
+            {/* a birth is not a result: a white stamp, green stays for wins */}
+            <span className="chip" style={{ ['--k' as string]: 'var(--ink)' }}>
               Born
             </span>
           </p>

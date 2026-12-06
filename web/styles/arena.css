@@ -976,8 +976,8 @@
 }
 
 .challenge-banner {
-  border-color: color-mix(in srgb, var(--hostile) 50%, var(--line-1));
-  background: var(--hostile-surface);
+  border-color: var(--line-2);
+  background: var(--surface-1);
 }
 
 .challenge-banner .ens {
@@ -1165,4 +1165,9 @@
   font-family: var(--font-text);
   font-size: var(--fs-11);
   color: var(--text-3);
+}
+
+/* Head-to-head has two asset pickers: say that the real-world markets are closed once, not under each. */
+.assets ~ .assets .compose-note[data-state='market-closed'] {
+  display: none;
 }

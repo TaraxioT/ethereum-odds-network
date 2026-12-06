@@ -41,7 +41,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez, rep
   const taken = BigInt(offer.takenStake ?? '0');
   const facts: FactCell[] = [
     { label: 'You stake', value: formatUsd(quote.stake), id: 'stake' },
-    { label: 'You win', value: formatUsd(quote.win), id: 'win' },
+    { label: 'You win', value: formatUsd(quote.win), tone: mine ? 'money' : 'cta', id: 'win' },
     { label: 'Settles in', value: <Countdown deadline={offer.deadline} />, id: 'settles' },
     // You win is already the whole pot for a full take, so the fourth cell says what is at stake against you.
     taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: `${nameText(who)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' },

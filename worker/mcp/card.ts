@@ -128,7 +128,16 @@ export function agentCardFor(origin: string, a: ResolvedName) {
     defaultOutputModes: ['application/json'],
     skills,
     // Where this card came from: ENS, not our database.
-    ens: { name: a.name, address: a.address, class: a.className, via: a.via, card: agentCardUrl(a.name), mcp: a.records['agent-endpoint[mcp]'] ?? null },
+    ens: {
+      name: a.name,
+      address: a.address,
+      class: a.className,
+      via: a.via,
+      card: agentCardUrl(a.name),
+      mcp: a.records['agent-endpoint[mcp]'] ?? null,
+      // D67: the model it runs on, from its agent-model record, else the model line of its agent-context.
+      model: a.records['agent-model'] ?? /^model: (.+)$/m.exec(a.records['agent-context'] ?? '')?.[1]?.trim() ?? null,
+    },
   };
 }
 

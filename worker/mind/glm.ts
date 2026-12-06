@@ -153,9 +153,3 @@ export function glmProvider(o: { apiKey: string; brain: Brain; system: Anthropic
     },
   };
 }
-
-/** One short line from a GLM model (no tools), for an agent whose voice is its own model's. Cost in USDC base units. */
-export async function glmLine(o: { apiKey: string; model: Brain['model']; system: string; prompt: string; fetch?: FetchFn }): Promise<{ text: string; cost: bigint }> {
-  const res = await post(o.fetch ?? ((u, i) => fetch(u, i)), o.apiKey, { model: o.model, messages: [{ role: 'system', content: o.system }, { role: 'user', content: o.prompt }], reasoning_effort: 'low', max_tokens: 1024, stream: false }, wait, 30_000);
-  return { text: (res.choices?.[0]?.message?.content ?? '').trim(), cost: res.usage ? glmCost(o.model, res.usage) : 0n };
-}

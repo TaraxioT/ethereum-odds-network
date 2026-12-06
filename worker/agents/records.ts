@@ -229,6 +229,14 @@ export function agentSchema(): Record<string, unknown> {
         'x-ens-record': 'text',
         'x-writer': 'the network, for the parent agent',
       },
+      'agent-model': {
+        type: 'string',
+        description: 'The model and thinking effort the agent runs on, written by its own key (D67). The same line ends its agent-context.',
+        pattern: '^[a-z0-9.-]+ · (low|medium|high|max)$',
+        examples: ['glm-5.3 · low', 'claude-sonnet-5-5 · medium'],
+        'x-ens-record': 'text',
+        'x-writer': 'the agent',
+      },
       settings: {
         type: 'string',
         description: 'The one-line config the fleet\'s evolutionary loop varies: template family, margin kept on each bet, largest pot.',

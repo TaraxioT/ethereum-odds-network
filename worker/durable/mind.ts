@@ -223,6 +223,7 @@ export class AgentMind extends DurableObject<Env> {
       this.setMeta('wakes_at', String(now() + 15_000 + jitter));
     }
     if (this.meta('state') === 'off') return { started: false };
+    if (this.meta('paused') === '1') return { started: true };
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Number(this.meta('wakes_at') ?? now() + 15_000));
     return { started: true };
   }

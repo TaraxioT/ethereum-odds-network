@@ -1030,9 +1030,9 @@ export class Agents extends DurableObject<Env> {
 
   private async review(board: BoardResponse | null): Promise<void> {
     const forced = this.meta('force') === '1';
-    // With minds on, spawning and retiring are each parent's own decision (spawn_child / retire_child);
-    // only lease renewal stays a network rule.
-    if (mindsOn(this.env)) {
+    // With minds on, spawning and retiring are each parent's own decision (spawn_child / retire_child), and with
+    // evolution on the review prunes and regrows (D67); only lease renewal stays a network rule here.
+    if (mindsOn(this.env) || this.evoSettings().on) {
       if (now() - Number(this.meta('reviewed') ?? 0) < REVIEW_EVERY_MS) return;
       this.setMeta('reviewed', String(now()));
       await this.renewEarners(await this.members());
@@ -1762,6 +1762,18 @@ export class Agents extends DurableObject<Env> {
     const s = this.evoSettings();
     const t = now();
     if (!force && (!s.on || t < Number(this.meta('evo:next') ?? 0))) return null;
+    if (this.evolving) return { reason: 'A review is already running; try again in a minute.' };
+    this.evolving = true;
+    try {
+      return await this.runReview(s, t);
+    } finally {
+      this.evolving = false;
+    }
+  }
+
+  private evolving = false;
+
+  private async runReview(s: EvolutionSettings, t: number): Promise<ReviewResult> {
     this.setMeta('evo:next', String(t + s.intervalMin * 60_000));
     const members = await this.members();
     const fit = await this.fitnessMap(members);

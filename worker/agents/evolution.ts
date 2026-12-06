@@ -1,15 +1,15 @@
-// D67, the rules: models as inherited traits, fitness = edge captured minus thinking, and the review that
-// prunes the lowest scorer and regrows one from the best with exactly one trait changed. Pure (no chain, no
-// storage); the Agents Durable Object carries a plan out (worker/durable/agents.ts). Tested in
-// test/evolution.test.ts.
+// D67 and D75, the rules: models as inherited traits; the Darwin score = the money a worker made from people in
+// its window (thinking is not counted, D75); a review prunes the lowest-scoring worker and at once regrows a mutant
+// of the best on the same job, so no job is ever empty. Only workers are ranked or pruned: the desk and its
+// departments are permanent (D74). Pure (no chain, no storage); the Agents Durable Object carries a plan out
+// (worker/durable/agents.ts). Tested in test/evolution.test.ts.
 
 import { BRAIN_POOL, type Brain, type Effort, type Fitness, type Genome, type ModelId, type Mutation } from '../../core/genome';
 import { formatUsd } from '../../core/money';
-import { ASSET_WORDS, PLAIN_WORDS, nextGeneration } from '../names/agent-label';
-import { leafOf, parentLabelOf } from '../names/tree';
+import { leafOf } from '../names/tree';
 import { PERSONAS } from '../mind/personas';
 import type { AgentSettings, Family } from './records';
-import { HOUSE_LABEL } from './roster';
+import { JOBS, roleOfLabel } from './jobs';
 
 // ---- settings -------------------------------------------------------------------------------------
 
@@ -20,9 +20,9 @@ export interface EvolutionSettings {
   fleetSize: number;
 }
 
-/** 15-minute reviews at the demo pace (60 otherwise); nobody younger than 20 minutes (demo) or 2 hours is pruned. */
+/** 15-minute reviews at the demo pace (60 otherwise); nobody younger than 20 minutes (demo) or 2 hours is pruned; one worker per job (D74). */
 export function defaultEvolution(demo: boolean): EvolutionSettings {
-  return { on: false, intervalMin: demo ? 15 : 60, minAgeMin: demo ? 20 : 120, fleetSize: 4 };
+  return { on: false, intervalMin: demo ? 15 : 60, minAgeMin: demo ? 20 : 120, fleetSize: JOBS.length };
 }
 
 /** Validate an admin patch; returns the merged settings or the first problem in words. */
@@ -124,14 +124,24 @@ export const SLEEP_WORDS: Record<Genome['sleep'], string> = { eager: '1 to 2 min
 
 // ---- fitness ----------------------------------------------------------------------------------------
 
-export function fitnessOf(f: { edge: bigint; thinking: bigint; net: bigint; taken: number; wakes: number }): Fitness {
-  return { edgeCaptured: f.edge.toString(), thinkingSpent: f.thinking.toString(), score: (f.edge - f.thinking).toString(), net: f.net.toString(), taken: f.taken, wakes: f.wakes };
-}
+/** "Nobody took its last N offers" is a stated cause of death from this many in a row (D75). */
+export const UNTAKEN_CAUSE = 3;
 
-/** Score per hour alive, in USDC base units (an agent under 15 minutes old counts as 15 minutes). */
-export function scoreRate(score: bigint, bornAt: number, now: number): number {
-  const hours = Math.max(0.25, (now - bornAt) / 3_600_000);
-  return Number(score) / hours;
+/**
+ * A worker's fitness for the tile and the obituary. `score` is D75's: net on bets with people in its window.
+ * Edge captured and thinking are kept for display only.
+ */
+export function fitnessOf(f: { fromPeople: bigint; untaken: number; edge: bigint; thinking: bigint; net: bigint; taken: number; wakes: number }): Fitness {
+  return {
+    edgeCaptured: f.edge.toString(),
+    thinkingSpent: f.thinking.toString(),
+    score: f.fromPeople.toString(),
+    net: f.net.toString(),
+    taken: f.taken,
+    wakes: f.wakes,
+    fromPeople: f.fromPeople.toString(),
+    untaken: f.untaken,
+  };
 }
 
 /** "+$0.40" / "−$0.51" (a real minus sign). */
@@ -145,63 +155,77 @@ export interface EvoMember {
   label: string;
   /** active: trading; spawning: its name is still being issued; pruned: gone. */
   status: 'active' | 'spawning' | 'pruned';
-  /** Start of its fitness window: its birth, or the seed for the starting agents. */
+  /** Start of its window: its birth. */
   bornAt: number;
-  edge: bigint;
-  thinking: bigint;
+  /** D75: net on its bets with people (not house agents) settled in its window, USDC base units. */
+  fromPeople: bigint;
+  /** Offers it posted in its window that closed with nobody taking them. */
+  untaken: number;
+  /** How many of its most recent closed offers in a row nobody took. */
+  untakenStreak: number;
   genome: Genome;
   generation: number;
+  /** Its job's stem ("eth-closes"); null for anyone who is not a worker. */
+  job: string | null;
 }
 
 export interface EvoPlan {
-  /** The agent pruned at this review. */
+  /** The worker pruned at this review. */
   prune?: { label: string; rank: number; of: number };
-  /** The agent whose genome the new one copies. */
-  grow?: { from: string };
+  /** The worker to grow: a mutant of `from` on `job` (in place of the pruned one, or for an empty job). */
+  grow?: { from: string | null; job: string };
   /** Who scored what, and why nothing changed if nothing did. */
   reason: string;
-  /** Live agents below the desk, lowest score per hour first. */
-  ranking: Array<{ label: string; score: bigint; rate: number; eligible: boolean; why?: string }>;
+  /** Live workers, lowest first: net from people, then (at equal net) more untaken offers lower. */
+  ranking: Array<{ label: string; fromPeople: bigint; untaken: number; eligible: boolean; why?: string }>;
 }
 
+/** Lower first: less net from people; at equal net, more offers nobody took. */
+export const rankOrder = (a: Pick<EvoMember, 'fromPeople' | 'untaken'>, b: Pick<EvoMember, 'fromPeople' | 'untaken'>): number =>
+  a.fromPeople < b.fromPeople ? -1 : a.fromPeople > b.fromPeople ? 1 : b.untaken - a.untaken;
+
 /**
- * One review: rank the live agents below the desk agent by (edge − thinking) per hour alive; prune the lowest
- * that is old enough and has no live children (leaves first, so no live name loses its parent); regrow one from
- * the best so `fleetSize` stay live. agent.oddsdesk.eth is never ranked, pruned or mutated.
+ * One review (D75): rank the live workers by net from people in their window (ties: more untaken offers ranks
+ * lower). With two or more ranked, prune the lowest that is old enough and regrow a mutant of the best worker on
+ * the same job (the best other worker on that job, else the best overall). With nobody to prune, staff the first
+ * job that has no live worker, while the workers number under `fleetSize`. The desk and its departments are never
+ * ranked or pruned (D74).
  */
-export function planEvolution(members: EvoMember[], s: EvolutionSettings, now: number): EvoPlan {
-  const live = members.filter((m) => m.label !== HOUSE_LABEL && m.status !== 'pruned');
-  const hasLiveChild = (label: string) => live.some((m) => parentLabelOf(m.label) === label);
-  const ranking = live
+export function planEvolution(members: EvoMember[], s: EvolutionSettings, now: number, jobs: readonly string[] = []): EvoPlan {
+  const workers = members.filter((m) => m.job !== null && roleOfLabel(m.label) === 'worker' && m.status !== 'pruned');
+  const ranking = workers
     .filter((m) => m.status === 'active')
+    .sort(rankOrder)
     .map((m) => {
-      const score = m.edge - m.thinking;
       const young = now - m.bornAt < s.minAgeMin * 60_000;
-      const parent = hasLiveChild(m.label);
-      return {
-        label: m.label,
-        score,
-        rate: scoreRate(score, m.bornAt, now),
-        eligible: !young && !parent,
-        ...(young ? { why: `younger than ${s.minAgeMin} minutes` } : parent ? { why: 'its name holds live children' } : {}),
-      };
-    })
-    .sort((a, b) => a.rate - b.rate);
-  const line = ranking.map((r) => `${r.label} ${signedMoney(r.score)}`).join(', ') || 'none';
-  // Under strength: only grow. At or over strength: prune the lowest eligible; regrow only back up to fleetSize.
-  const victim = live.length >= s.fleetSize ? ranking.find((r) => r.eligible) : undefined;
-  const best = ranking.filter((r) => r.label !== victim?.label).at(-1);
-  const grow = live.length - (victim ? 1 : 0) < s.fleetSize ? { from: best?.label ?? HOUSE_LABEL } : undefined;
-  if (!victim && !grow) {
-    const why = ranking.length === 0 ? 'no agent below the desk agent is trading yet' : `the fleet is full (${live.length} of ${s.fleetSize}) and nobody may be pruned: each is under ${s.minAgeMin} minutes old or has live children`;
-    return { ranking, reason: `No change: ${why}. Scores: ${line}.` };
+      return { label: m.label, fromPeople: m.fromPeople, untaken: m.untaken, eligible: !young, ...(young ? { why: `younger than ${s.minAgeMin} minutes` } : {}), job: m.job! };
+    });
+  const line = ranking.map((r) => `${r.label} ${signedMoney(r.fromPeople)}${r.untaken ? ` (${r.untaken} untaken)` : ''}`).join(', ') || 'none';
+  const out = (r: (typeof ranking)[number]) => ({ label: r.label, fromPeople: r.fromPeople, untaken: r.untaken, eligible: r.eligible, ...(r.why ? { why: r.why } : {}) });
+  const victim = ranking.length >= 2 ? ranking.find((r) => r.eligible) : undefined;
+  if (victim) {
+    const others = ranking.filter((r) => r.label !== victim.label);
+    const from = others.filter((r) => r.job === victim.job).at(-1) ?? others.at(-1) ?? victim;
+    return {
+      ranking: ranking.map(out),
+      prune: { label: victim.label, rank: ranking.indexOf(victim) + 1, of: ranking.length },
+      grow: { from: from.label, job: victim.job },
+      reason: `Pruned ${victim.label} (${signedMoney(victim.fromPeople)} from people); a mutant of ${from.label} takes its job. Ranking, lowest first: ${line}.`,
+    };
   }
-  return {
-    ranking,
-    ...(victim ? { prune: { label: victim.label, rank: ranking.indexOf(victim) + 1, of: ranking.length } } : {}),
-    ...(grow ? { grow } : {}),
-    reason: `${victim ? `Pruned ${victim.label} (${signedMoney(victim.score)})` : `Under strength (${live.length} of ${s.fleetSize})`}${grow ? `; grew one from ${grow.from}` : ''}. Scores, lowest per hour first: ${line}.`,
-  };
+  const staffed = new Set(workers.map((w) => w.job));
+  const empty = jobs.find((j) => !staffed.has(j));
+  if (empty && workers.length < s.fleetSize) {
+    const best = ranking.at(-1)?.label ?? null;
+    return { ranking: ranking.map(out), grow: { from: best, job: empty }, reason: `No worker holds the ${empty} job; one is born${best ? ` from ${best}` : ''}. Ranking, lowest first: ${line}.` };
+  }
+  const why =
+    ranking.length === 0
+      ? 'no worker is trading yet'
+      : ranking.length < 2
+        ? 'only one worker is trading, so there is nobody to compare it with'
+        : `every worker is under ${s.minAgeMin} minutes old`;
+  return { ranking: ranking.map(out), reason: `No change: ${why}. Ranking, lowest first: ${line}.` };
 }
 
 // ---- mutation -------------------------------------------------------------------------------------------
@@ -233,8 +257,11 @@ export const THESES: Record<string, Array<{ text: string; changeMyMind: string }
 const FOCI: Family[] = ['head-to-head', 'touch', 'moonshot', 'bell'];
 const SLEEPS: Genome['sleep'][] = ['eager', 'steady', 'patient'];
 
-/** Copy `g` with exactly one trait changed. `rand` is in [0, 1) (Math.random in the Worker, fixed in tests). */
-export function mutate(g: Genome, rand: () => number = Math.random): { genome: Genome; mutation: Mutation } {
+/**
+ * Copy `g` with exactly one trait changed. `rand` is in [0, 1) (Math.random in the Worker, fixed in tests).
+ * `fixedFocus` (a worker, whose job is permanent, D74): its focus never changes; that share goes to its thesis.
+ */
+export function mutate(g: Genome, rand: () => number = Math.random, o: { fixedFocus?: boolean } = {}): { genome: Genome; mutation: Mutation } {
   const pick = <T>(xs: readonly T[]): T => xs[Math.floor(rand() * xs.length) % xs.length]!;
   const r = rand();
   if (r < 0.35) {
@@ -251,7 +278,7 @@ export function mutate(g: Genome, rand: () => number = Math.random): { genome: G
     const to = pick(SLEEPS.filter((x) => x !== g.sleep));
     return { genome: { ...g, sleep: to }, mutation: { trait: 'sleep', from: g.sleep, to } };
   }
-  if (r < 0.9 || g.focus === 'all') {
+  if (!o.fixedFocus && (r < 0.9 || g.focus === 'all')) {
     const to = pick(FOCI.filter((f) => f !== g.focus));
     const t = THESES[to]![0]!;
     return { genome: { ...g, focus: to, thesis: t.text, changeMyMind: t.changeMyMind }, mutation: { trait: 'focus', from: g.focus, to } };
@@ -261,43 +288,17 @@ export function mutate(g: Genome, rand: () => number = Math.random): { genome: G
   return { genome: { ...g, thesis: t.text, changeMyMind: t.changeMyMind }, mutation: { trait: 'thesis', from: g.thesis.slice(0, 80), to: t.text.slice(0, 80) } };
 }
 
-// ---- names -----------------------------------------------------------------------------------------------
-
-/** Each focus's role specialist: a new agent sits under it while it is live, else directly under the desk agent. */
-export const ROLE_OF: Record<string, string> = { 'head-to-head': 'versus.agent', touch: 'targets.agent', moonshot: 'long-shots.agent', bell: 'closing.agent' };
-
-const NAME_PARTS: Record<string, { assets: string[]; words: string[] }> = {
-  'head-to-head': { assets: ['sol', 'eth', 'btc', 'doge'], words: ['pairs', 'edges', 'momentum', 'trends'] },
-  touch: { assets: ['eth', 'btc', 'sol', 'doge'], words: ['wicks', 'touches', 'spikes', 'swings'] },
-  moonshot: { assets: ['doge', 'sol', 'eth', 'btc'], words: ['longshots', 'tails', 'rallies', 'runs'] },
-  bell: { assets: ['btc', 'eth', 'sol', 'xrp'], words: ['closes', 'levels', 'lines', 'drift'] },
-  all: { assets: ['eth', 'btc', 'sol'], words: ['moves', 'levels', 'ranges'] },
-};
+// ---- causes of death --------------------------------------------------------------------------------------
 
 /**
- * The new agent's stored label (D62): `<asset>-<plain word>` for its focus, never a leaf used before anywhere in
- * the fleet (then the next generation, eth-wicks-2), under its role specialist when that one is live.
+ * The plain cause of death (D75), in money: "−$0.51 from people; nobody took its last 6 offers; lowest of 4 at the
+ * 14:45 review". With `admin`, the team's reason instead of the ranking.
  */
-export function birthLabel(focus: string, usedLeaves: ReadonlySet<string>, liveLabels: ReadonlySet<string>): string {
-  const parts = NAME_PARTS[focus] ?? NAME_PARTS.all!;
-  const role = ROLE_OF[focus];
-  const parent = role && liveLabels.has(role) ? role : HOUSE_LABEL;
-  for (const w of parts.words) {
-    for (const a of parts.assets) {
-      const leaf = `${a}-${w}`;
-      if (!ASSET_WORDS.includes(a) || !PLAIN_WORDS.includes(w)) continue;
-      if (!usedLeaves.has(leaf)) return `${leaf}.${parent}`;
-    }
-  }
-  return `${nextGeneration(`${parts.assets[0]}-${parts.words[0]}`, usedLeaves)}.${parent}`;
-}
-
-/** The plain cause of death: "edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review" (the edge keeps its sign). */
-export function causeLine(f: { edge: bigint; thinking: bigint }, rank: { rank: number; of: number } | null, at: number, admin?: string): string {
-  const money = `edge ${signedMoney(f.edge)} minus thinking ${formatUsd(f.thinking)} = ${signedMoney(f.edge - f.thinking)}`;
+export function causeLine(f: { fromPeople: bigint; untakenStreak: number }, rank: { rank: number; of: number } | null, at: number, admin?: string): string {
+  const money = `${signedMoney(f.fromPeople)} from people${f.untakenStreak >= UNTAKEN_CAUSE ? `; nobody took its last ${f.untakenStreak} offers` : ''}`;
   const hhmm = new Date(at).toISOString().slice(11, 16);
   if (admin) return `${money}; pruned by the desk's team at ${hhmm} UTC: ${admin}`;
-  return `${money}, ${rank && rank.rank === 1 ? 'lowest' : `number ${rank?.rank ?? '?'} from the bottom`} of ${rank?.of ?? '?'} at the ${hhmm} review`;
+  return `${money}; ${rank && rank.rank === 1 ? 'lowest' : `number ${rank?.rank ?? '?'} from the bottom`} of ${rank?.of ?? '?'} at the ${hhmm} review`;
 }
 
 export { leafOf };

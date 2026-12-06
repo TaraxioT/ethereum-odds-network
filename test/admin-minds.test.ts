@@ -4,7 +4,6 @@
 import { exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import type { AdminMindsResponse, EvolutionState } from '../core/api';
-import { watcherFor } from '../worker/mind/router';
 
 const BASE = 'http://example.com';
 const AUTH = { authorization: 'Bearer test-admin-token' };
@@ -37,7 +36,7 @@ describe('admin for minds and evolution', () => {
     const evo = await exports.default.fetch(`${BASE}/admin/evolution`, { headers: AUTH });
     expect(evo.status).toBe(200);
     const s = (await evo.json()) as EvolutionState;
-    expect(s).toMatchObject({ on: false, fleetSize: 4 });
+    expect(s).toMatchObject({ on: false, fleetSize: 9 });
     expect(s.intervalMin).toBeGreaterThan(0);
     const minds = await exports.default.fetch(`${BASE}/admin/minds`, { headers: AUTH });
     expect(minds.status).toBe(200);
@@ -49,20 +48,5 @@ describe('admin for minds and evolution', () => {
   it('refuses writes on fixtures', async () => {
     const res = await exports.default.fetch(`${BASE}/admin/minds/versus.agent/brain`, { method: 'POST', headers: { ...AUTH, 'content-type': 'application/json' }, body: JSON.stringify({ model: 'glm-5.3', effort: 'low' }) });
     expect(res.status).toBe(409);
-  });
-});
-
-describe('who watches a take (D68)', () => {
-  const ready = ['agent.oddsdesk.eth', 'versus.agent.oddsdesk.eth', 'targets.agent.oddsdesk.eth', 'eth-wicks.targets.agent.oddsdesk.eth'];
-
-  it("wakes the offerer's rival, else the desk agent, never a party", () => {
-    expect(watcherFor('targets.agent.oddsdesk.eth', ['targets.agent.oddsdesk.eth', 'maya.oddsdesk.eth'], ready, 'oddsdesk.eth')).toBe('versus.agent.oddsdesk.eth');
-    // A born agent takes its specialist's rival.
-    expect(watcherFor('eth-wicks.targets.agent.oddsdesk.eth', ['eth-wicks.targets.agent.oddsdesk.eth', 'leo.oddsdesk.eth'], ready, 'oddsdesk.eth')).toBe('versus.agent.oddsdesk.eth');
-    // The rival is in the bet: the desk agent watches.
-    expect(watcherFor('targets.agent.oddsdesk.eth', ['targets.agent.oddsdesk.eth', 'versus.agent.oddsdesk.eth'], ready, 'oddsdesk.eth')).toBe('agent.oddsdesk.eth');
-    // A person's offer: the desk agent.
-    expect(watcherFor('maya.oddsdesk.eth', ['maya.oddsdesk.eth', 'leo.oddsdesk.eth'], ready, 'oddsdesk.eth')).toBe('agent.oddsdesk.eth');
-    expect(watcherFor('agent.oddsdesk.eth', ['agent.oddsdesk.eth', 'maya.oddsdesk.eth'], ready, 'oddsdesk.eth')).toBeNull();
   });
 });

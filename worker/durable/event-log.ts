@@ -68,6 +68,16 @@ export class EventLog extends DurableObject<Env> {
       .map(toEnvelope);
   }
 
+  /** The newest events of the given types, newest first (obituaries and births for /api/obituaries, D71). */
+  latestOfTypes(types: EventType[], limit = 100): EventEnvelope[] {
+    if (types.length === 0) return [];
+    const n = Math.max(1, Math.min(MAX_LIST, Math.floor(limit)));
+    return this.ctx.storage.sql
+      .exec<Row>(`SELECT seq, ts, type, data FROM events WHERE type IN (${types.map(() => '?').join(', ')}) ORDER BY seq DESC LIMIT ?`, ...types, n)
+      .toArray()
+      .map(toEnvelope);
+  }
+
   latestSeq(): number {
     return this.ctx.storage.sql.exec<{ seq: number }>('SELECT COALESCE(MAX(seq), 0) AS seq FROM events').one().seq;
   }

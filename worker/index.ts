@@ -40,6 +40,8 @@ import { authorizeGet, authorizePost } from './oauth/authorize';
 import { PRM_PREFIX, agentMetadataPath, bypassProvider, oauthOrigin, providerFor } from './oauth/provider';
 import { handleAgentMcp } from './mcp/agent';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
+import { getTree } from './tree';
+import { getObituaries } from './obituaries';
 
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
@@ -104,6 +106,9 @@ const routes: Route[] = [
   route('POST', '/api/agents/:name/mention', (req, env, _ctx, p) => postMention(req, env, decodeURIComponent(p.name!))),
   route('GET', '/api/callouts', (req, env) => getCallouts(env, new URL(req.url))),
   route('GET', '/api/lineage', (_req, env, ctx) => getLineage(env, ctx)),
+  // D71: the whole namespace as ENS holds it, and every pruned agent's obituary (from the event log).
+  route('GET', '/api/tree', (_req, env, ctx) => getTree(env, ctx)),
+  route('GET', '/api/obituaries', (req, env, ctx) => getObituaries(req, env, ctx)),
   route('POST', '/admin/minds/:name/poke', (req, env, _ctx, p) => pokeMind(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => (isLive(env) ? liveFundAgent : fundAgent)(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/tokens', (req, env) => issueApiToken(req, env)),

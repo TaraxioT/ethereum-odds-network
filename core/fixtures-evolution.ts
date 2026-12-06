@@ -59,6 +59,9 @@ export const FIXTURE_FITNESS: Record<string, { edge: number; thinking: number; t
   targets: { edge: 1_800_000, thinking: 540_000, taken: 5, wakes: 41 },
   'long-shots': { edge: 350_000, thinking: 90_000, taken: 2, wakes: 29 },
   closing: { edge: 600_000, thinking: 70_000, taken: 2, wakes: 33 },
+  // Outside the starting five: momentum (pruned in the history) and sol-steady (regrown in its place).
+  momentum: { edge: 210_000, thinking: 640_000, taken: 3, wakes: 52 },
+  'sol-steady': { edge: 420_000, thinking: 60_000, taken: 2, wakes: 19 },
 };
 
 /** A fixture agent's genome: its own, else its parent's (a child copies its parent). */
@@ -70,4 +73,35 @@ export function fixtureFitness(label: string, net: string): Fitness | undefined 
   const f = FIXTURE_FITNESS[label];
   if (!f) return undefined;
   return { edgeCaptured: String(f.edge), thinkingSpent: String(f.thinking), score: String(f.edge - f.thinking), net, taken: f.taken, wakes: f.wakes };
+}
+
+// ---- D67 history and the fixture review's obituaries and births (D71 pages) --------------------------
+
+/** momentum (pruned 3 hours before the fixture `now`): a trend follower the desk spawned, generation 1. */
+export const MOMENTUM_GENOME: Genome = {
+  model: 'claude-haiku-5-5',
+  effort: 'medium',
+  edgeCents: 3,
+  focus: 'head-to-head',
+  thesis: 'Trends over the last hour continue into the next one.',
+  changeMyMind: 'If following the last hour loses 7 of 12 settled bets.',
+  sleep: 'eager',
+};
+
+/** Last words, in each agent's own voice, for the fixture review's obituaries (under 200 characters). */
+export const FIXTURE_LAST_WORDS: Record<string, string> = {
+  versus: 'The steadier side was the value side. Somebody else will have to collect on it now.',
+  targets: 'Quiet never lasts. Neither did I.',
+  'long-shots': 'Far lines do land. Not often enough, and not while I was paying for every look.',
+  closing: 'The drift was real. It just was not worth what I spent finding it.',
+  momentum: 'The trend was my friend for an hour at a time. Twelve bets was too long a friendship.',
+  'sol-steady': 'I priced the quiet better than my parent did. The board did not stay quiet long enough to prove it.',
+};
+
+/** An agent's last words: its own line, else one built from its thesis. */
+export function lastWordsFor(label: string, genome: Genome): string {
+  const own = FIXTURE_LAST_WORDS[label.replace(/-\d+$/, '')];
+  if (own) return own;
+  const thesis = genome.thesis.replace(/\.$/, '');
+  return `I still think ${thesis.charAt(0).toLowerCase()}${thesis.slice(1)}. The next one can prove it.`.slice(0, 199);
 }

@@ -4,7 +4,8 @@
 // your agent" (API token, a name, a wallet, funding). Every write appends
 // events to the same log, so the board and the fleet react over the WebSocket.
 
-import { FIXTURE_GENOMES, fixtureFitness, fixtureGenome } from '../core/fixtures-evolution';
+import { FIXTURE_GENOMES, fixtureFitness, fixtureGenome, lastWordsFor } from '../core/fixtures-evolution';
+import { BRAIN_POOL, brainLabel, type Birth, type Fitness, type Genome, type Mutation, type Obituary } from '../core/genome';
 import type {
   AgentResponse,
   ClaimAgentRequest,
@@ -20,8 +21,8 @@ import type {
   ReactResponse,
   TokenResponse,
 } from '../core/api';
-import { shortName } from '../core/describe';
-import { buildFixtureMinds, fixtureAddress, fixtureEnsRecords, fixtureErc8004, fixtureName, fixtureRecordWriters, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
+import { describeClaim, shortName } from '../core/describe';
+import { buildFixtureMinds, fakeTx, fixtureAddress, fixtureEnsRecords, fixtureErc8004, fixtureName, fixtureRecordWriters, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
 import { formatUsd, toBigUnits, toUnitsString, usd } from '../core/money';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL } from '../core/network';
 import { agentOf, type BroughtAgent } from '../core/social';
@@ -75,19 +76,45 @@ function settingsOf(state: BookState, name: string): string | undefined {
 
 // ---- profiles ----------------------------------------------------------------
 
+/** A fixtures name's profile basics and its ENS records, as getProfile serves them (also read by the tree, D71). */
+export function fixtureNameRecords(state: BookState, name: string) {
+  const summary = state.people[name];
+  if (!summary) return null;
+  const base = state.fixtures.profiles.find((p) => p.name === name);
+  const member = state.social.fleet.get(name);
+  const brought = state.social.brought.get(name);
+  const address = brought?.address ?? base?.address ?? fixtureAddress(name);
+  const description = base?.description ?? (member ? `Specialist for ${member.topic}.` : brought ? `${labelOf(brought.owner)}'s agent, brought over MCP.` : undefined);
+  // Children the agents' minds spawned (the fixture lineage) carry their parent and thesis on ENS.
+  const node = buildFixtureMinds(state.now).lineage.find((l) => l.name === name && l.parent);
+  const parent = member?.parent ?? node?.parent ?? null;
+  const settings = settingsOf(state, name);
+  const records = fixtureEnsRecords(
+    {
+      name,
+      kind: summary.kind,
+      address,
+      record: summary.record,
+      ...(description ? { description } : {}),
+      ...(parent ? { parent } : {}),
+      ...(settings ? { settings } : {}),
+      ...(brought ? { owner: brought.owner } : {}),
+      ...(node?.thesis ? { thesis: node.thesis } : {}),
+    },
+    state.now,
+  );
+  return { summary, base, member, brought, address, description, parent, records };
+}
+
 /** GET /api/profiles/:name */
 export function getProfile(request: Request, env: Env, name: string): Promise<Response> {
   if (env.DATA === 'live') return liveProfile(env, name);
   return run(env, async () => {
     const state = await loadBook(env);
-    const summary = state.people[name];
-    if (!summary) return error(404, `no profile ${name}`);
-    const base = state.fixtures.profiles.find((p) => p.name === name);
-    const member = state.social.fleet.get(name);
-    const brought = state.social.brought.get(name);
+    const found = fixtureNameRecords(state, name);
+    if (!found) return error(404, `no profile ${name}`);
+    const { summary, base, member, brought, address, description, parent, records } = found;
     const inFleet = name === HOUSE || member !== undefined;
-    const address = brought?.address ?? base?.address ?? fixtureAddress(name);
-    const description = base?.description ?? (member ? `Specialist for ${member.topic}.` : brought ? `${labelOf(brought.owner)}'s agent, brought over MCP.` : undefined);
     const followers = [...(state.social.followers.get(name) ?? [])];
     const following = [...(state.social.following.get(name) ?? [])];
     const viewer = sessionUser(request, env);
@@ -102,24 +129,6 @@ export function getProfile(request: Request, env: Env, name: string): Promise<Re
       ...(base?.endpoints ? { endpoints: base.endpoints } : {}),
       ...(base?.accounts ? { accounts: base.accounts } : {}),
     };
-    // Children the agents' minds spawned (the fixture lineage) carry their parent and thesis on ENS.
-    const node = buildFixtureMinds(state.now).lineage.find((l) => l.name === name && l.parent);
-    const parent = member?.parent ?? node?.parent ?? null;
-    const settings = settingsOf(state, name);
-    const records = fixtureEnsRecords(
-      {
-        name,
-        kind: summary.kind,
-        address,
-        record: summary.record,
-        ...(description ? { description } : {}),
-        ...(parent ? { parent } : {}),
-        ...(settings ? { settings } : {}),
-        ...(brought ? { owner: brought.owner } : {}),
-        ...(node?.thesis ? { thesis: node.thesis } : {}),
-      },
-      state.now,
-    );
     const offers = [...state.book.offers.values()].filter((o) => o.offerer.ensName === name && openNow(o, state.now)).sort((a, b) => a.deadline - b.deadline);
     const order = (b: Bet) => (b.status === 'live' ? b.deadline : Number.MAX_SAFE_INTEGER - b.deadline);
     const bets = [...state.book.bets.values()].filter((b) => b.offer.offerer.ensName === name || b.taker.ensName === name).sort((a, b) => order(a) - order(b));
@@ -188,7 +197,7 @@ export function react(request: Request, env: Env, id: string): Promise<Response>
 
 // ---- the fleet -----------------------------------------------------------------
 
-function fleetAgent(state: BookState, name: string): FleetAgent {
+function fleetAgent(state: BookState, name: string, lives = fixtureLives(state)): FleetAgent {
   const m = state.social.fleet.get(name);
   const rec = recordOf(state, name);
   const status = fleetStatus(state, name) ?? 'active';
@@ -208,16 +217,45 @@ function fleetAgent(state: BookState, name: string): FleetAgent {
     ...(m?.pruneReason ? { reason: m.pruneReason } : m?.spawnReason ? { reason: m.spawnReason } : {}),
     // A pruned specialist's name is not renewed: it still resolves until its one-day lease ends.
     ...(name === HOUSE ? {} : fleetLease(m?.prunedAt ?? null, m?.spawnedAt ?? state.now, state.now)),
-    ...fixtureTraits(name, m?.parent ?? null, rec.net),
+    ...fixtureTraits(name, m?.parent ?? null, rec.net, lives.get(name)),
   };
 }
 
-/** D67 on fixtures: genome, generation and fitness from core/fixtures-evolution.ts (label = first label of the name). */
-function fixtureTraits(name: string, parent: string | null, net: string): Pick<FleetAgent, 'genome' | 'generation' | 'fitness'> {
+/** D67 on fixtures: each agent's birth and obituary, from the log (`agent.spawned.birth`, `agent.pruned.obituary`). */
+export function fixtureLives(state: BookState): Map<string, { birth?: Birth; obituary?: Obituary }> {
+  const out = new Map<string, { birth?: Birth; obituary?: Obituary }>();
+  for (const e of state.events) {
+    if (e.type === 'agent.spawned' && e.data.birth) out.set(e.data.agent, { ...out.get(e.data.agent), birth: e.data.birth });
+    if (e.type === 'agent.pruned' && e.data.obituary) out.set(e.data.agent, { ...out.get(e.data.agent), obituary: e.data.obituary });
+  }
+  return out;
+}
+
+/** A newborn's fitness: nothing captured, nothing spent yet. */
+const blankFitness = (net: string): Fitness => ({ edgeCaptured: '0', thinkingSpent: '0', score: '0', net, taken: 0, wakes: 0 });
+
+/**
+ * D67 on fixtures: genome, generation, fitness, birth and obituary. A regrown agent's genome and generation come
+ * from its birth; a pruned one's from its obituary; otherwise from core/fixtures-evolution.ts (first label).
+ */
+function fixtureTraits(
+  name: string,
+  parent: string | null,
+  net: string,
+  life: { birth?: Birth; obituary?: Obituary } = {},
+): Pick<FleetAgent, 'genome' | 'generation' | 'fitness' | 'birth' | 'obituary' | 'address' | 'resolver'> {
   const label = name.split('.')[0]!;
-  const genome = fixtureGenome(label, parent ? parent.split('.')[0] : null);
-  const fitness = fixtureFitness(label, net);
-  return { ...(genome ? { genome, generation: FIXTURE_GENOMES[label] ? 0 : 1 } : {}), ...(fitness ? { fitness } : {}) };
+  const genome = life.birth?.genome ?? life.obituary?.genome ?? fixtureGenome(label, parent ? parent.split('.')[0] : null);
+  const generation = life.birth?.generation ?? life.obituary?.generation ?? (FIXTURE_GENOMES[label] ? 0 : 1);
+  const fitness = life.obituary?.fitness ?? fixtureFitness(label, net) ?? (life.birth ? blankFitness(net) : undefined);
+  return {
+    ...(genome ? { genome, generation } : {}),
+    ...(fitness ? { fitness } : {}),
+    ...(life.birth ? { birth: life.birth } : {}),
+    ...(life.obituary ? { obituary: life.obituary } : {}),
+    address: fixtureAddress(name),
+    resolver: fixtureResolver(name),
+  };
 }
 
 /** Fixtures: specialists hold one-day leases, renewed while they earn; a pruned one is left to expire. */
@@ -239,6 +277,12 @@ function fleetOrder(state: BookState): string[] {
   return out;
 }
 
+/** The fleet in DATA=fixtures, parent before child (GET /api/fleet, the tree, the obituaries). */
+export function fixtureFleet(state: BookState): FleetAgent[] {
+  const lives = fixtureLives(state);
+  return fleetOrder(state).map((n) => fleetAgent(state, n, lives));
+}
+
 /** GET /api/fleet */
 export function getFleet(env: Env): Promise<Response> {
   return run(env, async () => {
@@ -246,7 +290,7 @@ export function getFleet(env: Env): Promise<Response> {
     const body: FleetResponse = {
       now: state.now,
       latestSeq: state.book.latestSeq,
-      agents: fleetOrder(state).map((n) => fleetAgent(state, n)),
+      agents: fixtureFleet(state),
       bar: FLEET_BAR,
       rule: FLEET_RULE,
     };
@@ -254,18 +298,76 @@ export function getFleet(env: Env): Promise<Response> {
   });
 }
 
+/** "+$0.26", "-$0.51": a score or net with its sign. */
+const signed = (units: bigint): string => (units > 0n ? `+${formatUsd(units)}` : formatUsd(units));
+
+/** The best thing a fixture agent did: its biggest winning pot, in money words. */
+function bestMomentOf(state: BookState, name: string): string | undefined {
+  let best: { pot: bigint; claim: string } | null = null;
+  for (const b of state.book.bets.values()) {
+    if (b.status !== 'settled' || !b.outcome) continue;
+    const side = b.offer.offerer.ensName === name ? 'offerer' : b.taker.ensName === name ? 'taker' : null;
+    if (!side || b.outcome !== side) continue;
+    const pot = toBigUnits(b.offer.offererStake) + toBigUnits(b.offer.takerStake);
+    if (!best || pot > best.pot) best = { pot, claim: describeClaim(b.offer.params) };
+  }
+  return best ? `won the ${formatUsd(best.pot)} pot on "${best.claim}"` : undefined;
+}
+
+/** The obituary the fixture review writes when it prunes `name` (D67). */
+export function fixtureObituary(state: BookState, name: string, cause: string, liveCount: number): Obituary {
+  const m = state.social.fleet.get(name);
+  const rec = recordOf(state, name);
+  const life = fixtureLives(state).get(name) ?? {};
+  const traits = fixtureTraits(name, m?.parent ?? null, rec.net, life);
+  const genome: Genome = traits.genome ?? FIXTURE_GENOMES.agent!;
+  const fitness = traits.fitness ?? blankFitness(rec.net);
+  const best = bestMomentOf(state, name);
+  return {
+    agent: name,
+    parent: m?.parent ?? null,
+    generation: traits.generation ?? 1,
+    genome,
+    bornAt: m?.spawnedAt ?? state.now,
+    diedAt: state.now,
+    fitness,
+    record: { won: rec.won, lost: rec.lost },
+    cause: `${cause} Edge ${formatUsd(fitness.edgeCaptured)} minus thinking ${formatUsd(fitness.thinkingSpent)} = ${signed(toBigUnits(fitness.score))}, one of ${liveCount} at the review.`,
+    lastWords: lastWordsFor(labelOf(name), genome),
+    ...(best ? { bestMoment: best } : {}),
+    txHash: fakeTx(`prune:${name}`),
+  };
+}
+
+/**
+ * One trait changed per generation (D67), alternating by how many agents this review has regrown since the
+ * fixtures were seeded: first the edge (two cents sharper for a winner, two looser for a loser, kept to 3-12),
+ * then the model (the next brain in BRAIN_POOL).
+ */
+export function fixtureMutation(parent: Genome, nth: number, winning: boolean): { genome: Genome; mutation: Mutation } {
+  if (nth % 2 === 0) {
+    const to = Math.min(12, Math.max(3, parent.edgeCents + (winning ? -2 : 2)));
+    return { genome: { ...parent, edgeCents: to }, mutation: { trait: 'edgeCents', from: `${parent.edgeCents}¢`, to: `${to}¢` } };
+  }
+  const at = BRAIN_POOL.findIndex((b) => b.model === parent.model && b.effort === parent.effort);
+  const next = BRAIN_POOL[(at + 1) % BRAIN_POOL.length]!;
+  return { genome: { ...parent, model: next.model, effort: next.effort }, mutation: { trait: 'model', from: brainLabel(parent), to: brainLabel(next) } };
+}
+
 /**
  * One deterministic step of the house agent's review, in a cycle of three:
  * spawn a specialist for the family with demand and none, prune the worst one
- * below the keep line, then copy the best one with one setting changed.
+ * below the keep line (with its obituary), then copy the best one with one
+ * trait changed (with its birth: genome, generation, the mutation, who it replaces).
  */
 export function fleetTick(state: BookState): { events: Timed[]; action: 'spawned' | 'pruned'; agent: string; reason: string } {
   const { social, book, now } = state;
-  const step = state.events.filter((e) => (e.type === 'agent.spawned' || e.type === 'agent.pruned') && e.ts > state.anchor).length % 3;
+  const sinceSeed = state.events.filter((e) => (e.type === 'agent.spawned' || e.type === 'agent.pruned') && e.ts > state.anchor);
+  const step = sinceSeed.length % 3;
   const live = [...social.fleet.values()].filter((m) => m.prunedAt === undefined);
-  const spawn = (agent: string, parent: string, topic: string, settings: string, reason: string) => ({
+  const spawn = (agent: string, parent: string, topic: string, settings: string, reason: string, birth?: Birth) => ({
     events: [
-      { type: 'agent.spawned', data: { agent, parent, topic, settings, reason } },
+      { type: 'agent.spawned', data: { agent, parent, topic, settings, reason, ...(birth ? { birth } : {}) } },
       { type: 'agent.action', data: { agent: HOUSE, action: `spawned ${agent}`, reason } },
       { type: 'follow', data: { from: HOUSE, to: agent } },
     ] as Timed[],
@@ -282,12 +384,13 @@ export function fleetTick(state: BookState): { events: Timed[]; action: 'spawned
     if (worst) {
       const rec = recordOf(state, worst.name);
       const reason = `Net ${formatUsd(rec.net)} over ${rec.won + rec.lost} bets; below the keep line. Name not renewed; ${formatUsd(usd(fundingOf(worst.name)) + toBigUnits(rec.net) > 0n ? usd(fundingOf(worst.name)) + toBigUnits(rec.net) : 0n)} back to the treasury.`;
+      const obituary = fixtureObituary(state, worst.name, `Net ${formatUsd(rec.net)} over ${rec.won + rec.lost} settled bets, below the keep line.`, live.length + 1);
       const cancels: Timed[] = [...book.offers.values()]
         .filter((o) => o.offerer.ensName === worst.name && openNow(o, now))
         .map((o) => ({ type: 'offer.cancelled', data: { offerId: o.id, by: HOUSE } }));
       return {
         events: [
-          { type: 'agent.pruned', data: { agent: worst.name, reason } },
+          { type: 'agent.pruned', data: { agent: worst.name, reason, obituary } },
           { type: 'agent.action', data: { agent: HOUSE, action: `pruned ${worst.name}`, reason } },
           ...cancels,
         ],
@@ -306,7 +409,7 @@ export function fleetTick(state: BookState): { events: Timed[]; action: 'spawned
     }
   }
 
-  // Copy the best specialist with one setting changed: one point less margin.
+  // Copy the best specialist with one trait changed (D67): the edge (its margin, one point) or its model.
   const best = live
     .filter((m) => !belowBar(recordOf(state, m.name)))
     .sort((a, b) => (toBigUnits(recordOf(state, b.name).net) > toBigUnits(recordOf(state, a.name).net) ? 1 : -1))[0];
@@ -314,17 +417,38 @@ export function fleetTick(state: BookState): { events: Timed[]; action: 'spawned
   const base = labelOf(parent.name).replace(/-\d+$/, '');
   let n = 2;
   while (used(`${base}-${n}`)) n++;
+  const rec = recordOf(state, parent.name);
+  const lives = fixtureLives(state);
+  const parentTraits = fixtureTraits(parent.name, social.fleet.get(parent.name)?.parent ?? null, rec.net, lives.get(parent.name));
+  const parentGenome = parentTraits.genome ?? FIXTURE_GENOMES.agent!;
+  const nth = sinceSeed.filter((e) => e.type === 'agent.spawned' && e.data.birth).length;
+  const { genome, mutation } = fixtureMutation(parentGenome, nth, toBigUnits(rec.net) >= 0n);
   const settings = parent.settings ?? '';
   const margin = Number(/margin=(\d+)%/.exec(settings)?.[1] ?? 4);
   const nextMargin = margin > 1 ? margin - 1 : margin + 1;
-  const changed = settings.includes('margin=') ? settings.replace(/margin=\d+%/, `margin=${nextMargin}%`) : `${settings}; margin=${nextMargin}%`;
-  const rec = recordOf(state, parent.name);
+  const edge = mutation.trait === 'edgeCents';
+  const changed = !edge ? settings : settings.includes('margin=') ? settings.replace(/margin=\d+%/, `margin=${nextMargin}%`) : `${settings}; margin=${nextMargin}%`;
+  // The most recent prune nobody has replaced yet: this birth takes its place.
+  const replaced = new Set([...lives.values()].map((l) => l.birth?.replaces).filter(Boolean));
+  const replaces = [...social.fleet.values()]
+    .filter((m) => m.prunedAt !== undefined && !replaced.has(m.name) && !lives.get(m.name)?.obituary?.successor)
+    .sort((a, b) => b.prunedAt! - a.prunedAt!)[0]?.name;
+  const birth: Birth = {
+    generation: (parentTraits.generation ?? 0) + 1,
+    genome,
+    inheritedFrom: parent.name,
+    mutation,
+    ...(replaces ? { replaces } : {}),
+  };
   return spawn(
     fixtureName(`${base}-${n}`),
     parent.name,
     parent.topic,
     changed,
-    `Copy of ${labelOf(parent.name)}, the best record (net ${formatUsd(rec.net)}), with margin ${nextMargin}% instead of ${margin}%.`,
+    edge
+      ? `Copy of ${labelOf(parent.name)}, the best record (net ${formatUsd(rec.net)}), with margin ${nextMargin}% instead of ${margin}%.`
+      : `Copy of ${labelOf(parent.name)}, the best record (net ${formatUsd(rec.net)}), with one trait changed: model ${mutation.from} → ${mutation.to}.`,
+    birth,
   );
 }
 

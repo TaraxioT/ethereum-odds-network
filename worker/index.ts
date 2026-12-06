@@ -46,6 +46,7 @@ import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 import { getTree, liveTree } from './tree';
 import { logStore, refreshSnapshot } from './snapshot';
 import { readTitles } from './names/titles';
+import { adminBackfillTakers, adminMigrateResolvers } from './names/migrate-route';
 import { getObituaries } from './obituaries';
 import { adminCups, getCup, getCups } from './cups/routes';
 import { getCupMe, postCupJoin } from './cups/join';
@@ -191,6 +192,10 @@ const routes: Route[] = [
       return error(409, String(err instanceof Error ? err.message : err).slice(0, 300));
     }
   }),
+  // D84: every live name to a fresh resolver where the hook that writes both sides holds odds-record; then the
+  // takers' side of bets settled before the switch.
+  route('POST', '/admin/names/migrate-resolvers', (req, env) => adminMigrateResolvers(req, env)),
+  route('POST', '/admin/names/backfill-takers', (req, env) => adminBackfillTakers(req, env)),
   route('POST', '/admin/wallets', async (req, env) => {
     if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
     if (env.DATA !== 'live') return error(409, 'wallets are only for DATA=live');

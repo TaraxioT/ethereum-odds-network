@@ -9,13 +9,17 @@ import {IOddsBook} from "../src/interfaces/IOddsBook.sol";
 import {Outcome} from "../src/interfaces/ISettlementSource.sol";
 import {EnsRecordHook, IPriorRecords} from "../src/hooks/EnsRecordHook.sol";
 import {IRecordHook} from "../src/interfaces/IRecordHook.sol";
-import {Titles} from "../src/titles/Titles.sol";
+import {Titles, ITitlesPrior} from "../src/titles/Titles.sol";
 import {IEnsRegistryV2, IEnsResolverV2} from "../src/interfaces/IEnsV2.sol";
 import {MockResolver, MockEnsRegistry, MockAddrResolver} from "./mocks/Mocks.sol";
 
 contract FixedPrior is IPriorRecords {
     function records(address) external pure returns (uint32, uint32, uint32, uint32, int128) {
         return (10, 6, 3, 1, int128(4_500_000));
+    }
+
+    function linkOf(address) external pure returns (address, bytes memory) {
+        return (address(0), "");
     }
 }
 
@@ -51,7 +55,8 @@ contract TitlesTest is Base {
             IEnsRegistryV2(address(hallReg)),
             IEnsResolverV2(address(hallRes)),
             "title.odds-zzcvgh.eth",
-            "hall.odds-zzcvgh.eth"
+            "hall.odds-zzcvgh.eth",
+            ITitlesPrior(address(0))
         );
         titleReg.setRoot(address(titles), true);
         hallReg.setRoot(address(titles), true);
@@ -288,9 +293,15 @@ contract TitlesTest is Base {
         titles.createTitle("eth-close-2", "dup", address(atTime), ETH, 1 days, 5);
         vm.expectRevert(Titles.BadLabel.selector);
         titles.createTitle("Bad.Label", "x", address(atTime), BTC, 1 days, 5);
-        vm.expectRevert(Titles.HookAlreadySet.selector);
-        titles.setHook(address(1));
+        vm.expectRevert(Titles.ZeroAddress.selector);
+        titles.setHook(address(0));
         vm.stopPrank();
+        // D84: the owner can hand the hook over (a new record hook replaces the old one); nobody else can.
+        vm.expectRevert();
+        titles.setHook(address(1));
+        vm.prank(owner);
+        titles.setHook(address(1));
+        assertEq(titles.hook(), address(1));
     }
 
     function test_title_failureNeverBlocksTheRecord() public {

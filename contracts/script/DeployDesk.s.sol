@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {Script, console2} from "forge-std/Script.sol";
 
 import {EnsRecordHook, IPriorRecords} from "../src/hooks/EnsRecordHook.sol";
-import {Titles} from "../src/titles/Titles.sol";
+import {Titles, ITitlesPrior} from "../src/titles/Titles.sol";
 import {IEnsRegistryV2, IEnsResolverV2} from "../src/interfaces/IEnsV2.sol";
 
 interface IDeskFactory {
@@ -100,7 +100,8 @@ contract DeployDesk is Script {
             IEnsRegistryV2(hallReg),
             IEnsResolverV2(hallRes),
             titleSuffix,
-            hallSuffix
+            hallSuffix,
+            ITitlesPrior(address(0))
         );
         IDeskEac(titleReg).grantRootRoles(REG_REGISTRAR | REG_RENEW, address(titles));
         IDeskEac(titleReg).revokeRootRoles(REG_TEMP, deployer);

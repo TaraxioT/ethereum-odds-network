@@ -11,7 +11,7 @@ import {PythAtTimeSource} from "../src/sources/PythAtTimeSource.sol";
 import {PythTouchSource} from "../src/sources/PythTouchSource.sol";
 import {EnsRecordHook, IPriorRecords} from "../src/hooks/EnsRecordHook.sol";
 import {IRecordHook} from "../src/interfaces/IRecordHook.sol";
-import {Titles} from "../src/titles/Titles.sol";
+import {Titles, ITitlesPrior} from "../src/titles/Titles.sol";
 import {IEnsRegistryV2, IEnsResolverV2} from "../src/interfaces/IEnsV2.sol";
 
 interface IVerifiableFactory {
@@ -132,7 +132,8 @@ contract DeployTitles is Script {
             IEnsRegistryV2(hallReg),
             IEnsResolverV2(hallRes),
             titleSuffix,
-            hallSuffix
+            hallSuffix,
+            ITitlesPrior(address(0))
         );
         IEac(titleReg).grantRootRoles(REG_REGISTRAR | REG_RENEW, address(titles));
         IEac(titleReg).revokeRootRoles(REG_TEMP, deployer);

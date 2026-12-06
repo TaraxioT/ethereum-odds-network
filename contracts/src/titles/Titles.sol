@@ -9,6 +9,34 @@ import {IEnsRegistryV2, IEnsResolverV2} from "../interfaces/IEnsV2.sol";
 import {ITitles, INameBook} from "../interfaces/ITitles.sol";
 import {Outcome} from "../interfaces/ISettlementSource.sol";
 
+/// @notice The Titles contract this one replaces: its titles, holders and Hall are imported once (D84).
+interface ITitlesPrior {
+    struct Entry {
+        string label;
+        string topic;
+        address source;
+        bytes32 feedId;
+        uint64 lease;
+        uint8 crownAt;
+        address holder;
+        uint32 defences;
+        bool crowned;
+        uint32 champions;
+    }
+
+    function titleCount() external view returns (uint256);
+    function titleIds(uint256 i) external view returns (bytes32);
+    function getTitle(bytes32 id) external view returns (Entry memory);
+    function status(bytes32 id) external view returns (address holder, uint64 expiry, bool held);
+    function HALL_RESOLVER() external view returns (address);
+    function hallSuffix() external view returns (string memory);
+}
+
+/// @notice ENSv2 PermissionedResolver's read path (ENSIP-10 style): `data` is a profile call such as text(node, key).
+interface IResolveView {
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
+}
+
 /// @title Titles
 /// @notice Titles are leased ENS names that expire unless their holder defends them, e.g.
 /// `eth-touch.title.odds-zzcvgh.eth`. Champions are permanent names in the Hall, e.g.
@@ -25,8 +53,10 @@ import {Outcome} from "../interfaces/ISettlementSource.sol";
 /// registry (its own UserRegistry, so root renew covers titles only) and root ROLE_REGISTRAR on the hall registry,
 /// where names are registered with the maximum expiry and nobody holds unregister, renew, resolver or upgrade
 /// roles. On the title and hall resolvers it holds per-key setter roles only (addr, holder, defences, topic,
-/// class, citation). The name tokens stay with this contract. The owner can add titles and wire the hook once;
-/// it can never pick a holder.
+/// class, citation). The name tokens stay with this contract. The owner can add titles and hand the hook over (a
+/// new record hook replaces the old one, D84); it can never pick a holder. `PRIOR` is the Titles contract this one
+/// replaces: `importTitles` copies its titles, holders, leases, defences and Hall entries once, from its own state
+/// and its Hall resolver, so nothing here is chosen by the owner.
 contract Titles is ITitles, Ownable2Step, ERC1155Holder {
     using Strings for uint256;
     using Strings for address;
@@ -51,6 +81,8 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
     IEnsResolverV2 public immutable TITLE_RESOLVER;
     IEnsRegistryV2 public immutable HALL_REGISTRY;
     IEnsResolverV2 public immutable HALL_RESOLVER;
+    /// @notice The Titles contract this one replaces (0 if none).
+    ITitlesPrior public immutable PRIOR;
 
     /// @notice "title.odds-zzcvgh.eth" and "hall.odds-zzcvgh.eth", dotted and in DNS wire format.
     string public titleSuffix;
@@ -58,7 +90,7 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
     bytes internal _titleSuffixDns;
     bytes internal _hallSuffixDns;
 
-    /// @notice The record hook: the only caller of `onBet`. Set once.
+    /// @notice The record hook: the only caller of `onBet`. The owner hands it over when the hook is replaced.
     address public hook;
 
     mapping(bytes32 id => Title) internal _titles;
@@ -77,9 +109,14 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
         bytes32 indexed id, string hallLabel, address indexed holder, uint32 defences, string citation
     );
     event HookSet(address indexed hook);
+    /// @notice A title copied from PRIOR: its holder (0 when vacant there), defences and lease end.
+    event TitleImported(bytes32 indexed id, address indexed holder, uint32 defences, uint64 expiry);
+    /// @notice A Hall entry copied from PRIOR's Hall.
+    event ChampionImported(bytes32 indexed id, string hallLabel, address indexed holder, string citation);
+    event ChampionImportFailed(bytes32 indexed id, string hallLabel);
 
     error OnlyHook();
-    error HookAlreadySet();
+    error NoPrior();
     error ZeroAddress();
     error BadLabel();
     error TitleExists();
@@ -95,7 +132,8 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
         IEnsRegistryV2 hallRegistry,
         IEnsResolverV2 hallResolver,
         string memory titleSuffix_,
-        string memory hallSuffix_
+        string memory hallSuffix_,
+        ITitlesPrior prior
     ) Ownable(owner_) {
         if (
             address(titleRegistry) == address(0) || address(titleResolver) == address(0)
@@ -105,6 +143,7 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
         TITLE_RESOLVER = titleResolver;
         HALL_REGISTRY = hallRegistry;
         HALL_RESOLVER = hallResolver;
+        PRIOR = prior;
         titleSuffix = titleSuffix_;
         hallSuffix = hallSuffix_;
         _titleSuffixDns = _dns(titleSuffix_);
@@ -113,11 +152,25 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
 
     // ---------------------------------------------------------------- owner
 
+    /// @notice Wires (or hands over) the record hook. A hook replaced at the book must be replaced here too.
     function setHook(address hook_) external onlyOwner {
-        if (hook != address(0)) revert HookAlreadySet();
         if (hook_ == address(0)) revert ZeroAddress();
         hook = hook_;
         emit HookSet(hook_);
+    }
+
+    /// @notice Copies every title PRIOR has that is not here yet: its terms, and when it is held there, its holder,
+    /// defences and lease end (registered here with the same expiry), plus its Hall entries. Run once at the cut-over
+    /// to a new hook, right after the book points at it. Re-running skips titles already imported.
+    function importTitles() external onlyOwner returns (uint256 imported) {
+        if (address(PRIOR) == address(0)) revert NoPrior();
+        uint256 n = PRIOR.titleCount();
+        for (uint256 i; i < n; ++i) {
+            bytes32 pid = PRIOR.titleIds(i);
+            if (bytes(_titles[pid].label).length != 0) continue;
+            _importTitle(pid);
+            ++imported;
+        }
     }
 
     /// @notice Adds a vacant title. Its ENS name appears when the first winner claims it.
@@ -129,6 +182,17 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
         uint64 lease,
         uint8 crownAt
     ) external onlyOwner returns (bytes32 id) {
+        return _create(label, topic, source, feedId, lease, crownAt);
+    }
+
+    function _create(
+        string memory label,
+        string memory topic,
+        address source,
+        bytes32 feedId,
+        uint64 lease,
+        uint8 crownAt
+    ) internal returns (bytes32 id) {
         uint256 n = bytes(label).length;
         if (n == 0 || n > 63) revert BadLabel();
         for (uint256 i; i < n; ++i) {
@@ -255,7 +319,90 @@ contract Titles is ITitles, Ownable2Step, ERC1155Holder {
         return string.concat(_titles[id].label, ".", titleSuffix);
     }
 
+    /// @notice ENS namehash of a DNS-encoded name (used to read PRIOR's Hall resolver).
+    function namehash(bytes memory dns) public pure returns (bytes32 node) {
+        // Offsets of each label, outermost last.
+        uint256[] memory starts = new uint256[](dns.length);
+        uint256 count;
+        uint256 i;
+        while (i < dns.length && uint8(dns[i]) != 0) {
+            starts[count++] = i;
+            i += uint8(dns[i]) + 1;
+        }
+        while (count > 0) {
+            uint256 at = starts[--count];
+            uint256 len = uint8(dns[at]);
+            bytes32 labelHash;
+            assembly ("memory-safe") {
+                labelHash := keccak256(add(add(dns, 0x21), at), len)
+            }
+            node = keccak256(abi.encodePacked(node, labelHash));
+        }
+    }
+
     // -------------------------------------------------------------- internal
+
+    function _importTitle(bytes32 pid) internal {
+        ITitlesPrior.Entry memory p = PRIOR.getTitle(pid);
+        bytes32 id = _create(p.label, p.topic, p.source, p.feedId, p.lease, p.crownAt);
+        Title storage t = _titles[id];
+        t.champions = p.champions;
+        (address holder, uint64 expiry, bool held) = PRIOR.status(pid);
+        if (held) {
+            // Same lease end as on PRIOR: the holder keeps exactly the time it had.
+            TITLE_REGISTRY.register(t.label, address(this), address(0), address(TITLE_RESOLVER), 0, expiry);
+            t.holder = holder;
+            t.defences = p.defences;
+            t.crowned = p.crowned;
+            bytes memory dns = _titleDns(t.label);
+            TITLE_RESOLVER.setText(dns, "class", "Title");
+            TITLE_RESOLVER.setText(dns, "topic", t.topic);
+            TITLE_RESOLVER.setAddress(dns, COIN_ETH, abi.encodePacked(holder));
+            TITLE_RESOLVER.setText(dns, "holder", _nameOf(holder));
+            TITLE_RESOLVER.setText(dns, "defences", uint256(t.defences).toString());
+            emit TitleImported(id, holder, t.defences, expiry);
+        } else {
+            emit TitleImported(id, address(0), 0, 0);
+        }
+        for (uint32 k = 1; k <= p.champions; ++k) {
+            _importChampion(id, string.concat(t.label, "-", uint256(k).toString()));
+        }
+    }
+
+    /// @dev Re-registers one Hall entry with the records PRIOR's Hall resolver holds for it (addr, holder, citation).
+    function _importChampion(bytes32 id, string memory hallLabel) internal {
+        if (HALL_REGISTRY.getOwner(uint256(keccak256(bytes(hallLabel)))) != address(0)) return;
+        bytes memory oldDns = abi.encodePacked(uint8(bytes(hallLabel).length), hallLabel, _dns(PRIOR.hallSuffix()));
+        bytes32 node = namehash(oldDns);
+        IResolveView r = IResolveView(PRIOR.HALL_RESOLVER());
+        address who;
+        string memory holderName;
+        string memory citation;
+        try r.resolve(oldDns, abi.encodeWithSignature("addr(bytes32)", node)) returns (bytes memory a) {
+            who = abi.decode(a, (address));
+        } catch {}
+        try r.resolve(oldDns, abi.encodeWithSignature("text(bytes32,string)", node, "holder")) returns (
+            bytes memory h
+        ) {
+            holderName = abi.decode(h, (string));
+        } catch {}
+        try r.resolve(oldDns, abi.encodeWithSignature("text(bytes32,string)", node, "citation")) returns (
+            bytes memory c
+        ) {
+            citation = abi.decode(c, (string));
+        } catch {}
+        if (who == address(0) || bytes(citation).length == 0) {
+            emit ChampionImportFailed(id, hallLabel);
+            return;
+        }
+        HALL_REGISTRY.register(hallLabel, address(this), address(0), address(HALL_RESOLVER), 0, FOREVER);
+        bytes memory dns = _hallDns(hallLabel);
+        HALL_RESOLVER.setAddress(dns, COIN_ETH, abi.encodePacked(who));
+        HALL_RESOLVER.setText(dns, "class", "Champion");
+        HALL_RESOLVER.setText(dns, "holder", bytes(holderName).length != 0 ? holderName : _nameOf(who));
+        HALL_RESOLVER.setText(dns, "citation", citation);
+        emit ChampionImported(id, hallLabel, who, citation);
+    }
 
     function _claim(bytes32 id, Title storage t, uint256 betId, address winner, address from, uint64 expiry) internal {
         uint256 labelId = uint256(id);

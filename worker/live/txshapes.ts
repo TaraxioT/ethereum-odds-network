@@ -12,6 +12,11 @@ export interface Call {
   value?: string;
   /** Short name for logs and errors, e.g. "approve" or "take". */
   label?: string;
+  /**
+   * Relayer sends only: the least gas to send with, whatever eth_estimateGas says. For calls whose work sits in a
+   * try/catch (the record hook's writes), where a low estimate would let the write fail silently. Decimal string.
+   */
+  minGas?: string;
 }
 
 export interface SentTx {

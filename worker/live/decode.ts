@@ -63,13 +63,18 @@ const HOOK_EVENTS = new Set<string>(['Linked', 'Unlinked', 'RecordUpdated', 'Mar
 const TITLE_EVENTS = new Set<string>(['TitleCreated', 'TitleWon', 'TitleDefended', 'TitleLapsed', 'ChampionCrowned']);
 const CUP_EVENTS = new Set<string>(['CupLaunched', 'CupNamed', 'CupWon', 'CupRefunded']);
 
-/** Every contract the indexer reads: both books, both record hooks, Titles, and Cups once it is deployed. */
+/**
+ * Every contract the indexer reads: both books, every record hook (D84: the one writing both sides, and the one it
+ * replaced), both Titles contracts, and Cups once it is deployed.
+ */
 export const INDEXED_ADDRESSES: readonly Hex[] = [
   SEPOLIA.oddsBook,
   SEPOLIA.legacy.oddsBook,
   SEPOLIA.ensRecordHook,
+  ...(SEPOLIA.previousHook ? [SEPOLIA.previousHook] : []),
   SEPOLIA.legacy.ensRecordHook,
   SEPOLIA.titles,
+  ...(SEPOLIA.previousTitles ? [SEPOLIA.previousTitles] : []),
   ...(SEPOLIA.cups ? [SEPOLIA.cups] : []),
 ];
 
@@ -87,8 +92,8 @@ export function decodeLog(
   cups: Hex | null = SEPOLIA.cups,
 ): DecodedLog | null {
   const isBook = same(log.address, book) || same(log.address, SEPOLIA.legacy.oddsBook);
-  const isHook = same(log.address, hook) || same(log.address, SEPOLIA.legacy.ensRecordHook);
-  const isTitles = same(log.address, titles);
+  const isHook = same(log.address, hook) || same(log.address, SEPOLIA.legacy.ensRecordHook) || (!!SEPOLIA.previousHook && same(log.address, SEPOLIA.previousHook));
+  const isTitles = same(log.address, titles) || (!!SEPOLIA.previousTitles && same(log.address, SEPOLIA.previousTitles));
   const isCups = cups !== null && same(log.address, cups);
   if (!isBook && !isHook && !isTitles && !isCups) return null;
   try {

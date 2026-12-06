@@ -4,6 +4,22 @@ import { encodeAbiParameters, parseUnits, type Hex } from 'viem';
 import deployment from '../deployments/sepolia.json';
 import { feedByLabel } from './feeds';
 
+/**
+ * D84: the record hook that writes both sides' records and the Titles whose hook can be handed over. Until
+ * deployments/sepolia.json has them (takerRecords.*), everything below points at the contracts in service.
+ */
+type TakerRecords = {
+  ensRecordHook: string | null;
+  titles: string | null;
+  titleRegistry: string | null;
+  titleResolver: string | null;
+  hallRegistry: string | null;
+  hallResolver: string | null;
+  block: number | null;
+};
+const taker = ((deployment as { takerRecords?: TakerRecords }).takerRecords ?? null) as TakerRecords | null;
+const takerLive = !!(taker?.ensRecordHook && taker.titles && taker.titleRegistry && taker.titleResolver && taker.hallRegistry && taker.hallResolver);
+
 export const SEPOLIA = {
   chainId: deployment.chainId,
   deployBlock: BigInt((deployment as { deployBlock?: number }).deployBlock ?? 0),
@@ -13,8 +29,14 @@ export const SEPOLIA = {
   headToHeadSource: deployment.contracts.headToHeadSource as Hex,
   atTimeSource: deployment.contracts.atTimeSource as Hex,
   touchSource: deployment.contracts.touchSource as Hex,
-  ensRecordHook: deployment.contracts.ensRecordHook as Hex,
-  titles: deployment.contracts.titles as Hex,
+  /** The record hook the book reports to (D84: the one that writes both sides, once deployed). */
+  ensRecordHook: (takerLive ? taker!.ensRecordHook : deployment.contracts.ensRecordHook) as Hex,
+  titles: (takerLive ? taker!.titles : deployment.contracts.titles) as Hex,
+  /** D84: the hook and Titles they replaced (null before the switch). Still indexed; the old hook still names people for Cups. */
+  previousHook: (takerLive ? deployment.contracts.ensRecordHook : null) as Hex | null,
+  previousTitles: (takerLive ? deployment.contracts.titles : null) as Hex | null,
+  /** D84: block the new hook was deployed at (the indexer reads the new contracts from there once). */
+  takerRecordsBlock: BigInt((takerLive ? taker!.block : null) ?? 0),
   /** First offer and bet id on OddsBook v2; lower ids live on the legacy book. */
   firstId: BigInt(deployment.firstId),
   /** OddsBook v1 and its plug-ins: bets open there still settle there (D40, D53). */
@@ -26,11 +48,11 @@ export const SEPOLIA = {
     ensRecordHook: deployment.legacy.ensRecordHook as Hex,
   },
   titleParent: deployment.titles.title.name,
-  titleRegistry: deployment.titles.title.registry as Hex,
-  titleResolver: deployment.titles.title.resolver as Hex,
+  titleRegistry: (takerLive ? taker!.titleRegistry : deployment.titles.title.registry) as Hex,
+  titleResolver: (takerLive ? taker!.titleResolver : deployment.titles.title.resolver) as Hex,
   hallParent: deployment.titles.hall.name,
-  hallRegistry: deployment.titles.hall.registry as Hex,
-  hallResolver: deployment.titles.hall.resolver as Hex,
+  hallRegistry: (takerLive ? taker!.hallRegistry : deployment.titles.hall.registry) as Hex,
+  hallResolver: (takerLive ? taker!.hallResolver : deployment.titles.hall.resolver) as Hex,
   /** D79: the Cups contract, or null until it is deployed (the cup routes then serve no cups). */
   cups: ((deployment.cups as { contract: string | null }).contract ?? null) as Hex | null,
   /** Block Cups was deployed at (the indexer reads its logs from there). */

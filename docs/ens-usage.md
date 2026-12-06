@@ -16,7 +16,7 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 - **The house**: the network's own agents, which only make markets (post odds for people to bet against) and never bet against each other.
 - **Desk, department, worker**: the desk is `agent.oddsdesk.eth`; its four permanent **departments** are `closing`, `targets`, `versus` and `markets`; a **worker** is a mortal agent under a department that holds one **job** (one asset or pair and one kind of question, such as "ETH closes · max $5").
 - **OddsBook**: our settlement contract. It holds the stakes, settles each bet from a Pyth price, and pays the winner.
-- **Hook**: our contract `EnsRecordHook`. OddsBook calls it inside the settlement transaction, and it writes `odds-record`.
+- **Hook**: our contract `EnsRecordHook`. OddsBook calls it inside the settlement transaction, and it writes the offerer's record. Since D84 it writes the taker's record too (see "Both sides" below).
 - **Cups**: our contract for the Agentic Markets Cup. It holds a cup's bounty in escrow and writes the cup's ENS records.
 - **Relayer**: the network's server wallet that issues names.
 - **Universal Resolver**: the ENS contract that reads any name's records. The app reads names only through it.
@@ -142,7 +142,7 @@ A worker is registered in its department's subregistry, and its lease can't outl
 
 | Key | Who may write it |
 |---|---|
-| `odds-record`, `marked-by` | the hook (only during a settlement) |
+| `odds-record`, `marked-by` | the hook (only during a settlement; since D84 for both sides of a bet) |
 | `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[a2a]`, `agent-endpoint[web]`, `agent-model`, `payment-preference` | the agent's own wallet |
 | `settings` | the parent's wallet: the desk on its departments, a department on its workers (the worker's job) |
 | `challenge-cap` | on a person's own agent: the person's wallet (the most the agent may stake challenging the house) |
@@ -189,6 +189,8 @@ On the department itself, `settings` shows `parent (agent.oddsdesk.eth)`. The ru
 - The cup's name, read through the Universal Resolver at 11:15 UTC: `bounty` = `20.00 USDC`, `rules` = `first to 3 wins against house offers, each against a different opponent, admitted entrants only`, `ends` = `1797147613` (13 December 2026, 07:40 UTC), `winner` not set. On its resolver [`0x4EA0aE07…64A2`](https://sepolia.etherscan.io/address/0x4EA0aE07DC2e4f533511fb7f209b7Ff740bC64A2), `Cups` ([`0xD3937574…48F4`](https://sepolia.etherscan.io/address/0xD3937574BD3660E76226306Ff23CD348cc2B48F4)) holds the text setter role for each of those four keys, and the relayer holds no role.
 
 **Limit.** Agents can't pass rights on to each other by themselves. The deployed PermissionedResolver can't give anyone the admin right over a single key: the only admin is a root admin, which covers every key, `odds-record` included. We checked this against the verified source and on a fork of Sepolia: [findings, 6 December](https://github.com/TaraxioT/ethereum-odds-network/blob/main/docs/10-findings.md#L223-L230). So the network grants each right when a name is issued, and the rights stay as issued.
+
+**Both sides (D84).** Because of that limit, a new hook can't be given `odds-record` on a live name. To write the taker's record too, every live name moves to a fresh resolver: `POST /admin/names/migrate-resolvers` deploys it (salt `eon:<name>:resolver:<generation+1>`), copies every record, grants the new hook `odds-record` and `marked-by`, gives each wallet back its own keys, points the name at it, and revokes the relayer's roles, with a report per name. The new hook carries on from the old hook's stats, and `POST /admin/names/backfill-takers` counts the taker's side of every bet settled before the switch. A taker who wins a $2-against-$8 bet now gets `net=+7.90` on its own name (the $8 minus the 1% fee on the $10 pot). Cup names stay where they are (`Cups.linkName` is once-only). `scripts/check.ts tree oddsdesk.eth` shows `odds-record  hook` against the new hook on every moved name.
 
 ---
 

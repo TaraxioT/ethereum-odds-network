@@ -30,7 +30,9 @@ export async function sendCalls(env: Env, account: Account, calls: Call[]): Prom
       try {
         const gas = await pc.estimateGas({ account, to: call.to, data: call.data, ...(value ? { value } : {}) });
         const nonce = await pc.getTransactionCount({ address: account.address, blockTag: 'pending' });
-        hash = await wc.sendTransaction({ account, to: call.to, data: call.data, gas: (gas * 12n) / 10n, nonce, chain: wc.chain, ...(value ? { value } : {}) });
+        const floor = call.minGas ? BigInt(call.minGas) : 0n;
+        const limit = (gas * 12n) / 10n > floor ? (gas * 12n) / 10n : floor;
+        hash = await wc.sendTransaction({ account, to: call.to, data: call.data, gas: limit, nonce, chain: wc.chain, ...(value ? { value } : {}) });
       } catch (err) {
         const reason = revertReason(err);
         if (attempt < 5 && isNonceRace(reason)) {

@@ -116,7 +116,7 @@ contract EnsRecordHookTest is Base {
     /// @notice If the hook needs more than HOOK_GAS, the record is skipped with RecordWriteFailed (never a
     /// stuck bet): HOOK_GAS must be sized per chain.
     function test_hookGasTooSmallForWriteFailsLoudly() public {
-        resolver.setBurn(400_000);
+        resolver.setBurn(1_100_000);
         (uint256 betId, IOddsBook.Bet memory b) = aboveBet(1400, USD);
         vm.warp(b.deadline + 1);
         vm.expectEmit(address(book));

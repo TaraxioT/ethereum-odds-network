@@ -176,6 +176,8 @@ async function printWriters(name: string, indent = '  '): Promise<void> {
   const who: Array<{ who: string; addr: Hex }> = [
     { who: 'relayer', addr: RELAYER },
     { who: 'hook', addr: SEPOLIA.ensRecordHook },
+    // D84: the hook before it should hold nothing on a moved name.
+    ...(SEPOLIA.previousHook ? [{ who: 'old hook', addr: SEPOLIA.previousHook }] : []),
     ...(own ? [{ who: 'own wallet', addr: own }] : []),
     // A person's agent's parent is its person, who writes its challenge-cap (D78).
     ...(parentAddr ? [{ who: name.startsWith('agent.') ? `its person (${parentName})` : `parent (${parentName})`, addr: parentAddr }] : []),
@@ -246,6 +248,8 @@ async function loadNames(): Promise<void> {
     [SEPOLIA.ensRecordHook.toLowerCase()]: 'EnsRecordHook',
     [SEPOLIA.usdc.toLowerCase()]: 'USDC',
     [SEPOLIA.titles.toLowerCase()]: 'Titles',
+    ...(SEPOLIA.previousHook ? { [SEPOLIA.previousHook.toLowerCase()]: 'EnsRecordHook (before D84, offerers only)' } : {}),
+    ...(SEPOLIA.previousTitles ? { [SEPOLIA.previousTitles.toLowerCase()]: 'Titles (before D84)' } : {}),
     ['0x09a6f8c0194246c365bb42122e872626460f8a71']: 'sepolia-relayer (keeper, names)',
     ['0xb2b6b516df4b159c0e4eb1d6d7d65a5f2f04c30e']: 'treasury (sepolia-deployer)',
     [ENTRYPOINT.toLowerCase()]: 'EntryPoint (sponsored)',
@@ -464,14 +468,20 @@ async function cmdBet(arg?: string): Promise<void> {
       const paid = evs.find((e) => e.name === 'Transfer' && same(String(e.args.to), winner));
       check(!!paid || evs.some((e) => e.name === 'PayoutClaimable'), `winner was paid in the same tx${paid ? ` (${usd(paid.args.value as bigint)})` : ' or credited as claimable'}`);
     }
-    // The record the hook wrote must be what ENS returns now (unless a later bet wrote over it).
-    const rec = evs.find((e) => e.name === 'RecordUpdated');
-    if (rec) {
+    // The records the hook wrote must be what ENS returns now (unless a later bet wrote over them). Since D84 the
+    // hook writes both sides: one RecordUpdated for the offerer, one for the taker.
+    const recs = evs.filter((e) => e.name === 'RecordUpdated');
+    if (recs.length) console.log('\nENS after settlement');
+    for (const rec of recs) {
+      const side = same(String(rec.args.account), b.offerer) ? 'offerer' : same(String(rec.args.account), b.taker) ? 'taker' : 'other';
       const name = NAMES.get(String(rec.args.account).toLowerCase());
+      if (!rec.args.written) {
+        console.log(`  ${side} ${nameOf(String(rec.args.account))}: not written (no linked name, or no role yet): "${rec.args.text}"`);
+        continue;
+      }
       if (name && !name.includes('old key')) {
         const now = await ensText(name, 'odds-record');
-        console.log('\nENS after settlement');
-        console.log(`  ${name} odds-record now: "${now}"  ${ENSAPP(name)}`);
+        console.log(`  ${side} ${name} odds-record now: "${now}"  ${ENSAPP(name)}`);
         check(now === rec.args.text || (now ?? '') > '', now === rec.args.text ? 'matches what this settlement wrote' : 'differs: a later settlement wrote a newer line (fine if so)');
       }
     }

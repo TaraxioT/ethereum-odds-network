@@ -1643,6 +1643,19 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "function",
+    "name": "backfillTakers",
+    "inputs": [
+      {
+        "name": "betIds",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "link",
     "inputs": [
       {
@@ -1684,6 +1697,25 @@ export const ensRecordHookAbi = [
         "name": "dnsName",
         "type": "bytes",
         "internalType": "bytes"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "linkedHere",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -1952,6 +1984,25 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "function",
+    "name": "takerCounted",
+    "inputs": [
+      {
+        "name": "betId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "titles",
     "inputs": [],
     "outputs": [
@@ -2116,6 +2167,25 @@ export const ensRecordHookAbi = [
   },
   {
     "type": "event",
+    "name": "TakerBackfilled",
+    "inputs": [
+      {
+        "name": "betId",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "taker",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TitlesCallFailed",
     "inputs": [
       {
@@ -2152,6 +2222,17 @@ export const ensRecordHookAbi = [
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "NotSettled",
+    "inputs": [
+      {
+        "name": "betId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -2246,6 +2327,11 @@ export const titlesAbi = [
         "name": "hallSuffix_",
         "type": "string",
         "internalType": "string"
+      },
+      {
+        "name": "prior",
+        "type": "address",
+        "internalType": "contract ITitlesPrior"
       }
     ],
     "stateMutability": "nonpayable"
@@ -2272,6 +2358,19 @@ export const titlesAbi = [
         "name": "",
         "type": "address",
         "internalType": "contract IEnsResolverV2"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PRIOR",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract ITitlesPrior"
       }
     ],
     "stateMutability": "view"
@@ -2449,6 +2548,38 @@ export const titlesAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "importTitles",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "imported",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "namehash",
+    "inputs": [
+      {
+        "name": "dns",
+        "type": "bytes",
+        "internalType": "bytes"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "node",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "pure"
   },
   {
     "type": "function",
@@ -2813,6 +2944,56 @@ export const titlesAbi = [
   },
   {
     "type": "event",
+    "name": "ChampionImportFailed",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "hallLabel",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "ChampionImported",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "hallLabel",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "citation",
+        "type": "string",
+        "indexed": false,
+        "internalType": "string"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "HookSet",
     "inputs": [
       {
@@ -2944,6 +3125,37 @@ export const titlesAbi = [
   },
   {
     "type": "event",
+    "name": "TitleImported",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "bytes32",
+        "indexed": true,
+        "internalType": "bytes32"
+      },
+      {
+        "name": "holder",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "defences",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      },
+      {
+        "name": "expiry",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "TitleLapsed",
     "inputs": [
       {
@@ -3047,7 +3259,7 @@ export const titlesAbi = [
   },
   {
     "type": "error",
-    "name": "HookAlreadySet",
+    "name": "NoPrior",
     "inputs": []
   },
   {

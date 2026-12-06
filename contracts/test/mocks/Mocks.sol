@@ -214,3 +214,29 @@ contract MockAddrResolver is MockResolver {
         return _addr[keccak256(abi.encode(name, coinType))];
     }
 }
+
+/// @dev Adds PermissionedResolver's read path, `resolve(name, data)`, for addr(bytes32) and text(bytes32,string).
+/// It answers by `name` and checks that `node` is that name's namehash, as the real resolver would match it.
+contract MockResolvingResolver is MockAddrResolver {
+    mapping(bytes32 => bytes) public nodeOf;
+
+    /// @dev Tell the mock which namehash belongs to `name` (tests compute it with vm.ensNamehash).
+    function setNode(bytes calldata name, bytes32 node) external {
+        nodeOf[node] = name;
+    }
+
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory) {
+        bytes4 sel = bytes4(data[:4]);
+        bytes32 node = abi.decode(data[4:36], (bytes32));
+        require(keccak256(nodeOf[node]) == keccak256(name), "node does not match name");
+        if (sel == bytes4(keccak256("addr(bytes32)"))) {
+            bytes memory a = _addr[keccak256(abi.encode(name, uint256(60)))];
+            return abi.encode(a.length == 20 ? address(bytes20(a)) : address(0));
+        }
+        if (sel == bytes4(keccak256("text(bytes32,string)"))) {
+            (, string memory key) = abi.decode(data[4:], (bytes32, string));
+            return abi.encode(_text[keccak256(abi.encode(name, key))]);
+        }
+        revert("unsupported profile");
+    }
+}

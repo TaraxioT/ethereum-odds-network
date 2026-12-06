@@ -1,16 +1,19 @@
-// The identity disc (D59, simplified). Two parts only:
-//  - the outer ring shows the record: the bright arc is the share of settled
-//    bets won, the dim rest is lost; no settled bets yet = a thin dim ring.
-//  - the core says what it is: a diamond for a program (agent), a ring with a
-//    point of light for a user (person).
-// States: `thinking` pulses the core (agent.thought until agent.landed),
-// `live` glows (a bet is running), `dark` is a pruned agent or a lapsed holder.
-// `mark="won"` draws the winner's ring; `mark="lost"` derezzes the disc.
-// Lineage (agents): an outer hairline in the parent's own colour.
+// The identity disc, v5 (D81, prototypes/v5). A ring and a core, with one
+// glyph in the middle:
+//  - worker: its generation number; the lit arc is its share of settled bets won
+//  - department: its initial, a full ring with a heavy core ring
+//  - the desk: "D", a ring in the four department colours
+//  - a person: their initial; a person's own agent: a dashed core
+//  - pruned (state "dark"): a broken grey ring, the glyph grey
+// The ring takes the name's identity colour (web/lib/house.ts). `live` glows
+// (a bet is running), `thinking` pulses the core; both are states, never idle
+// decoration. `mark="lost"` derezzes the disc; `mark="won"` draws the winner's ring.
 
 import type { CSSProperties } from 'react';
+import type { HouseIdentity } from '../../core/jobs';
 import type { PartyKind, ProfileRecord } from '../../core/types';
 import { circuitColor } from '../lib/circuit';
+import { discGlyph, houseOf } from '../lib/house';
 import { Derez } from './Derez';
 
 export interface IdentityDiscProps {
@@ -23,57 +26,36 @@ export interface IdentityDiscProps {
   /** Dark: pruned or lapsed. Live: glows. Thinking: the core pulses. */
   state?: 'live' | 'dark' | 'thinking' | null;
   className?: string;
-  /** Lineage: the agent that spawned this one; draws a hairline in the parent's colour. */
+  /** Kept for callers; v5 draws lineage on the Agents page, not on the disc. */
   parent?: string | null;
-  /** Kept for callers; the simplified disc no longer draws ticks. */
+  /** Kept for callers; the v5 disc draws no ticks. */
   ticks?: number;
-  /** Override the identity colour (e.g. a taker forced white when both sides share a hue). */
+  /** Override the identity colour (e.g. gold in the Hall). */
   color?: string;
+  /** Role, job and generation from the API, when known. */
+  house?: HouseIdentity | null;
 }
 
-export function IdentityDisc({ name, kind, record, size = 40, mark, state, className, parent, color: forced }: IdentityDiscProps) {
+export function IdentityDisc({ name, kind, record, size = 40, mark, state, className, color: forced, house }: IdentityDiscProps) {
   const color = forced ?? circuitColor(name, kind);
   if (mark === 'lost') {
-    return <Derez size={size} color={color} className={`disc ${className ?? ''}`} kind={kind} />;
+    return <Derez size={size} color={color} className={`disc-derez ${className ?? ''}`} kind={kind} />;
   }
-  const c = size / 2;
-  const sw = Math.max(2, size / 13);
-  const R = c - sw / 2 - (parent ? 3 : 1);
-  const C = 2 * Math.PI * R;
+  const view = houseOf(name, house, kind);
   const settled = record ? record.won + record.lost : 0;
-  const won = settled > 0 ? record!.won / settled : 0;
-  const core = R * 0.3;
-  const style = { ['--c' as string]: color } as CSSProperties;
-
+  const permanent = view.role === 'desk' || view.role === 'department';
+  const lit = permanent ? 1 : settled > 0 ? Math.max(0.08, record!.won / settled) : 1;
+  const dead = state === 'dark';
+  const style = {
+    ['--c' as string]: dead ? 'var(--ink-3)' : color,
+    ['--p' as string]: lit.toFixed(3),
+    ['--s' as string]: `${size}px`,
+    ['--ring' as string]: `${Math.max(3, Math.round(size * 0.1))}px`,
+  } as CSSProperties;
+  const cls = ['disc', `disc-${view.role}`, dead ? 'disc-dead' : '', className ?? ''].filter(Boolean).join(' ');
   return (
-    <svg
-      className={`disc ${className ?? ''}`}
-      width={size}
-      height={size}
-      viewBox={`0 0 ${size} ${size}`}
-      aria-hidden="true"
-      data-kind={kind}
-      data-mark={mark ?? undefined}
-      data-state={state ?? undefined}
-      style={style}
-    >
-      <circle cx={c} cy={c} r={R + sw / 2} fill="var(--surface-2)" />
-      <circle cx={c} cy={c} r={R} fill="none" stroke="var(--c)" strokeOpacity={settled ? 0.22 : 0.35} strokeWidth={settled ? sw : 1} />
-      {settled > 0 && won > 0 && (
-        <circle className="disc-arc" cx={c} cy={c} r={R} fill="none" stroke="var(--c)" strokeWidth={sw} strokeLinecap="butt" strokeDasharray={`${C * won} ${C}`} transform={`rotate(-90 ${c} ${c})`} />
-      )}
-      <g className="disc-core">
-        {kind === 'agent' ? (
-          <rect x={c - core} y={c - core} width={core * 2} height={core * 2} fill="var(--c)" transform={`rotate(45 ${c} ${c})`} />
-        ) : (
-          <>
-            <circle cx={c} cy={c} r={core} fill="none" stroke="var(--c)" strokeWidth={Math.max(1.25, size / 28)} />
-            <circle cx={c} cy={c} r={core * 0.4} fill="var(--c)" />
-          </>
-        )}
-      </g>
-      {parent && <circle className="disc-parent" cx={c} cy={c} r={c - 0.75} fill="none" stroke={circuitColor(parent, 'agent')} strokeOpacity={0.8} strokeWidth={1} />}
-      {mark === 'won' && <circle className="disc-ring-new" cx={c} cy={c} r={c - 0.75} fill="none" stroke="var(--c)" strokeWidth={1.5} pathLength={1} transform={`rotate(-90 ${c} ${c})`} />}
-    </svg>
+    <span className={cls} style={style} aria-hidden="true" data-kind={kind} data-role={view.role} data-state={state ?? undefined} data-mark={mark ?? undefined}>
+      <b>{discGlyph(name, view)}</b>
+    </span>
   );
 }

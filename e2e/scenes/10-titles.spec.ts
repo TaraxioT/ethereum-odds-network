@@ -1,6 +1,6 @@
-// Scene 10: titles and the Hall. A title is an ENS name that lapses unless its
-// holder defends it: a belt's lease bar drains, turns orange under a minute,
-// and powers down at the lapse. The Hall holds champions' permanent names.
+// Scene 10: Beat the Desk, the titles and the Hall (D81). A title is an ENS name that
+// lapses unless its holder defends it: a belt turns red under a minute and goes
+// vacant at the lapse. The Hall holds champions' permanent names.
 import { expect, test } from '@playwright/test';
 import type { TitlesResponse } from '../../core/api';
 import { expectNoSidewaysScroll, freshBoard, watchConsole } from '../helpers';
@@ -12,16 +12,16 @@ test('titles and the Hall', async ({ page }) => {
   await page.locator('[data-action="nav-titles"]').click();
   await expect(page).toHaveURL(/\/titles$/);
   const titles = page.locator('.titles-page');
-  await expect(titles.locator('[data-segment="titles"]').first()).toHaveAttribute('aria-pressed', 'true');
+  await expect(titles.locator('.colhead h1')).toHaveText('Beat the Desk');
+  await expect(titles.locator('.steps li')).toHaveCount(3);
   await expect(titles.locator('.belt[data-state="vacant"]')).toContainText('Vacant');
   await expect(titles.locator('.belt[data-state="held"]').first()).toContainText('lapses in');
   await expect(titles.locator('.belt[data-state="held"] [data-action="challenge-title"]').first()).toBeVisible();
   await expectNoSidewaysScroll(page);
 
-  await titles.locator('[data-action="segment"][data-segment="hall"]').click();
-  await expect(page).toHaveURL(/\/titles\?seg=hall$/);
-  await expect(titles.locator('.hall .champion').first()).toBeVisible();
-  await expect(titles.locator('.hall .champion').first()).toContainText('Permanent name');
+  // The Hall is on the same page: permanent names in gold.
+  await expect(titles.locator('.hall5 .champion').first()).toBeVisible();
+  await expect(titles.locator('.hall5 .champion').first()).toContainText('Permanent name');
   await expectNoSidewaysScroll(page);
   expect(errors).toEqual([]);
 });
@@ -39,7 +39,7 @@ test('a title under a minute turns orange, then lapses', async ({ page }) => {
     t.expiresAt = lapseAt;
     await route.fulfill({ response: res, json: body });
   });
-  await page.goto('/titles?seg=titles');
+  await page.goto('/titles');
   const belt = page.locator('.belt[data-title^="sol-sprint."]');
   await expect(belt).toHaveAttribute('data-state', 'threat');
   await expect(belt).toContainText('lapses in');

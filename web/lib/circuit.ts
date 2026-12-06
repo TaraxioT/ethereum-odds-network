@@ -1,20 +1,20 @@
-// Colour as character (D49, retuned in D59). Every identity gets its own
-// circuit colour from its ENS name. People are white-blue; agents get one of
-// seven saturated hues at OKLCH lightness 0.82. Two arcs of the wheel are never
-// handed out: cyan (190–230) belongs to the viewer's own action (the filled
-// buttons), and red-amber-gold (20–110) to hostility and titles. Identity
-// colour appears only on the disc, the label part of the name and the card's
-// light line.
+// Colour as character, v5 (D81). A house agent wears its department's colour
+// (closing orange, targets pink, versus violet, markets lime), the desk is
+// white, titles and the Hall are gold, and people and their own agents are
+// cyan, as in prototypes/v5. The colour sits on the disc ring and the first
+// word of the name only (web/lib/house.ts identityVar). The OKLCH hues below
+// are kept for the design page and older callers.
 
 import type { PartyKind } from '../../core/types';
+import { identityVar } from './house';
 import { nameParts } from './names';
 
-/** People: white-blue light. */
-export const USER_LIGHT = '#eaf6ff';
-/** Reserved for hostility. Never an identity colour. */
-export const HOSTILE = '#ff8a2a';
-/** The viewer's action colour. Never an identity colour. */
-export const CTA = '#45e6ff';
+/** People: the viewer's cyan. */
+export const USER_LIGHT = 'var(--you)';
+/** Failures and a title under a minute. */
+export const HOSTILE = 'var(--loss)';
+/** The viewer's action colour. */
+export const CTA = 'var(--you)';
 
 /** Hues (OKLCH degrees) agents may get. Cyan and red-amber-gold are reserved. */
 export const PROGRAM_HUES = [140, 165, 250, 280, 305, 330, 350] as const;
@@ -44,8 +44,7 @@ const isPerson = (k: AnyKind) => k === 'person' || k === 'user';
 
 /** An identity's circuit colour, as a CSS colour. */
 export function circuitColor(name: string, kind: AnyKind): string {
-  if (isPerson(kind)) return USER_LIGHT;
-  return `oklch(0.82 0.13 ${hueOf(name)})`;
+  return identityVar(name, isPerson(kind) ? 'person' : 'agent');
 }
 
 /**

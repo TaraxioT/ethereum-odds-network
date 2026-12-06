@@ -8,13 +8,14 @@ import type { AgentMindResponse, RivalFile } from './mind';
 import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title } from './grid';
 import type { EnsRecord, Erc8004Link, GridCallout, GridResponse, RecordWriterAccount, TitleMoment } from './api';
 import type { EventEnvelope, NewEvent } from './events';
+import type { AgentJob, Department, HouseIdentity } from './jobs';
 import { FEEDS } from './feeds';
 import { FIXTURE_FITNESS, FIXTURE_GENOMES, MOMENTUM_GENOME, lastWordsFor } from './fixtures-evolution';
 import { brainLabel, type Birth, type Obituary } from './genome';
 import { toUnitsString, usd } from './money';
 import { formatOddsRecord } from './odds-record';
 import { NETWORK_ORIGIN, agentCardUrl, agentMcpUrl } from './network';
-import { BASE_PRICES, priceAt, toCents } from './prices';
+import { BASE_PRICES, marketOpenAt, priceAt, toCents } from './prices';
 import { decide, feedsOf, firstTouch } from './settle';
 import type {
   Bet,
@@ -52,11 +53,13 @@ export const FIXTURE_PEOPLE = ['maya', 'leo', 'priya', 'noor'] as const;
 /** The Desk agent and its specialists, by the first label of their names. */
 export const FIXTURE_AGENTS = ['agent', 'versus', 'targets', 'long-shots', 'closing'] as const;
 const DESK_AGENT = 'agent';
+/** D74 workers in the fixtures and their department: eth-closes-3 (alive), eth-closes-2 (pruned, 3 took its place), tsla-closes-1. */
+export const HOUSE_WORKERS: Record<string, Department> = { 'eth-closes-3': 'closing', 'eth-closes-2': 'closing', 'tsla-closes-1': 'markets' };
 /**
  * Children a specialist's mind spawned (eth-wicks), or the review regrew under the best agent it copied
  * (sol-steady, D67), and the specialist each sits under.
  */
-const CHILD_OF: Record<string, string> = { 'eth-wicks': 'targets', 'sol-steady': 'targets' };
+const CHILD_OF: Record<string, string> = { 'eth-wicks': 'targets', 'sol-steady': 'targets', ...HOUSE_WORKERS };
 
 export interface Fixtures {
   now: number;
@@ -184,6 +187,96 @@ export const PRUNED_RECORDS: Record<string, [number, number, number]> = { moment
 /** Records of children agents spawned (buildFixtureMinds lineage): [won, lost, net in dollars]. */
 export const CHILD_RECORDS: Record<string, [number, number, number]> = { 'eth-wicks': [2, 1, 0.8] };
 
+// ---- the house (D74): departments and mortal workers -------------------------------------------
+
+/** The four permanent departments under the Desk agent. `markets` is the one for stocks, metals and FX. */
+export const HOUSE_DEPARTMENTS: readonly Department[] = ['closing', 'targets', 'versus', 'markets'];
+
+/** The markets department, as the fleet holds it. */
+export const MARKETS_FLEET: FleetMeta = { topic: 'stocks, metals and FX, in market hours', settings: 'family=closing; margin=4%; max pot=$20', funding: 40, spawnedAgo: 4 * HOUR };
+
+interface WorkerFacts {
+  generation: number;
+  assets: string[];
+  kind: AgentJob['kind'];
+  /** Desk stats: [offers posted, offers taken, net in dollars]. */
+  stats: [number, number, number];
+  /** Odds-record: [won, lost, net in dollars]. */
+  record: [number, number, number];
+  spawnedAgo: number;
+  prunedAgo?: number;
+}
+
+/** Each worker's job, written by its department; eth-closes-2 died with no bets taken and eth-closes-3 took its place. */
+export const WORKER_FACTS: Record<string, WorkerFacts> = {
+  'eth-closes-3': { generation: 3, assets: ['ETH'], kind: 'closes', stats: [12, 3, 1.7], record: [2, 1, 1.7], spawnedAgo: 2 * HOUR - 5 * MINUTE },
+  'eth-closes-2': { generation: 2, assets: ['ETH'], kind: 'closes', stats: [9, 0, 0], record: [0, 0, 0], spawnedAgo: 7 * HOUR, prunedAgo: 2 * HOUR },
+  'tsla-closes-1': { generation: 1, assets: ['TSLA'], kind: 'closes', stats: [4, 1, -0.2], record: [0, 1, -0.2], spawnedAgo: 3 * HOUR },
+};
+
+/** What a worker may stake on one bet ($5), and its total allowance before it is pruned ($10). */
+const WORKER_MAX_STAKE = 5;
+const WORKER_ALLOWANCE = 10;
+
+/** A worker's job as its department wrote it on the worker's ENS name. */
+export function fixtureJob(label: string): AgentJob | undefined {
+  const w = WORKER_FACTS[label];
+  const department = HOUSE_WORKERS[label];
+  if (!w || !department) return undefined;
+  const asset = w.assets.join(' vs ');
+  return {
+    by: fixtureName(department),
+    department,
+    assets: w.assets,
+    kind: w.kind,
+    maxStake: toUnitsString(usd(WORKER_MAX_STAKE)),
+    allowance: toUnitsString(usd(WORKER_ALLOWANCE)),
+    text: `${asset} closes · max $${WORKER_MAX_STAKE}`,
+  };
+}
+
+/** D74 on fixtures: a name's place in the house (role, job, generation, desk stats), or undefined for people. */
+export function fixtureHouse(name: string): HouseIdentity | undefined {
+  if (name === fixtureName(DESK_AGENT)) return { role: 'desk' };
+  if (HOUSE_DEPARTMENTS.some((d) => name === fixtureName(d))) return { role: 'department' };
+  for (const [label, w] of Object.entries(WORKER_FACTS)) {
+    if (name !== fixtureName(label)) continue;
+    const job = fixtureJob(label);
+    const [posted, taken, net] = w.stats;
+    return { role: 'worker', generation: w.generation, ...(job ? { job } : {}), stats: { posted, taken, net: toUnitsString(usd(net)) } };
+  }
+  if (FIXTURE_PEOPLE.some((p) => name === fixturePersonAgent(p))) return { role: 'person-agent' };
+  return undefined;
+}
+
+/** eth-closes-2's obituary: it posted 9 offers, nobody took one, and its thinking cost $0.51. */
+export function fixtureWorkerObituary(now: number): Obituary {
+  const w = WORKER_FACTS['eth-closes-2']!;
+  return {
+    agent: fixtureName('eth-closes-2'),
+    parent: fixtureName('closing'),
+    generation: w.generation,
+    genome: FIXTURE_GENOMES.closing ?? FIXTURE_GENOMES.agent!,
+    bornAt: now - w.spawnedAgo,
+    diedAt: now - (w.prunedAgo ?? 0),
+    fitness: { edgeCaptured: '0', thinkingSpent: '510000', score: '-510000', net: '0', taken: 0, wakes: 21 },
+    record: { won: 0, lost: 0 },
+    cause: 'Nobody took its bets: 9 offers posted, none taken. Edge $0.00 minus thinking $0.51 = -$0.51.',
+    lastWords: 'My ranges were too tight for anyone to want the other side. The next one should quote wider.',
+    successor: fixtureName('eth-closes-3'),
+    txHash: fakeTx('prune:eth-closes-2'),
+  };
+}
+
+/** The next US close (16:00 New York on a trading day) at least an hour after `from`. */
+export function nextUsClose(symbol: string, from: number): number {
+  const step = 15 * MINUTE;
+  let t = Math.ceil((from + HOUR) / step) * step;
+  const nyHm = (ms: number) => new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/New_York' });
+  for (let i = 0; i < 8 * 96; i++, t += step) if (nyHm(t) === '16:00' && marketOpenAt(symbol, t - step)) return t;
+  return from + 24 * HOUR;
+}
+
 /** A fresh specialist's funding, in dollars. */
 export const SPAWN_FUNDING = 25;
 
@@ -195,7 +288,7 @@ export const SPAWN_QUEUE: ReadonlyArray<{ label: string; topic: string; settings
 ];
 
 /** Labels that sit under agent.<parent>: the specialists, the pruned one and those the queue can spawn. */
-const FLEET_LABELS = new Set<string>([...FIXTURE_AGENTS.filter((l) => l !== DESK_AGENT), 'momentum', ...SPAWN_QUEUE.map((f) => f.label)]);
+const FLEET_LABELS = new Set<string>([...FIXTURE_AGENTS.filter((l) => l !== DESK_AGENT), 'momentum', 'markets', ...SPAWN_QUEUE.map((f) => f.label)]);
 
 /** A stand-in for the Desk agent's own resolver on Sepolia. */
 const DESK_RESOLVER: Hex = '0x3a1699768416456870499294554da8654C824789';
@@ -397,6 +490,8 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   const P = Object.fromEntries(FIXTURE_PEOPLE.map((l) => [l, fixtureParty(l, 'person')])) as Record<(typeof FIXTURE_PEOPLE)[number], Party>;
   const agent = (l: (typeof FIXTURE_AGENTS)[number]) => fixtureParty(l, 'agent');
   const A = { desk: agent('agent'), versus: agent('versus'), targets: agent('targets'), longShots: agent('long-shots'), closing: agent('closing') };
+  // D74: the markets department and two living workers (eth-closes-2 died before these fixtures begin).
+  const H = { markets: fixtureParty('markets', 'agent'), ethCloses3: fixtureParty('eth-closes-3', 'agent'), tslaCloses1: fixtureParty('tsla-closes-1', 'agent') };
 
   const $ = (dollars: number): UsdcUnits => toUnitsString(usd(dollars));
   const cents = (dollars: number) => Math.round(dollars * 100);
@@ -452,6 +547,9 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
     offer('o-1008', P.noor, { template: 'head-to-head', a: 'HYPE/USD', b: 'SOL/USD' }, 5, 5, 18 * MINUTE, 90 * MINUTE, 60 * MINUTE),
     // The Desk agent's callout to maya (buildFixtureMinds, o-1103): only maya can take it for its first minutes.
     offer('o-1103', A.desk, { template: 'above-below', feed: 'ETH/USD', lineCents: cents(1380), side: 'above' }, 4.2, 5.8, 8 * MINUTE, 60 * MINUTE, 8 * MINUTE, { challengeTo: P.maya.ensName, pitch: 'Your line, maya, at your size. Show me lazy.' }),
+    // D74 workers: eth-closes-3 quotes a tight ETH range; tsla-closes-1 quotes TSLA at the next US close, while the market is shut.
+    offer('o-1009', H.ethCloses3, { template: 'range', feed: 'ETH/USD', lowCents: cents(roundTo(ethNow * 0.995, 1, 'down')), highCents: cents(roundTo(ethNow * 1.005, 1, 'up')) }, 2.64, 1.36, 3 * MINUTE, 45 * MINUTE, 30 * MINUTE),
+    offer('o-1010', H.tslaCloses1, { template: 'above-below', feed: 'TSLA', lineCents: cents(410), side: 'above' }, 2.2, 1.8, 20 * MINUTE, nextUsClose('TSLA', now) - now, Math.min(nextUsClose('TSLA', now) - now - HOUR, 20 * HOUR)),
   ];
 
   // ---- bets (taken offers) -------------------------------------------------
@@ -538,6 +636,10 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   const profiles: Profile[] = [
     ...FIXTURE_PEOPLE.map((l) => profile(P[l])),
     ...FIXTURE_AGENTS.map((l) => profile(agent(l), AGENT_DESCRIPTIONS[l])),
+    // After the first nine, so their random draws leave everyone else's records as they were.
+    profile(H.markets, 'Markets department: stocks, metals and FX, quoted only in market hours.'),
+    profile(H.ethCloses3, `Worker, generation 3. Job from closing: ${fixtureJob('eth-closes-3')!.text}.`),
+    profile(H.tslaCloses1, `Worker, generation 1. Job from markets: ${fixtureJob('tsla-closes-1')!.text}.`),
   ];
   // The Desk agent has the long record its role implies.
   const desk = profiles.find((p) => p.name === A.desk.ensName)!;
@@ -546,6 +648,11 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
   // is below the keep line (the next prune), versus is the best (the next copy).
   for (const [label, [won, lost, netUsd]] of Object.entries(FLEET_RECORDS)) {
     const p = profiles.find((x) => x.name === fixtureName(label));
+    if (p) p.record = { bets: won + lost, won, lost, net: toUnitsString(usd(netUsd)) };
+  }
+  for (const [label, w] of [['markets', { record: [4, 3, 0.6] as [number, number, number] }], ...Object.entries(WORKER_FACTS)] as const) {
+    const p = profiles.find((x) => x.name === fixtureName(label));
+    const [won, lost, netUsd] = w.record;
     if (p) p.record = { bets: won + lost, won, lost, net: toUnitsString(usd(netUsd)) };
   }
 
@@ -628,6 +735,14 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
     },
   });
   push(now - 3 * HOUR + 2, { type: 'agent.action', data: { agent: A.desk.ensName, action: `pruned ${fixtureName('momentum')}`, reason: momentum.cause } });
+  // D74: the markets department, and the closing and markets departments' workers. eth-closes-2 is pruned and eth-closes-3 takes its job.
+  push(now - MARKETS_FLEET.spawnedAgo, { type: 'agent.spawned', data: { agent: H.markets.ensName, parent: A.desk.ensName, topic: MARKETS_FLEET.topic, settings: MARKETS_FLEET.settings } });
+  for (const [label, w] of Object.entries(WORKER_FACTS)) {
+    const dept = HOUSE_WORKERS[label]!;
+    push(now - w.spawnedAgo, { type: 'agent.spawned', data: { agent: fixtureName(label), parent: fixtureName(dept), topic: fixtureJob(label)!.text, reason: `Hired by ${dept} for the job "${fixtureJob(label)!.text}", generation ${w.generation}.` } });
+  }
+  const ethCloses2 = fixtureWorkerObituary(now);
+  push(ethCloses2.diedAt, { type: 'agent.pruned', data: { agent: ethCloses2.agent, reason: 'Nobody took its bets: 9 offers posted, none taken.', obituary: ethCloses2 } });
   // Who follows whom. maya doesn't follow versus yet (the follow scene).
   const follows: Array<[string, string, number]> = [
     ['agent', 'versus', 29 * HOUR],

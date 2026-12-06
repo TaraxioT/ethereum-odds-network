@@ -1,67 +1,66 @@
-// Scene 9: the family. The Desk agent's review spawns a specialist for a
-// family with demand, prunes the one below the bar, then copies the best.
-// Family is a segment of the Titles tab; its button carries data-action="nav-fleet".
+// Scene 9: the Agents page (D74, D81). The desk and its four departments are permanent;
+// their workers sit under them by job, newest generation first, and a pruned worker stays
+// on the list, faded, with what it cost in money. Every row opens that name's ENS records.
+// The desk's review hires, prunes and copies the best (fixtures: one step per tap).
 import { expect, test } from '@playwright/test';
 import { announcer, expectNoSidewaysScroll, freshBoard, name, signIn, watchConsole } from '../helpers';
 
-const tile = (page: import('@playwright/test').Page, label: string) => page.locator(`.fleet-tile[data-agent="${name(label)}"]`);
+const row = (page: import('@playwright/test').Page, label: string) => page.locator(`.gen[data-name="${name(label)}"]`);
 
-test('family: spawn, prune, copy the best', async ({ page }) => {
+test('agents: departments, workers, the pruned, and ENS records', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
   await signIn(page, 1, '/');
-  await page.locator('[data-action="nav-titles"]').click();
-  await expect(page).toHaveURL(/\/titles$/);
-  const family = page.locator('[data-action="nav-fleet"]');
-  await family.click();
-  await expect(page).toHaveURL(/\/titles\?seg=family$/);
-  await expect(family).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-action="nav-fleet"]').click();
+  await expect(page).toHaveURL(/\/agents$/);
+  await expect(page.locator('.agents-page')).toHaveAttribute('data-state', 'ready');
+  await expect(page.locator('.rule')).toContainText('nobody bets with');
 
-  await expect(page.locator('.fleet-rule')).toContainText('A specialist is spawned when a template family has enough demand.');
-  await expect(tile(page, 'agent')).toHaveAttribute('data-state', 'active');
-  await expect(tile(page, 'versus')).toHaveAttribute('data-state', 'active');
-  await expect(tile(page, 'long-shots')).toHaveAttribute('data-state', 'probation');
-  // Children hang under their parent with a hairline.
-  await expect(page.locator(`.tree-node[data-agent="${name('targets')}"] .tree-node[data-agent="${name('eth-wicks')}"]`)).toBeVisible();
-  await expect(page.locator('.fleet-line').first()).toBeAttached();
-  // Settings are in plain words, never raw strings.
-  await expect(tile(page, 'versus')).toContainText('keeps $4 of every $100 matched');
-  await expect(page.locator('.family')).not.toContainText('margin=');
+  // The desk and the departments are permanent.
+  await expect(row(page, 'agent')).toHaveAttribute('data-state', 'permanent');
+  for (const d of ['closing', 'targets', 'versus', 'markets']) await expect(row(page, d)).toHaveAttribute('data-state', 'permanent');
 
-  // Pruned agents are folded away until asked for.
-  await expect(tile(page, 'momentum')).toHaveCount(0);
-  await page.locator('[data-action="show-pruned"]').click();
-  await expect(tile(page, 'momentum')).toHaveAttribute('data-state', 'pruned');
-  await expect(tile(page, 'momentum')).toContainText('Name not renewed');
+  // Workers sit under their department by job, the newest generation first; the pruned one is faded with its cost.
+  const closing = page.locator('.fam[data-department="closing"]');
+  const gens = await closing.locator('.gen[data-role="worker"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-name')));
+  expect(gens).toEqual([name('eth-closes-3'), name('eth-closes-2')]);
+  await expect(row(page, 'eth-closes-3')).toHaveAttribute('data-state', 'alive');
+  await expect(row(page, 'eth-closes-3')).toContainText('ETH closes · max $5 per bet');
+  await expect(row(page, 'eth-closes-3').locator('.open b')).toHaveText('+$1.70');
+  await expect(row(page, 'eth-closes-2')).toHaveAttribute('data-state', 'dead');
+  await expect(row(page, 'eth-closes-2').locator('.open b')).toHaveText('−$0.51');
+  await expect(row(page, 'eth-closes-2')).toContainText('Nobody took its bets');
+  await expect(page.locator('.fam[data-department="markets"]')).toContainText('TSLA closes');
   await expectNoSidewaysScroll(page);
 
-  const review = page.locator('[data-action="fleet-tick"]');
+  // ENS records: the first live worker is open by default; any row opens its own.
+  const records = page.locator(`[data-name="${name('eth-closes-3')}"].box-records, [data-name="${name('eth-closes-3')}"].records-inline`);
+  await expect(records.locator('[data-key="odds-record"]')).toBeVisible();
+  await row(page, 'markets').locator('[data-action="show-records"]').click();
+  await expect(page).toHaveURL(new RegExp(`/agents\\?name=${name('markets').replace(/\./g, '\\.')}$`));
+  await expect(row(page, 'markets')).toHaveAttribute('data-selected', 'true');
+  const markets = page.locator(`[data-name="${name('markets')}"].box-records, [data-name="${name('markets')}"].records-inline`);
+  await expect(markets.locator('[data-key="odds-record"] .by')).toContainText('set by');
+  await expectNoSidewaysScroll(page);
 
-  // Spawn: a new child rezzes in under the Desk agent.
+  // The review: hire one, prune the one below the bar, copy the best.
+  const review = page.locator('[data-action="fleet-tick"]');
   await review.click();
   await expect(announcer(page)).toContainText(`Spawned ${name('range')}`);
-  await expect(tile(page, 'range')).toHaveAttribute('data-state', 'spawning');
-  await expect(tile(page, 'range')).toHaveAttribute('data-anim', 'rez');
-  await expect(page.locator(`.tree-node[data-agent="${name('agent')}"] .tree-node[data-agent="${name('range')}"]`)).toBeVisible();
-
-  // Prune: the loser derezzes in place; its name is not renewed.
+  await expect(row(page, 'range')).toBeVisible();
   await review.click();
   await expect(announcer(page)).toContainText(`Pruned ${name('long-shots')}`);
-  await expect(tile(page, 'long-shots')).toHaveAttribute('data-state', 'pruned');
-  await expect(tile(page, 'long-shots')).toHaveAttribute('data-anim', 'derez');
-  await expect(tile(page, 'long-shots')).toContainText('Name not renewed');
-
-  // Regrow: the best one is copied with one setting changed, nested under it.
+  await expect(row(page, 'long-shots')).toHaveAttribute('data-state', 'dead');
   await review.click();
   await expect(announcer(page)).toContainText(`Spawned ${name('versus-2')}`);
-  await expect(tile(page, 'versus-2')).toContainText('keeps $3 of every $100 matched');
-  await expect(page.locator(`.tree-node[data-agent="${name('versus')}"] .tree-node[data-agent="${name('versus-2')}"]`)).toBeVisible();
+  await expect(row(page, 'versus-2')).toBeVisible();
   await expectNoSidewaysScroll(page);
 
-  // /fleet still opens the family.
+  // /fleet and the old Titles segment still open the Agents page.
   await page.goto('/fleet');
-  await expect(page.locator('[data-action="nav-fleet"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(tile(page, 'agent')).toBeVisible();
+  await expect(row(page, 'agent')).toBeVisible();
+  await page.goto('/titles?seg=family');
+  await expect(page).toHaveURL(/\/agents$/);
 
   // The pruned agent's profile says so.
   await page.goto(`/${name('long-shots')}`);

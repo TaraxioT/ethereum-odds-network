@@ -52,8 +52,10 @@ describe('D71: the ENS tree and obituaries (fixtures)', () => {
 
   it('serves obituaries newest first, from the event log, and writes one (and a birth) at each fixture review', async () => {
     const before = await get<ObituariesResponse>('/api/obituaries');
-    expect(before.obituaries.map((o) => o.agent)).toEqual([P('momentum')]);
-    const m = before.obituaries[0]!;
+    // D74: eth-closes-2, a closing worker nobody bet with, died after momentum.
+    expect(before.obituaries.map((o) => o.agent)).toEqual([P('eth-closes-2'), P('momentum')]);
+    expect(before.obituaries[0]!).toMatchObject({ parent: P('closing'), successor: P('eth-closes-3'), fitness: { score: '-510000' } });
+    const m = before.obituaries[1]!;
     expect(m).toMatchObject({ generation: 1, record: { won: 5, lost: 7 }, successor: P('sol-steady') });
     expect(m.fitness.score).toBe(String(210_000 - 640_000));
     expect(m.lastWords.length).toBeLessThan(200);
@@ -65,7 +67,7 @@ describe('D71: the ENS tree and obituaries (fixtures)', () => {
     expect(await tick()).toMatchObject({ action: 'spawned', agent: P('versus-2') });
 
     const after = await get<ObituariesResponse>('/api/obituaries');
-    expect(after.obituaries.map((o) => o.agent)).toEqual([P('long-shots'), P('momentum')]);
+    expect(after.obituaries.map((o) => o.agent)).toEqual([P('long-shots'), P('eth-closes-2'), P('momentum')]);
     const ls = after.obituaries[0]!;
     expect(ls).toMatchObject({ parent: P('agent'), generation: 0, genome: { model: 'glm-5.3-flash' }, successor: P('versus-2') });
     expect(ls.cause).toMatch(/Edge \$0\.35 minus thinking \$0\.09 = \+\$0\.26/);

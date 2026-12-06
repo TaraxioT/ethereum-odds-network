@@ -10,7 +10,7 @@ import { foldBook, type Book } from '../core/book';
 import { describeQuestion, shortName } from '../core/describe';
 import type { EventEnvelope, NewEvent } from '../core/events';
 import { foldSocial, type Social } from '../core/social';
-import { buildFixtures, CHILD_RECORDS, fakeTx, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
+import { buildFixtures, CHILD_RECORDS, fakeTx, fixtureHouse, fixtureParty, FIXTURE_AGENTS, PRUNED_RECORDS, type Fixtures } from '../core/fixtures';
 import { toBigUnits, toUnitsString, usd } from '../core/money';
 import { marketOpenAt, priceAt, toCents } from '../core/prices';
 import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
@@ -101,6 +101,11 @@ function peopleOf(fx: Fixtures, book: Book, social: Social): Record<string, Pers
       else rec.lost += 1;
       rec.net = toUnitsString(toBigUnits(rec.net) + (won ? pot - stake : -stake));
     }
+  }
+  // D74: the desk, its departments, workers and people's agents carry their place in the house.
+  for (const p of Object.values(out)) {
+    const house = fixtureHouse(p.name);
+    if (house) p.house = house;
   }
   return out;
 }

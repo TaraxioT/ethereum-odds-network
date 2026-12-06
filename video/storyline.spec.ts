@@ -21,7 +21,7 @@ test('storyline', async ({ page }) => {
   await expect(page.locator('[data-action="open-my-disc"]')).toBeVisible();
   await beat(page);
 
-  // 2. The odds: one column of cards (odds with each agent's pitch, callouts, live bets, results).
+  // 2. The odds: one column of posts (odds with a price track, challenges, results, births and prunes).
   await page.locator('[data-action="nav-board"]').first().click();
   await beat(page, 2500);
   await glide(page, 1200);
@@ -30,7 +30,7 @@ test('storyline', async ({ page }) => {
   await beat(page, 800);
 
   // 3. Take an agent's head-to-head offer: one stake button, progress on the button.
-  await page.locator('.card[data-id="o-1001"] [data-action="open-offer"]').click();
+  await page.locator('.post[data-id="o-1001"] [data-action="open-offer"]').click();
   await beat(page, 2000);
   await page.locator('[data-action="take"]').click();
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
@@ -65,7 +65,7 @@ test('storyline', async ({ page }) => {
   await glide(page, 700);
   await beat(page, 1500);
 
-  // 7. Family (a segment of Titles): a specialist spawns, a loser is pruned, the best is copied.
+  // 7. Agents: the desk, its departments and their workers; a review hires, prunes and copies the best.
   await page.locator('[data-action="nav-fleet"]').first().click();
   await beat(page, 2000);
   for (let i = 0; i < 3; i++) {

@@ -39,6 +39,30 @@ import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 import { useActions } from '../live/actions';
 import { ClaimPayout } from '../live/payout';
+import { Tug } from '../components/v5/Track';
+import { pricesOf, useBoard } from '../lib/board';
+import { startUsd, trackModel } from '../lib/standing';
+
+/** The tug of war (D81): one bar, the offerer's share from the left; who would win at this price. */
+function ArenaTug({ bet, viewer }: { bet: Bet; viewer: string | null }) {
+  const board = useBoard();
+  const m = trackModel(bet.offer.params, pricesOf(board), startUsd(bet.startPrices));
+  const a = bet.offer.offerer.ensName;
+  const b = bet.taker.ensName;
+  const ahead = m?.offererAhead ?? null;
+  const state = ahead === null ? 'even' : ahead ? 'a' : 'b';
+  const verdict = ahead === null ? 'Too close to call' : `${nameText(ahead ? a : b)} would win at ${m!.label}`;
+  return (
+    <div className="arena-tug" data-state={state}>
+      <p className="tug-names">
+        <span className="side-a">{nameText(a)}</span>
+        <span className="side-b">{nameText(b)}</span>
+      </p>
+      <Tug share={m?.share ?? 0.5} state={state} big label={verdict} you={viewer === a ? 'a' : viewer === b ? 'b' : null} />
+      <p className="verdict">{verdict}</p>
+    </div>
+  );
+}
 
 const DISC = 76;
 
@@ -288,6 +312,7 @@ export function BetPage() {
           </div>
           <Side party={taker} side="no" color={noColor} says={describeOtherSide(bet.offer.params)} stake={bet.offer.takerStake} wins={paidOut(pot)} people={people} mark={noMark} />
         </div>
+        {live && <ArenaTug bet={bet} viewer={viewer} />}
 
         <div className="trail-wrap">
           <PriceTrail

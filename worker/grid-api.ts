@@ -36,3 +36,4 @@ export async function getMarks(env: Env, url: URL): Promise<Response> {
     return json({ marks: name ? marks.filter((m) => m.on === name) : marks } satisfies MarksResponse);
   });
 }
+

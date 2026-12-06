@@ -25,7 +25,7 @@ export function repliesByAbout(events: EventEnvelope[]): Map<string, Reply[]> {
   const seen = new Set<string>();
   for (const e of events) {
     if (e.type !== 'mention') continue;
-    const d = (e as EventEnvelope<'mention'>).data as EventEnvelope<'mention'>['data'] & { about?: string };
+    const d = (e as EventEnvelope<'mention'>).data;
     if (!d.about || seen.has(d.id)) continue;
     seen.add(d.id);
     const list = out.get(d.about) ?? [];

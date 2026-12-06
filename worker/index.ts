@@ -54,6 +54,7 @@ import { getCupMe, postCupJoin } from './cups/join';
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
 import { adminCheck, adminDesk, adminNames, getDesk, getHederaBet, getHederaDecisions, getHederaHowTo, getHederaOffers, getIdentity, getRegistration, postHederaPlayer, postHederaTx, postOwner } from './hedera/routes';
+import { adminX402Check, fairOdds, getScorecard } from './hedera/paid';
 export { Agents } from './durable/agents';
 export { AgentMind } from './durable/mind';
 export { EventLog } from './durable/event-log';
@@ -206,6 +207,9 @@ const routes: Route[] = [
     return json(await adminStatus(env));
   }),
   route('GET', '/api/hedera/desk', (req, env) => getDesk(req, env)),
+  route('GET', '/api/hedera/x402/fair-odds', (req, env, ctx) => fairOdds(req, env, (p) => ctx.waitUntil(p))),
+  route('GET', '/api/hedera/scorecard', (_req, env) => getScorecard(env)),
+  route('POST', '/admin/hedera/x402-check', (req, env) => adminX402Check(req, env)),
   route('POST', '/api/hedera/owner/:action', (req, env, _ctx, p) => postOwner(req, env, p.action!)),
   // The open Hedera book (D89): reads and unsigned transactions for outside agents, and a person's gas top-up.
   route('GET', '/api/hedera/offers', (req, env) => getHederaOffers(req, env)),

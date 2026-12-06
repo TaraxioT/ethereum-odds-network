@@ -278,8 +278,11 @@ describe('a bet waiting for a person', () => {
     expect(verdict(w(), false, at + 5)).toBe('no');
   });
   it('keeps waiting, then gives up after the approval window', () => {
-    expect(verdict(w(), undefined, at + LIMITS.approvalWait)).toBe('wait');
-    expect(verdict(w(), undefined, at + LIMITS.approvalWait + 1)).toBe('timeout');
+    // D88: it waits until its own `until` (90 s before the offer closes); older ones waited 120 s.
+    expect(verdict(w({ until: at + 400 }), undefined, at + 400)).toBe('wait');
+    expect(verdict(w({ until: at + 400 }), undefined, at + 401)).toBe('timeout');
+    expect(verdict(w(), undefined, at + 120)).toBe('wait');
+    expect(verdict(w(), undefined, at + 121)).toBe('timeout');
   });
   it('counts a button press before the mirror node shows it, and it wins over the topic', () => {
     expect(verdict(w({ answer: true }), undefined, at + 5)).toBe('send');

@@ -11,7 +11,7 @@ type Sdk = typeof import('@hashgraph/sdk');
 type Client = import('@hashgraph/sdk').Client;
 
 let sdk: Promise<Sdk> | null = null;
-const loadSdk = () => (sdk ??= import('@hashgraph/sdk'));
+export const loadSdk = () => (sdk ??= import('@hashgraph/sdk'));
 
 /** A Hedera account that writes to the topic: its id ("0.0.123") and its ECDSA (secp256k1) private key. */
 export interface Writer {
@@ -20,7 +20,7 @@ export interface Writer {
 }
 
 /** No address-book refresh: the SDK would otherwise set a 24-hour timer, which a Worker must not hold. */
-async function newClient(): Promise<Client> {
+export async function newClient(): Promise<Client> {
   const { Client } = await loadSdk();
   return new Client({ network: 'testnet', scheduleNetworkUpdate: false });
 }

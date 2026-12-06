@@ -47,7 +47,7 @@
   border-left: 1px solid var(--line-1);
   border-right: 1px solid var(--line-1);
   color: var(--text-3);
-  font: 500 12px var(--font-num);
+  font: 500 13px var(--font-num);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -80,13 +80,13 @@
 }
 
 .hd-agent header .hd-out {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .hd-agent-how {
   margin: 6px 0 14px;
   max-width: 46ch;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -120,7 +120,7 @@
 }
 
 .hd-stats dt {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-3);
 }
 
@@ -265,7 +265,7 @@
   display: inline-flex;
   flex-wrap: wrap;
   gap: 6px 18px;
-  font-size: 13px;
+  font-size: 14px;
   margin: 0;
 }
 
@@ -280,7 +280,7 @@
   gap: 10px;
   padding: 6px 0;
   border-bottom: 1px solid var(--line-1);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .hd-checks li > span:first-child {
@@ -336,7 +336,7 @@
 
 .hd-lines {
   margin-top: 14px;
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 
 .hd-lines summary {
@@ -373,7 +373,7 @@
   align-items: center;
   gap: 8px 12px;
   margin: 12px 0 4px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -389,7 +389,7 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .hd-bar {
@@ -431,7 +431,7 @@
   gap: 2px 12px;
   padding: 7px 0;
   border-bottom: 1px solid var(--line-1);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .hd-rules li > span:first-child {
@@ -471,7 +471,7 @@
   margin: 0;
   padding-left: 20px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 14px;
 }
 
 .hd-how li + li {

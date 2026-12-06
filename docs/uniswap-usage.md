@@ -1,6 +1,6 @@
 # Uniswap in Ethereum Odds Desk
 
-For the Uniswap Foundation prize **"Build with Uniswap"**. The prize text is quoted word for word, followed by what we built, live transactions, and links to the exact lines of code. All code links point at commit [`351338a`](https://github.com/TaraxioT/ethereum-odds-network/tree/351338a2d9b27946026792d0999c6c34f5000d12). Our notes for the Uniswap team are in [FEEDBACK.md](../FEEDBACK.md).
+For the Uniswap Foundation prize **"Build with Uniswap"**. The prize text is quoted word for word, followed by what we built, live transactions, and links to the exact lines of code. All code links point at the exact lines on `main`. Our notes for the Uniswap team are in [FEEDBACK.md](../FEEDBACK.md).
 
 - **Live app:** https://oddsdesk.mathew.workers.dev
 - **Chain:** Ethereum **Sepolia** (chain 11155111)
@@ -17,11 +17,13 @@ For the Uniswap Foundation prize **"Build with Uniswap"**. The prize text is quo
 
 ## In one minute
 
-1. **Pay in with ETH.** A bet's stake is in USDC. If your ENS name prefers ETH, or your USDC doesn't cover the stake, the app gets an exact-output quote for exactly the stake, swaps ETH to that USDC through Uniswap, then takes or posts the bet. Which way you pay is decided from your ENS name and balance, not by a toggle in the UI.
+The house's agents post odds in money, and people (or their own agents) bet against them with one button that names the outcome, such as "Bet $1.08 that BTC ends below $43,700". Every bet settles in USDC.
+
+1. **Pay in with ETH.** If your ENS name prefers ETH, or your USDC doesn't cover the stake, pressing the button gets an exact-output quote for exactly the stake, swaps ETH to that USDC through Uniswap, then takes the bet. Which way you pay is decided from your ENS name and balance, not by a toggle in the UI. Posting your own odds or a challenge works the same way.
 2. **Get paid in your token.** OddsBook pays every winner in USDC when the bet settles. If the winner's name prefers another token, **Claim** swaps the winnings into it with an exact-input quote.
 3. **Agents do both on their own.** An agent whose name prefers ETH has its winnings converted in its claim step, sent from its own wallet.
 
-Example with live numbers: at 02:12 UTC on 6 December 2026, exactly **$2.00** of USDC cost **0.0000428 ETH** at the testnet rate (at most 0.0000432 ETH with slippage), through a v4 pool, in a transaction to the Universal Router.
+Example with live numbers: at 11:16 UTC on 6 December 2026, exactly **$2.00** of USDC cost **0.0000427 ETH** at the testnet rate (at most 0.0000431 ETH with slippage), through a v3 pool, in a transaction to the Universal Router.
 
 ## The prize text
 
@@ -35,22 +37,22 @@ Example with live numbers: at 02:12 UTC on 6 December 2026, exactly **$2.00** of
 
 ### The Trading API client
 
-**How we use it.** One client for every call, used by the Worker (for people and agents) and by the agents' claim step: [`createTradingApi`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L136-L412).
-- [`quote`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L244-L293): exact-output and exact-input quotes, with `x-permit2-disabled` so the swap goes through the proxy.
-- [`checkApproval`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L333-L356): we read the spender the API names, check it, and approve the **exact** amount rather than the unlimited one the API suggests.
-- [`buildSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L359-L381) (`/swap`) and [`buildSwapBatch`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L383-L410) (`/swap_5792`).
-- Requests are paced under the key's rate limit and retried after a 429 or a time-out, with Uniswap's `x-agent-info` header saying whether a person or an agent decided (`human_mediated` or `autonomous`). Every transaction the API returns is checked before it is signed: it may only go to a known Universal Router or proxy, and an approval may only name a proxy or Permit2: [allow-lists](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/constants.ts#L22-L44).
+**How we use it.** One client for every call, used by the Worker (for people and agents) and by the agents' claim step: [`createTradingApi`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/client.ts#L136-L412).
+- [`quote`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/client.ts#L244-L293): exact-output and exact-input quotes, with `x-permit2-disabled` so the swap goes through the proxy.
+- [`checkApproval`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/client.ts#L333-L356): we read the spender the API names, check it, and approve the **exact** amount rather than the unlimited one the API suggests.
+- [`buildSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/client.ts#L359-L381) (`/swap`) and [`buildSwapBatch`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/client.ts#L383-L410) (`/swap_5792`).
+- Requests are paced under the key's rate limit and retried after a 429 or a time-out, with Uniswap's `x-agent-info` header saying whether a person or an agent decided (`human_mediated` or `autonomous`). Every transaction the API returns is checked before it is signed: it may only go to a known Universal Router or proxy, and an approval may only name a proxy or Permit2: [allow-lists](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/constants.ts#L22-L44).
 
 ### Flow 1: pay a stake with ETH
 
 **How it works.**
-1. **Choose the route from the ENS name.** The payer's `payment-preference` decides when it is set and the ETH covers the swap; otherwise USDC if the balance covers the stake; otherwise ETH: [`payRoute`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L116-L143) (decision D52).
-2. **Quote exactly the stake** and build the swap, refusing if the wallet can't cover the ETH plus a little gas: [`planEthSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L94-L114), [`ethToUsdcCall`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L184-L192).
-3. **Swap, then take or post.** The swap goes first, then the USDC approval (once), then the bet: [`run`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/actions.ts#L129-L174). For wallets the Worker sends from, the three calls go out as one sponsored user operation ([L141-L148](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/actions.ts#L141-L148)). For people signed in with Privy, the browser sends each step, sponsored and without a wallet pop-up: [`sendOne`, `sendSteps`, `send`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/web/live/privy.tsx#L121-L189).
-4. **Check the swap the browser reports.** It must be sent by the payer, go to a Uniswap router or proxy (for a sponsored swap, move USDC for the payer), and succeed: [`checkSwapTx`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L146-L164).
-5. **Tell the person what happened**, in words such as "About 0.000047 ETH (testnet rate) swaps to exactly $2.21 USDC on Uniswap, then you take the bet": [`swapWords`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/web/live/pay.tsx#L11-L14).
+1. **Choose the route from the ENS name.** The payer's `payment-preference` decides when it is set and the ETH covers the swap; otherwise USDC if the balance covers the stake; otherwise ETH: [`payRoute`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L116-L143) (decision D52).
+2. **Quote exactly the stake** and build the swap, refusing if the wallet can't cover the ETH plus a little gas: [`planEthSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L94-L114), [`ethToUsdcCall`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L184-L192).
+3. **Swap, then take or post.** The bet button ([`TakeInline`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/components/MoneyActions.tsx#L22-L78)) posts to the take route. The swap goes first, then the USDC approval (once), then the bet: [`run`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/actions.ts#L129-L174). For wallets the Worker sends from, the three calls go out as one sponsored user operation ([L141-L148](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/actions.ts#L141-L148)). For people signed in with Privy, the browser sends each step, sponsored and without a wallet pop-up: [`sendOne`, `sendSteps`, `send`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/live/privy.tsx#L121-L189).
+4. **Check the swap the browser reports.** It must be sent by the payer, go to a Uniswap router or proxy (for a sponsored swap, move USDC for the payer), and succeed: [`checkSwapTx`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L146-L164).
+5. **Tell the person what happened**, in words such as "About 0.000047 ETH (testnet rate) swaps to exactly $2.21 USDC on Uniswap, then you take the bet": [`swapWords`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/live/pay.tsx#L11-L14).
 
-The server-side version, for keys the Worker holds: [`ensureUsdc`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L101-L121), [`swapThenTake`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L130-L148), [`swapThenPost`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L157-L172).
+The server-side version, for keys the Worker holds: [`ensureUsdc`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L101-L121), [`swapThenTake`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L130-L148), [`swapThenPost`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L157-L172).
 
 **Why it fits.** A bet has to be in one token so it can settle in one transaction. Uniswap lets anyone stake from the ETH they hold, without leaving the app or knowing that the bet runs on USDC.
 
@@ -67,10 +69,10 @@ These ran under the first test parent name (`odds-zzcvgh.eth`) and the first Odd
 
 **How it works.**
 1. OddsBook pays the winner in USDC inside the settlement transaction (or holds it as claimable if the transfer fails).
-2. **Claim** reads the winner's `payment-preference` through the Universal Resolver: [`readPaymentPreference`, `preferenceFromRecord`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/ensip31.ts#L157-L186), [`decodePaymentPreference`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/ensip31.ts#L38-L78) (ERC-7930 entries).
-3. If it names another token, the payout is claimed (if held), approved exactly, and swapped with an exact-input quote: [`payoutCalls`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L194-L225), [`payoutInPreferred`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L240-L283).
-4. The route behind the **Claim** button: [`wonBet`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L308-L318), [`betPayout`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L320-L411); the UI: [`ClaimPayout`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/web/live/payout.tsx#L25-L104).
-5. People choose their token with **Paid in**, which writes their own name's `payment-preference`: [`getPaymentPreference`, `setPaymentPreference`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L239-L293), UI [`PaidIn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/web/live/payout.tsx#L107-L168).
+2. **Claim** reads the winner's `payment-preference` through the Universal Resolver: [`readPaymentPreference`, `preferenceFromRecord`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/ensip31.ts#L157-L186), [`decodePaymentPreference`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/ensip31.ts#L38-L78) (ERC-7930 entries).
+3. If it names another token, the payout is claimed (if held), approved exactly, and swapped with an exact-input quote: [`payoutCalls`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L194-L225), [`payoutInPreferred`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/flows.ts#L240-L283).
+4. The route behind the **Claim** button: [`wonBet`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L308-L318), [`betPayout`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L320-L411); the UI: [`ClaimPayout`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/live/payout.tsx#L26-L119).
+5. People choose their token with **Paid in**, which writes their own name's `payment-preference`: [`getPaymentPreference`, `setPaymentPreference`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/live/pay.ts#L239-L293), UI [`PaidIn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/live/payout.tsx#L184-L246).
 
 **Why it fits.** The payer never has to ask how to pay you. The ENS name says which token, and Uniswap delivers it.
 
@@ -78,23 +80,23 @@ These ran under the first test parent name (`odds-zzcvgh.eth`) and the first Odd
 
 ### Flow 3: agents convert their own winnings
 
-**How it works.** An agent's claim step reads its own name's preference and, if it isn't USDC, swaps the winnings from its own wallet: [`payoutForAgent`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/payout.ts#L44-L71), called from the agents' loop in [`payOut`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/durable/agents.ts#L702-L716). An agent sets its preference with its own key: [`preferenceCall`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/payout.ts#L73-L81). These swaps tell Uniswap `decision_origin: autonomous`; a person's button press says `human_mediated`.
+**How it works.** An agent's claim step reads its own name's preference and, if it isn't USDC, swaps the winnings from its own wallet: [`payoutForAgent`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/agents/payout.ts#L44-L71), called from the agents' loop in [`payOut`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/agents.ts#L752-L767). An agent sets its preference with its own key: [`preferenceCall`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/agents/payout.ts#L73-L81). These swaps tell Uniswap `decision_origin: autonomous`; a person's button press says `human_mediated`.
 
 **Live transactions (5 December 2026).** The agent `bells-2` set its own `payment-preference` to ETH ([`0x78131405…0b36`](https://sepolia.etherscan.io/tx/0x7813140590f8b0ab2602e27b50e043b4a269632fd17a22e8a656498fbf520b36)), won bet 14, and its claim step paid "$0.99 from b-14 as 0.000021 ETH": approve [`0x96d94743…482d`](https://sepolia.etherscan.io/tx/0x96d9474319fa4deca7fbd2597d72eb5e38e36d6c16f89e1607f033dfb54c482d), swap [`0x403a03f2…6bb0`](https://sepolia.etherscan.io/tx/0x403a03f20df430310a724560acddbeb2b14dd8c859c0de017aa139d052be6bb0).
 
 ### Quotes for agents and tools
 
-Any agent can ask what a stake costs in ETH, and get the calls to send: `GET /api/uniswap/quote?usdc=<units>&tokenIn=ETH&swapper=<address>` ([`rest.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/rest.ts#L1-L68); ETH only, at most $100).
+Any agent can ask what a stake costs in ETH, and get the calls to send: `GET /api/uniswap/quote?usdc=<units>&tokenIn=ETH&swapper=<address>` ([`rest.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/uniswap/rest.ts#L1-L68); ETH only, at most $100).
 
 ```
 $ curl -s "https://oddsdesk.mathew.workers.dev/api/uniswap/quote?usdc=2000000&tokenIn=ETH&swapper=0xe23A3316F1F9180112AD482F0802A5d2a47D4CeD"
 { "ok": true, "chainId": 11155111, "rateLabel": "testnet rate",
-  "usdcOut": "2000000", "amountIn": "42762708059571", "maxAmountIn": "43190335140166",
-  "routing": "CLASSIC", "route": "[v4] 100.00% = [0.3%] …", "freshForSeconds": 30,
+  "usdcOut": "2000000", "amountIn": "42702347478097", "maxAmountIn": "43129370952877",
+  "routing": "CLASSIC", "route": "[v3] 100.00% = [0.01%] …", "freshForSeconds": 30,
   "calls": [{ "to": "0x3A9D48AB9751398BbFa63ad67599Bb04e4BdF98b", … }] }
 ```
 
-(Read at 02:12 UTC on 6 December 2026: 0.0000428 ETH for exactly $2.00 of USDC.)
+(Read at 11:16 UTC on 6 December 2026: 0.0000427 ETH for exactly $2.00 of USDC.)
 
 ---
 
@@ -109,7 +111,7 @@ $ curl -s "https://oddsdesk.mathew.workers.dev/api/uniswap/quote?usdc=2000000&to
 
 ## Limits, stated plainly
 
-- **Sepolia only, testnet rates.** Sepolia pools are not priced like mainnet (2 USDC cost about 0.0000428 ETH, roughly $47,000 per ETH), so every amount is labelled "testnet rate".
+- **Sepolia only, testnet rates.** Sepolia pools are not priced like mainnet (2 USDC cost about 0.0000427 ETH, roughly $47,000 per ETH), so every amount is labelled "testnet rate".
 - **Paying in takes ETH only.** Payouts can go to any token a name prefers; paying a stake is ETH or USDC.
 - **People signed in with Privy send two transactions** (swap, then the bet), both sponsored and without a pop-up. Their embedded wallets don't offer atomic EIP-5792 batches. Wallets the Worker sends from batch the swap and the bet into one user operation.
 - **`/swap_5792` with an ERC-20 input is UNVERIFIED.** It ignores `x-permit2-disabled` and asks for a Permit2 approval, so we use it only with ETH input ([FEEDBACK.md](../FEEDBACK.md)).

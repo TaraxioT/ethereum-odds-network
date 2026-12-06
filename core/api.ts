@@ -4,6 +4,7 @@
 import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
 import type { Callout, Champion, JournalEntry, LineageNode, Mark, NameState, Title, TxProgress } from './grid';
+import type { Birth, Fitness, Genome, Obituary } from './genome';
 import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
@@ -268,6 +269,34 @@ export interface FleetAgent {
   nameState?: NameState;
   /** When its ENS lease ends, if known. */
   leaseEndsAt?: number;
+  /** D67: what it inherited (model, effort, edge, focus, thesis, sleep), its generation (0 = the starting five) and its score. */
+  genome?: Genome;
+  generation?: number;
+  fitness?: Fitness;
+  /** Set when the review regrew it from the best agent. */
+  birth?: Birth;
+  /** Set when the review pruned it. */
+  obituary?: Obituary;
+  /** Its wallet and its own resolver, for explorer links. */
+  address?: Hex;
+  resolver?: Hex;
+}
+
+/** D67: the evolution loop's settings and timing (admin can change them). */
+export interface EvolutionState {
+  on: boolean;
+  /** Minutes between reviews (15 under PACE=demo). */
+  intervalMin: number;
+  nextReviewAt?: number;
+  /** An agent younger than this is never pruned. */
+  minAgeMin: number;
+  /** How many live agents below the desk agent the review keeps. */
+  fleetSize: number;
+}
+
+/** GET /api/obituaries: pruned agents, newest first. */
+export interface ObituariesResponse {
+  obituaries: Obituary[];
 }
 
 /** GET /api/fleet */
@@ -280,6 +309,7 @@ export interface FleetResponse {
   bar: string;
   /** The rule, in words. */
   rule: string;
+  evolution?: EvolutionState;
 }
 
 /** One tool an agent gets over MCP. */

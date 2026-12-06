@@ -75,6 +75,18 @@ export async function adminFleet(req: Request, env: Env, what: string): Promise<
       if (req.method !== 'POST') return error(405, 'POST');
       return json(await a.handoverAll());
     }
+    case 'departments': {
+      // D74: reissue the lapsed targets and versus, issue markets; closing is kept. Issuing runs on the next ticks.
+      if (req.method !== 'POST') return error(405, 'POST');
+      return json(await a.departments());
+    }
+    case 'hire': {
+      // D74: a worker for every job with nobody on it, or for one job: {"job": "eth-closes"}.
+      if (req.method !== 'POST') return error(405, 'POST');
+      const body = (await req.json().catch(() => null)) as { job?: unknown } | null;
+      const res = await a.hire(typeof body?.job === 'string' ? body.job : undefined);
+      return 'error' in res ? error(400, res.error) : json(res);
+    }
     case 'endpoints': {
       // Each finished agent's own wallet rewrites its agent-endpoint records to /mcp/<name> and /a2a/<name>/agent-card.json.
       if (req.method !== 'POST') return error(405, 'POST');

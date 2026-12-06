@@ -91,6 +91,11 @@ export async function allowChild(env: Env, parent: string, child: Hex): Promise<
   await ensureWallet(env, agentWalletLabel(parent), isDesk(parent) ? 'house' : 'agent', { children: [child] });
 }
 
+/** D74: let a department write its worker's job: the worker's resolver joins the department's policy. */
+export async function allowWorkerRecords(env: Env, department: string, resolver: Hex): Promise<void> {
+  await ensureWallet(env, agentWalletLabel(department), isDesk(department) ? 'house' : 'agent', { workerResolvers: [resolver] });
+}
+
 const labelOf = (w: ServerWallet | string) => (typeof w === 'string' ? w : w.label);
 
 /**

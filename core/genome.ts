@@ -57,20 +57,25 @@ export interface Mutation {
 }
 
 /**
- * The fitness that decides who is pruned: edge captured minus thinking cost.
- * edgeCaptured = sum over its bets that someone took of (fair stake for its side − what it staked), at the take.
- * Profit (`net`, from the settled odds-record) is shown, not used: over a demo hour it is mostly luck.
+ * A worker's fitness. D75: the score that decides who is pruned is the money it made from people (net on its bets
+ * with people, not house agents, settled in its window); at equal net, more offers nobody took ranks lower.
+ * Thinking is not counted. Edge captured (fair stake for its side − what it staked, at each take) and thinking are
+ * kept for display.
  */
 export interface Fitness {
   edgeCaptured: UsdcUnits;
   thinkingSpent: UsdcUnits;
-  /** edgeCaptured − thinkingSpent (may be negative). */
+  /** D75: net from people in its window (may be negative); was edgeCaptured − thinkingSpent under D67. */
   score: UsdcUnits;
   /** Settled betting profit (from odds-record), shown only. */
   net: UsdcUnits;
   /** Bets someone took from it, and wakes it paid for. */
   taken: number;
   wakes: number;
+  /** D75: net from people in its window (the same as `score`). */
+  fromPeople?: UsdcUnits;
+  /** D75: offers it posted in its window that nobody took. */
+  untaken?: number;
 }
 
 /** Written when an agent is pruned (in `agent.pruned`), and kept for the obituary page. */
@@ -83,7 +88,7 @@ export interface Obituary {
   diedAt: Millis;
   fitness: Fitness;
   record: { won: number; lost: number };
-  /** Plain cause of death: "edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review". */
+  /** Plain cause of death, in money (D75): "−$0.51 from people; nobody took its last 6 offers; lowest of 4 at the 14:45 review". */
   cause: string;
   /** Its last words, in its own voice (one line, under 200 characters). */
   lastWords: string;

@@ -1,10 +1,10 @@
-// D67: fitness math, the review's pick (min age, live children, the desk agent untouchable), one mutation per
-// birth, names, the cause line and the model line. Pure (worker/agents/evolution.ts).
+// D67 and D75: fitness (net from people), the review's pick (workers only, min age, ties broken by untaken
+// offers, regrow on the same job), one mutation per birth, the cause line and the model line. Pure
+// (worker/agents/evolution.ts).
 
 import { describe, expect, it } from 'vitest';
 import { BRAIN_POOL, type Genome } from '../core/genome';
 import {
-  birthLabel,
   brainError,
   causeLine,
   defaultEvolution,
@@ -13,7 +13,6 @@ import {
   mutate,
   patchEvolution,
   planEvolution,
-  scoreRate,
   seedGenome,
   withModelLine,
   type EvoMember,
@@ -26,76 +25,83 @@ const MIN = 60_000;
 
 const G: Genome = { model: 'claude-sonnet-5-5', effort: 'medium', edgeCents: 5, focus: 'touch', thesis: 'Quiet does not last.', changeMyMind: 'If 5 quiet periods stay quiet.', sleep: 'steady' };
 
+/** A member; a worker's job is read from its label ("eth-closes-2.closing.agent" -> "eth-closes"). */
 function m(label: string, o: Partial<EvoMember> & { ageMin?: number } = {}): EvoMember {
-  return { label, status: 'active', bornAt: NOW - (o.ageMin ?? 120) * MIN, edge: 0n, thinking: 0n, genome: G, generation: 0, ...o };
+  const w = /^([a-z]+(?:-[a-z]+)+)-\d+\.[a-z]+\.agent$/.exec(label);
+  return { label, status: 'active', bornAt: NOW - (o.ageMin ?? 120) * MIN, fromPeople: 0n, untaken: 0, untakenStreak: 0, genome: G, generation: 1, job: w ? w[1]! : null, ...o };
 }
 
-describe('fitness', () => {
-  it('is edge captured minus thinking spent, with net shown only', () => {
-    const f = fitnessOf({ edge: cents(40), thinking: cents(91), net: 3n * D, taken: 4, wakes: 12 });
-    expect(f).toEqual({ edgeCaptured: '400000', thinkingSpent: '910000', score: '-510000', net: '3000000', taken: 4, wakes: 12 });
+describe('fitness (D75)', () => {
+  it('scores the money made from people; edge and thinking are shown only', () => {
+    const f = fitnessOf({ fromPeople: -cents(51), untaken: 6, edge: cents(40), thinking: cents(91), net: 3n * D, taken: 4, wakes: 12 });
+    expect(f).toEqual({ edgeCaptured: '400000', thinkingSpent: '910000', score: '-510000', net: '3000000', taken: 4, wakes: 12, fromPeople: '-510000', untaken: 6 });
   });
 
-  it('ranks by score per hour alive (an agent under 15 minutes counts as 15 minutes)', () => {
-    expect(scoreRate(1n * D, NOW - 2 * 60 * MIN, NOW)).toBe(500_000);
-    expect(scoreRate(1n * D, NOW - 1 * MIN, NOW)).toBe(4_000_000);
-  });
-
-  it('says the cause of death in money', () => {
-    const line = causeLine({ edge: cents(40), thinking: cents(91) }, { rank: 1, of: 6 }, NOW);
-    expect(line).toBe('edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review');
+  it('says the cause of death in money, with the untaken offers when there were 3 or more in a row', () => {
+    const line = causeLine({ fromPeople: -cents(51), untakenStreak: 6 }, { rank: 1, of: 4 }, NOW);
+    expect(line).toBe('−$0.51 from people; nobody took its last 6 offers; lowest of 4 at the 14:45 review');
     expect(line).not.toMatch(/%/);
-    // A negative edge keeps its sign, so the sum adds up on screen (live: −$0.69 − $0.07 = −$0.76).
-    expect(causeLine({ edge: -cents(69), thinking: cents(7) }, { rank: 1, of: 4 }, NOW)).toBe('edge −$0.69 minus thinking $0.07 = −$0.76, lowest of 4 at the 14:45 review');
+    expect(causeLine({ fromPeople: cents(20), untakenStreak: 2 }, { rank: 1, of: 3 }, NOW)).toBe('$0.20 from people; lowest of 3 at the 14:45 review');
+    expect(causeLine({ fromPeople: 0n, untakenStreak: 0 }, null, NOW, 'retired by hand')).toMatch(/pruned by the desk's team at 14:45 UTC: retired by hand$/);
   });
 });
 
-describe('the review', () => {
-  const s = { ...defaultEvolution(true), on: true, fleetSize: 4, minAgeMin: 20 };
+describe('the review (D75)', () => {
+  const s = { ...defaultEvolution(true), on: true, minAgeMin: 20 };
+  const JOBS = ['eth-closes', 'btc-closes', 'eth-touches'];
 
-  it('prunes the lowest eligible and grows one from the best; never the desk agent', () => {
+  it('ranks workers only: the desk and its departments are never ranked or pruned', () => {
     const plan = planEvolution(
       [
-        m('agent', { edge: 0n, thinking: 5n * D }), // the desk agent scores worst, and is never ranked
-        m('versus.agent', { edge: cents(40), thinking: cents(91) }),
-        m('targets.agent', { edge: 0n, thinking: 2n * D }), // worst below the desk, but its name holds a live child
-        m('eth-wicks.targets.agent', { edge: 0n, thinking: 3n * D, ageMin: 10 }), // too young
-        m('closing.agent', { edge: 2n * D, thinking: cents(30) }),
+        m('agent', { fromPeople: -5n * D }),
+        m('closing.agent', { fromPeople: -4n * D }),
+        m('targets.agent', { fromPeople: -3n * D }),
+        m('eth-closes-1.closing.agent', { fromPeople: cents(40) }),
+        m('btc-closes-1.closing.agent', { fromPeople: -cents(10) }),
+        m('eth-touches-2.targets.agent', { fromPeople: cents(90) }),
       ],
       s,
       NOW,
+      JOBS,
     );
-    expect(plan.ranking.map((r) => r.label)).not.toContain('agent');
-    expect(plan.prune).toEqual({ label: 'versus.agent', rank: 3, of: 4 });
-    expect(plan.grow).toEqual({ from: 'closing.agent' });
-    expect(plan.ranking.find((r) => r.label === 'targets.agent')?.why).toBe('its name holds live children');
-    expect(plan.ranking.find((r) => r.label === 'eth-wicks.targets.agent')?.why).toBe('younger than 20 minutes');
+    expect(plan.ranking.map((r) => r.label)).toEqual(['btc-closes-1.closing.agent', 'eth-closes-1.closing.agent', 'eth-touches-2.targets.agent']);
+    expect(plan.prune).toEqual({ label: 'btc-closes-1.closing.agent', rank: 1, of: 3 });
+    // Nobody else holds btc-closes, so the best worker overall is copied onto that job at once.
+    expect(plan.grow).toEqual({ from: 'eth-touches-2.targets.agent', job: 'btc-closes' });
   });
 
-  it('changes nothing when every candidate is too young', () => {
-    const plan = planEvolution([m('agent'), ...['a', 'b', 'c', 'd'].map((x) => m(`btc-${x}.agent`, { ageMin: 5 }))], s, NOW);
+  it('regrows from the best worker on the same job when there is one', () => {
+    const plan = planEvolution(
+      [m('eth-closes-1.closing.agent', { fromPeople: -cents(30) }), m('eth-closes-2.closing.agent', { fromPeople: cents(10) }), m('eth-touches-1.targets.agent', { fromPeople: 2n * D })],
+      s,
+      NOW,
+      JOBS,
+    );
+    expect(plan.prune?.label).toBe('eth-closes-1.closing.agent');
+    expect(plan.grow).toEqual({ from: 'eth-closes-2.closing.agent', job: 'eth-closes' });
+  });
+
+  it('breaks a tie in money by offers nobody took (more untaken ranks lower)', () => {
+    const plan = planEvolution([m('eth-closes-1.closing.agent', { untaken: 2 }), m('btc-closes-1.closing.agent', { untaken: 7 }), m('eth-touches-1.targets.agent', { untaken: 0 })], s, NOW, JOBS);
+    expect(plan.ranking.map((r) => r.label)).toEqual(['btc-closes-1.closing.agent', 'eth-closes-1.closing.agent', 'eth-touches-1.targets.agent']);
+    expect(plan.prune?.label).toBe('btc-closes-1.closing.agent');
+  });
+
+  it('changes nothing when every worker is too young, and never prunes one still being issued', () => {
+    const young = planEvolution([m('eth-closes-1.closing.agent', { ageMin: 5 }), m('btc-closes-1.closing.agent', { ageMin: 5 }), m('eth-touches-1.targets.agent', { ageMin: 5 })], s, NOW, JOBS);
+    expect(young.prune).toBeUndefined();
+    expect(young.grow).toBeUndefined();
+    expect(young.reason).toMatch(/^No change/);
+    const issuing = planEvolution([m('eth-closes-1.closing.agent'), m('btc-closes-1.closing.agent', { status: 'spawning', fromPeople: -9n * D }), m('eth-touches-1.targets.agent', { fromPeople: D })], s, NOW, JOBS);
+    expect(issuing.ranking.map((r) => r.label)).not.toContain('btc-closes-1.closing.agent');
+    expect(issuing.prune?.label).toBe('eth-closes-1.closing.agent');
+  });
+
+  it('staffs a job with no worker while under strength, from the best worker', () => {
+    const plan = planEvolution([m('agent'), m('eth-closes-1.closing.agent', { fromPeople: D })], s, NOW, JOBS);
     expect(plan.prune).toBeUndefined();
-    expect(plan.grow).toBeUndefined();
-    expect(plan.reason).toMatch(/^No change/);
-  });
-
-  it('only grows when under strength, and only prunes when over', () => {
-    const three = planEvolution([m('agent'), m('versus.agent'), m('targets.agent'), m('closing.agent')], s, NOW);
-    expect(three.prune).toBeUndefined();
-    expect(three.grow).toBeDefined();
-    const five = planEvolution([m('agent'), m('a1.agent'), m('a2.agent'), m('a3.agent'), m('a4.agent', { thinking: D }), m('a5.agent')], s, NOW);
-    expect(five.prune?.label).toBe('a4.agent');
-    expect(five.grow).toBeUndefined();
-  });
-
-  it('counts an agent still being issued as live but never prunes it', () => {
-    const plan = planEvolution([m('agent'), m('a1.agent'), m('a2.agent'), m('a3.agent'), m('new.agent', { status: 'spawning', thinking: 9n * D })], s, NOW);
-    expect(plan.ranking.map((r) => r.label)).not.toContain('new.agent');
-    expect(plan.prune?.label).not.toBe('new.agent');
-  });
-
-  it('grows from the desk agent when nobody below it is trading', () => {
-    expect(planEvolution([m('agent')], s, NOW).grow).toEqual({ from: 'agent' });
+    expect(plan.grow).toEqual({ from: 'eth-closes-1.closing.agent', job: 'btc-closes' });
+    expect(planEvolution([m('agent')], s, NOW, JOBS).grow).toEqual({ from: null, job: 'eth-closes' });
   });
 });
 
@@ -124,6 +130,14 @@ describe('mutation', () => {
     expect(mutation.from).toBe('claude-sonnet-5-5 · medium');
   });
 
+  it("never changes a worker's focus: its job is permanent (D74)", () => {
+    for (let i = 0; i < 100; i++) {
+      const { genome, mutation } = mutate(G, Math.random, { fixedFocus: true });
+      expect(genome.focus).toBe(G.focus);
+      expect(mutation.trait).not.toBe('focus');
+    }
+  });
+
   it('keeps the edge within 3 to 12 cents', () => {
     const { genome } = mutate({ ...G, edgeCents: 12 }, seq([0.4, 0.1]));
     expect(genome.edgeCents).toBe(10);
@@ -132,13 +146,7 @@ describe('mutation', () => {
   });
 });
 
-describe('names and records', () => {
-  it('names a newborn <asset>-<word> for its focus, never a used leaf, under its live role specialist', () => {
-    expect(birthLabel('touch', new Set(['eth-wicks']), new Set(['targets.agent']))).toBe('btc-wicks.targets.agent');
-    expect(birthLabel('touch', new Set(['eth-wicks']), new Set())).toBe('btc-wicks.agent');
-    expect(birthLabel('head-to-head', new Set(), new Set(['versus.agent']))).toBe('sol-pairs.versus.agent');
-  });
-
+describe('records', () => {
   it('writes the model line once, at the end of agent-context', () => {
     const text = withModelLine('I price wicks.\nmodel: claude-sonnet-5-5 · medium', { model: 'glm-5.3', effort: 'low' });
     expect(text).toBe('I price wicks.\nmodel: glm-5.3 · low');
@@ -162,7 +170,7 @@ describe('names and records', () => {
 
   it('validates admin settings', () => {
     const cur = defaultEvolution(true);
-    expect(cur).toMatchObject({ intervalMin: 15, minAgeMin: 20, fleetSize: 4, on: false });
+    expect(cur).toMatchObject({ intervalMin: 15, minAgeMin: 20, fleetSize: 9, on: false });
     expect(defaultEvolution(false).intervalMin).toBe(60);
     expect(patchEvolution(cur, { intervalMin: 30, on: true })).toMatchObject({ intervalMin: 30, on: true });
     expect(patchEvolution(cur, { fleetSize: 0 })).toEqual({ error: 'fleetSize must be a whole number from 1 to 12' });

@@ -4,7 +4,7 @@
 // estimated from real data from the first tick. Hermes rate-limits bursts
 // (429 + retry-after), so requests are spaced and back off.
 
-import { FEEDS } from '../../core/feeds';
+import { FEEDS, isMarketOpen } from '../../core/feeds';
 import { correlation, pricingSigma, type MarketView, type Sample } from './pricing';
 
 const HERMES = 'https://hermes.pyth.network';
@@ -12,8 +12,10 @@ const MIN_GAP_MS = 1_500;
 /** History used for volatility and correlation. */
 export const VOL_WINDOW_MS = 60 * 60_000;
 const KEEP_MS = 6 * 60 * 60_000;
-/** A spot older than this is stale (closed market): no quotes from it. */
+/** A spot older than this is stale: no quotes from it while its market is open. */
 const STALE_MS = 3 * 60_000;
+/** D76: while a market is closed its last price stands (the close), for up to this long (a long weekend). */
+const CLOSED_MS = 4 * 24 * 60 * 60_000;
 
 interface Parsed {
   id: string;
@@ -22,6 +24,14 @@ interface Parsed {
 
 const byId = new Map(FEEDS.map((f) => [f.id.slice(2).toLowerCase(), f]));
 const ENTITLED = FEEDS.filter((f) => f.entitled);
+
+const bySymbol = new Map(FEEDS.map((f) => [f.symbol, f]));
+
+/** Is this feed's market shut at `now` (never for crypto)? */
+export function closedNow(symbol: string, now: number): boolean {
+  const f = bySymbol.get(symbol);
+  return !!f && f.marketHours !== '24/7' && !isMarketOpen(f.marketHours, now);
+}
 
 export class PriceHistory {
   private lastRequest = 0;
@@ -72,7 +82,8 @@ export class PriceHistory {
   /** Latest price of every entitled feed (one request). */
   async poll(): Promise<number> {
     const n = this.store(await this.hermes('/v2/updates/price/latest'));
-    this.sql.exec('DELETE FROM prices WHERE t < ?', Date.now() - KEEP_MS);
+    // Keep each feed's latest price however old: a closed market's last price is what it is priced from (D76).
+    this.sql.exec('DELETE FROM prices WHERE t < ? AND t < (SELECT MAX(t) FROM prices p2 WHERE p2.symbol = prices.symbol)', Date.now() - KEEP_MS);
     return n;
   }
 
@@ -129,7 +140,10 @@ export class PriceHistory {
     return {
       spot: (s) => {
         const l = this.latest(s);
-        return l && now - l.t < STALE_MS ? l.price : null;
+        if (!l) return null;
+        if (now - l.t < STALE_MS) return l.price;
+        // D76: a closed market is priced from its last price (shown as "last $405.32").
+        return closedNow(s, now) && now - l.t < CLOSED_MS ? l.price : null;
       },
       sigma: (s) => sigma(s).sigma,
       rho: (a, b) => correlation(samples(a), samples(b)),

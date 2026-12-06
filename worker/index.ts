@@ -246,9 +246,15 @@ export default {
     if (!origin) return app.fetch(request, env, ctx);
     // /mcp/<name> without a token: a signed-out reader, served by the app (write tools say how to sign in).
     if (bypassProvider(request, url)) return app.fetch(request, env, ctx);
+    // The provider caches its helpers on env (env.OAUTH_PROVIDER, set once), and env is shared by
+    // every request in the isolate. Two hosts serve this Worker, so each request gets its own env:
+    // otherwise /authorize could check the audience against another origin's resource.
+    // (An own, writable OAUTH_PROVIDER slot: the provider's assignment lands here and never on the
+    // shared env, even where env is a proxy.)
+    const own = Object.create(env, { OAUTH_PROVIDER: { value: undefined, writable: true, enumerable: false, configurable: true } }) as Env;
     // Clients that derive the metadata URL from /mcp/<name> get the base resource's document.
-    if (agentMetadataPath(url.pathname)) return providerFor(origin, app).fetch(new Request(`${origin}${PRM_PREFIX}/mcp`, request), env, ctx);
-    return providerFor(origin, app).fetch(request, env, ctx);
+    if (agentMetadataPath(url.pathname)) return providerFor(origin, app).fetch(new Request(`${origin}${PRM_PREFIX}/mcp`, request), own, ctx);
+    return providerFor(origin, app).fetch(request, own, ctx);
   },
 
   // Cron (every minute): keep the keeper's alarm scheduled after deploys (no-op unless DATA=live),

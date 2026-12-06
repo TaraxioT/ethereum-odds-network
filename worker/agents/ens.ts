@@ -83,6 +83,8 @@ export const identityAbi = parseAbi([
   'function balanceOf(address owner) view returns (uint256)',
   'function ownerOf(uint256 tokenId) view returns (address)',
   'function tokenURI(uint256 tokenId) view returns (string)',
+  // IdentityRegistryUpgradeable 2.0.0 (Sepolia, verified source): the owner, an approved operator or the approved address.
+  'function setAgentURI(uint256 agentId, string newURI)',
   'event Registered(uint256 indexed agentId, string agentURI, address indexed owner)',
 ]);
 

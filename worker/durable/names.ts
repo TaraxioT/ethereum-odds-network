@@ -12,6 +12,7 @@ import { pickLabel } from '../names/label';
 import { STEPS, fullName, labelTakenOnChain, runStep, type IssueStep } from '../names/issue';
 import { stateName } from '../../core/chain';
 import { relayerAccount } from '../live/clients';
+import { TOKENS_NAME } from '../tokens/store';
 
 export const NAMES_NAME = stateName('main');
 const MAX_ATTEMPTS = 6;
@@ -86,6 +87,7 @@ export const STEP_LABELS: Record<IssueStep, string> = {
   register: 'Registering the name',
   link: 'Linking it to the record hook',
   grants: 'Giving its own wallet its record-edit roles',
+  endpoints: 'Its own wallet writing its MCP and A2A endpoints',
   revoke: 'Handing the record rights to the name',
   gas: 'Sending a little gas',
 };
@@ -175,11 +177,44 @@ export class Names extends DurableObject<Env> {
     const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
     if (!r) throw new Error(`no name ${label}`);
     if (r.status !== 'ready' || !r.resolver) throw new Error(`${fullName(label)} is not finished yet`);
-    const base = { label: r.label, address: r.address as Hex, resolver: r.resolver as Hex, kind: r.kind === 'agent' ? ('agent' as const) : ('person' as const) };
+    const wallet = await this.walletOf(r);
+    const base = { label: r.label, address: r.address as Hex, resolver: r.resolver as Hex, kind: r.kind === 'agent' ? ('agent' as const) : ('person' as const), ...(wallet ? { wallet } : {}) };
     const txs: Hex[] = [];
-    for (const step of ['grants', 'revoke'] as const) txs.push(...(await runStep(this.env, step, base)).txs);
+    for (const step of ['grants', 'endpoints', 'revoke'] as const) txs.push(...(await runStep(this.env, step, base)).txs);
     this.ctx.storage.sql.exec('UPDATE names SET txs = ?, updated_at = ? WHERE address = ?', JSON.stringify([...(JSON.parse(r.txs) as Hex[]), ...txs]), Date.now(), r.address);
     return { name: fullName(label), txs };
+  }
+
+  /** A person's agent's own Privy wallet label (the tokens store keeps it), or null for anyone else. */
+  private async walletOf(r: Row): Promise<string | null> {
+    if (r.kind !== 'agent') return null;
+    const row = await this.env.TOKENS.getByName(TOKENS_NAME).agentByLabel(r.label);
+    return row && row.address.toLowerCase() === r.address.toLowerCase() ? row.wallet : null;
+  }
+
+  /**
+   * Admin: finished people's agents (one `label`, or all) have their OWN wallet rewrite their agent-endpoint records
+   * to their own MCP server and A2A card (the `endpoints` step, re-run; it reads first and skips matching records).
+   */
+  async endpoints(label?: string): Promise<Array<{ name: string; txs: Hex[]; error?: string }>> {
+    const rows = this.ctx.storage.sql
+      .exec<Row>("SELECT * FROM names WHERE kind = 'agent' AND status = 'ready' ORDER BY created_at")
+      .toArray()
+      .filter((r) => label === undefined || r.label === label);
+    if (label !== undefined && rows.length === 0) throw new Error(`no finished agent name ${label}`);
+    const out: Array<{ name: string; txs: Hex[]; error?: string }> = [];
+    for (const r of rows) {
+      try {
+        const wallet = await this.walletOf(r);
+        if (!wallet) throw new Error(`no agent wallet on record for ${fullName(r.label)}`);
+        const res = await runStep(this.env, 'endpoints', { label: r.label, address: r.address as Hex, resolver: r.resolver as Hex, kind: 'agent', wallet });
+        if (res.txs.length) this.ctx.storage.sql.exec('UPDATE names SET txs = ?, updated_at = ? WHERE address = ?', JSON.stringify([...(JSON.parse(r.txs) as Hex[]), ...res.txs]), Date.now(), r.address);
+        out.push({ name: fullName(r.label), txs: res.txs });
+      } catch (err) {
+        out.push({ name: fullName(r.label), txs: [], error: (err instanceof Error ? err.message : String(err)).slice(0, 300) });
+      }
+    }
+    return out;
   }
 
   byLabel(label: string): NameInfo | null {
@@ -270,6 +305,7 @@ export class Names extends DurableObject<Env> {
     let r = start;
     const address = r.address as Hex;
     let stepIdx = Math.max(0, STEPS.indexOf(r.step as IssueStep));
+    const wallet = await this.walletOf(r);
     for (; stepIdx < STEPS.length; stepIdx++) {
       const step = STEPS[stepIdx]!;
       this.ctx.storage.sql.exec('UPDATE names SET step = ?, updated_at = ? WHERE address = ?', step, Date.now(), r.address);
@@ -282,6 +318,7 @@ export class Names extends DurableObject<Env> {
           noDrip: r.no_drip === 1,
           ...(r.key_index !== null ? { holder: relayerAccount(this.env).address } : {}),
           kind: r.kind === 'agent' ? 'agent' : 'person',
+          ...(wallet ? { wallet } : {}),
           ...(r.texts ? { texts: JSON.parse(r.texts) as Record<string, string> } : {}),
           ...(r.data ? { data: JSON.parse(r.data) as Record<string, Hex> } : {}),
         });

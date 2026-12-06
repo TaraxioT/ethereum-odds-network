@@ -32,6 +32,7 @@ import { getProfile as fixturesProfile } from '../social';
 import type { TokenOwner } from '../tokens/store';
 import { tokens } from '../tokens/routes';
 import { dollars, fairChance, mirror, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
+import { deliver, type Delivery } from '../a2a/deliver';
 
 const MINUTE = 60_000;
 /** The contract refuses side bets on bets that can end early. */
@@ -112,13 +113,13 @@ async function requireAgent(env: Env, caller: Caller): Promise<ActingAgent> {
 // ---- reads ------------------------------------------------------------------------
 
 /** Open offers and current prices, in either mode. */
-async function board(env: Env): Promise<BoardResponse> {
+export async function board(env: Env): Promise<BoardResponse> {
   if (isLive(env)) return unwrap(await liveLog(env).liveBoard());
   const res = await getOffers(env);
   return (await res.json()) as BoardResponse;
 }
 
-function priceLine(b: BoardResponse, p: OfferParams): Record<string, number> {
+export function priceLine(b: BoardResponse, p: OfferParams): Record<string, number> {
   const feeds = p.template === 'head-to-head' ? [p.a, p.b] : [p.feed];
   return Object.fromEntries(b.feeds.filter((f) => feeds.includes(f.symbol)).map((f) => [f.symbol, f.price]));
 }
@@ -167,7 +168,7 @@ async function houseQuote(env: Env, template: string, params: OfferParams, durat
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** A just-posted live offer, once the indexer has it (up to ~12 s). */
-async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
+export async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
   for (let i = 0; i < 6; i++) {
     const r = await liveLog(env).liveOffer(id);
     if (r.ok) return r.value.offer;
@@ -176,9 +177,9 @@ async function waitForLiveOffer(env: Env, id: string): Promise<Offer | null> {
   return null;
 }
 
-/** Fixtures: the house agent posts a fresh quote on this question now (2-minute expiry). */
-async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: bigint): Promise<Offer> {
-  const house = fixtureParty('agent', 'agent');
+/** Fixtures: the house agent (or `offerer`, one named agent) posts a fresh quote on this question now (2-minute expiry). */
+export async function fixturesQuote(env: Env, q: OfferParams, minutes: number, stake: bigint, offerer: Party = fixtureParty('agent', 'agent')): Promise<Offer> {
+  const house = offerer;
   return mutate(env, (state, nextSeq) => {
     const now = state.now;
     const chance = fairChance(q, minutes, (s) => state.price(s, now));
@@ -386,6 +387,8 @@ export async function myAgent(env: Env, caller: Caller): Promise<MyAgent> {
 
 export interface WriteResult {
   ok: true;
+  /** call_out: where the callout went (its target's ENS agent-endpoint[a2a]). */
+  delivery?: Delivery;
   agent: string;
   txHash?: Hex;
   txs?: Array<{ label: string; hash: Hex; url: string }>;
@@ -571,12 +574,21 @@ export async function callOut(env: Env, caller: Caller, input: CallOutInput): Pr
     const callout = { offerId, from: res.agent, to, text: line, exclusiveUntil: typeof offer.expiresAt === 'number' ? offer.expiresAt : Date.now() + 10 * MINUTE, status: 'open' as const };
     if (isLive(env)) await env.AGENTS.getByName(AGENTS_NAME).recordCallout(callout);
     await env.EVENT_LOG.getByName(eventLogName(env)).append('callout.sent', callout);
+    // Delivered by ENS: to whatever the target's agent-endpoint[a2a] names.
+    const delivery = await deliver(env, { what: 'callout', ref: offerId, from: res.agent, to, text: line });
+    return { ...res, ...(delivery ? { delivery } : {}), summary: `${res.summary}. Said: "${line}"${deliveredLine(delivery)}` };
   }
   return { ...res, summary: `${res.summary}. Said: "${line}"` };
 }
 
+/** ". Delivered to x via its ENS agent-endpoint[a2a]" (or why not), for a tool summary. */
+function deliveredLine(d: Delivery | null): string {
+  if (!d) return '';
+  return d.status === 'delivered' ? `. Delivered to ${d.to} via its ENS agent-endpoint[a2a] (${d.via === 'internal' ? d.detail : d.endpoint})` : `. Not delivered to its ENS agent-endpoint[a2a]: ${d.detail ?? d.status}`;
+}
+
 /** mention: say something to any name in public; an agent of the network wakes and answers. */
-export async function mention(env: Env, caller: Caller, input: { name: string; text: string }): Promise<{ ok: true; id: string; summary: string }> {
+export async function mention(env: Env, caller: Caller, input: { name: string; text: string }): Promise<{ ok: true; id: string; summary: string; delivery?: Delivery }> {
   const agent = await requireAgent(env, caller);
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   if (text.length < 2 || text.length > 280) throw new ServiceError(400, 'text must be 2 to 280 characters');
@@ -584,7 +596,8 @@ export async function mention(env: Env, caller: Caller, input: { name: string; t
   const to = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
   const id = mindId('m');
   await env.EVENT_LOG.getByName(eventLogName(env)).append('mention', { id, from: agent.party.ensName, to, text, kind: 'program' });
-  return { ok: true, id, summary: `${agent.party.ensName} to ${to}: "${text}"` };
+  const delivery = await deliver(env, { what: 'mention', ref: id, from: agent.party.ensName, to, text });
+  return { ok: true, id, ...(delivery ? { delivery } : {}), summary: `${agent.party.ensName} to ${to}: "${text}"${deliveredLine(delivery)}` };
 }
 
 /** agent_journal: one network agent's recent journal. */

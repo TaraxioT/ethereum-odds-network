@@ -10,9 +10,11 @@
 //   4. link      EnsRecordHook.link(user, resolver, dns)
 //   5. grants    agents: the agent's wallet gets the setter roles for its own keys (agent-context,
 //                agent-endpoint[*], payment-preference); people: their wallet gets payment-preference
-//   6. revoke    the relayer gives up every role it holds on the resolver (D63): from here on only the
+//   6. endpoints agents: the agent's OWN wallet writes agent-endpoint[mcp|a2a|web] (its own MCP server
+//                /mcp/<name> and A2A card; worker/names/endpoints.ts); nothing for people
+//   7. revoke    the relayer gives up every role it holds on the resolver (D63): from here on only the
 //                hook (odds-record, marked-by) and the name's own wallet can write records
-//   7. gas       nothing now: gas is sponsored by Privy (D50); kept so stored rows resume
+//   8. gas       nothing now: gas is sponsored by Privy (D50); kept so stored rows resume
 //
 // A stored label is the dotted path below the parent (worker/names/tree.ts): "quiet-otter" is
 // quiet-otter.oddsdesk.eth in the parent's UserRegistry; "agent.leo" is leo's agent, agent.leo.oddsdesk.eth,
@@ -31,6 +33,7 @@ import type { Hex } from '../../core/types';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
 import { ensureSubregistry, expiryOf, labelHash, leafOf, parentLabelOf, placeOn, saltFor } from './tree';
+import { writeOwnEndpoints } from './endpoints';
 
 export { labelHash } from './tree';
 
@@ -69,7 +72,7 @@ const ROLE_SET_DATA = 1n << 24n;
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 const YEAR = 365n * 24n * 3600n;
 
-export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'revoke', 'gas'] as const;
+export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'endpoints', 'revoke', 'gas'] as const;
 export type IssueStep = (typeof STEPS)[number];
 
 export const fullName = (label: string, parent: string = SEPOLIA.ensParent): string => `${label}.${parent}`;
@@ -137,6 +140,8 @@ export interface IssueState {
   texts?: Record<string, string>;
   /** Data records (ENSIP-24: ENSIP-28 accounts and consent, ENSIP-31 payment preference) written at deploy. */
   data?: Record<string, Hex>;
+  /** A person's agent: its own Privy server wallet's label, which writes its endpoints (`endpoints` step). */
+  wallet?: string;
 }
 
 export interface StepResult {
@@ -265,6 +270,12 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           label: `${s.label}:grants(${missing.length})`,
         },
       ]);
+      return { step, txs, resolver };
+    }
+    case 'endpoints': {
+      // People's agents: their own wallet writes their endpoints (D63 rights, before the relayer leaves).
+      if (s.kind !== 'agent' || !s.wallet) return { step, txs: [], resolver };
+      const txs = await writeOwnEndpoints(env, { name, address: s.address, wallet: s.wallet, resolver });
       return { step, txs, resolver };
     }
     case 'revoke': {

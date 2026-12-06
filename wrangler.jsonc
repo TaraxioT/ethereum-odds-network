@@ -15,7 +15,7 @@
     "directory": "./dist/client",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/admin/*", "/mcp*", "/ws", "/.well-known/*", "/dev/*", "/agents/*", "!/agents/connect", "/authorize", "/oauth/*"]
+    "run_worker_first": ["/api/*", "/admin/*", "/mcp*", "/a2a/*", "/ws", "/.well-known/*", "/dev/*", "/agents/*", "!/agents/connect", "/authorize", "/oauth/*"]
   },
   // OAuth clients, grants and tokens (hashes only) for MCP sign-in.
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "7ac708b56f6046769d0caa265b938183" }],

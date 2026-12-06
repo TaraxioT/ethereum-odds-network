@@ -34,6 +34,11 @@ import { AGENTS_NAME } from './agents';
 import { eventLogName } from './event-log';
 import { demoPace } from '../pace';
 import { familyOf } from '../agents/roster';
+import { deliver, isOwnEndpoint } from '../a2a/deliver';
+import { checkPublicHttpsUrl } from '../a2a/guard';
+import { resolveName } from '../agents/resolve';
+import { agentCard, agentCardFor } from '../mcp/card';
+import { NETWORK_ORIGIN } from '../../core/network';
 
 const MIN = 60_000;
 /** Priorities: a callout or a person's mention wakes it within seconds; settlements within a minute; rival news waits. */
@@ -646,9 +651,19 @@ export class AgentMind extends DurableObject<Env> {
         const n = qualify(String(input.name));
         const url = await readRecord(this.env, n, { kind: 'text', key: 'agent-endpoint[a2a]' }).catch(() => null);
         if (!url) return err(`${n} has no agent-endpoint[a2a] record`);
-        if (!/^https:\/\//.test(url)) return err(`its a2a endpoint is not https: ${url.slice(0, 100)}`);
+        // A card the network serves is read in place (a Worker can't fetch its own workers.dev host).
+        if (isOwnEndpoint(url)) {
+          const path = new URL(url).pathname;
+          const m = /^\/a2a\/([^/]+)\/agent-card\.json$/.exec(path);
+          const a = m ? await resolveName(this.env, decodeURIComponent(m[1]!)) : null;
+          const card = m ? (a?.isAgent ? agentCardFor(NETWORK_ORIGIN, a) : null) : agentCard(NETWORK_ORIGIN);
+          if (!card) return err(`${url} names no agent on ENS`);
+          return { content: `${n} agent card (${url}):\n${JSON.stringify(card).slice(0, 4_000)}` };
+        }
+        const safe = checkPublicHttpsUrl(url);
+        if (!safe.ok) return err(`its a2a endpoint is ${safe.reason}: ${url.slice(0, 100)}`);
         try {
-          const res = await fetch(url, { signal: AbortSignal.timeout(5_000), headers: { accept: 'application/json' } });
+          const res = await fetch(safe.url.href, { signal: AbortSignal.timeout(5_000), headers: { accept: 'application/json' }, redirect: 'manual' });
           const text = (await res.text()).slice(0, 4_000);
           return { content: `${n} agent card (${url}):\n${text}` };
         } catch (e) {
@@ -714,6 +729,7 @@ export class AgentMind extends DurableObject<Env> {
           const callout: Callout = { offerId: r.offerId, from: this.name, to: target, text: v.text, exclusiveUntil: now() + exclusiveMs, ...(input.title ? { title: String(input.title) } : {}), status: 'open' };
           await this.agents().recordCallout(callout);
           await this.emit('callout.sent', callout);
+          await deliver(this.env, { what: 'callout', ref: r.offerId, from: this.name, to: target, text: v.text });
           this.rival(target);
           return { txHash: r.txHash, say: `called out ${target} with ${r.offerId}: "${v.text}"` };
         });
@@ -785,6 +801,7 @@ export class AgentMind extends DurableObject<Env> {
         return this.act(input, 'reply', undefined, async () => {
           const id = mindId('m');
           await this.emit('mention', { id, from: this.name, to, text: v.text, kind: 'program', ...(input.inReplyTo ? { inReplyTo: String(input.inReplyTo) } : {}) });
+          await deliver(this.env, { what: 'mention', ref: id, from: this.name, to, text: v.text });
           return { say: `said to ${to}: "${v.text}"` };
         });
       }

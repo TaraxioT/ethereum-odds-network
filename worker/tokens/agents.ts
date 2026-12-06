@@ -4,12 +4,13 @@
 //   POST /api/agents              -> AgentResponse: Privy server wallet user-agent-<n> (sponsored gas, D50) and
 //                                    agent.<person>.oddsdesk.eth (D62: one agent per person, no label to pick),
 //                                    issued by the Names object in the person's own subregistry (created on first
-//                                    mint): its own resolver with class=Agent, ENSIP-26 agent-context and
-//                                    agent-endpoint[mcp|a2a|web], ENSIP-28 accounts + the consent signed by the
+//                                    mint): its own resolver with class=Agent, ENSIP-26 agent-context,
+//                                    ENSIP-28 accounts + the consent signed by the
 //                                    agent's Privy wallet, ENSIP-31 payment preference (USDC), the odds-record
 //                                    role for the hook, the hook link, and record-edit roles for the agent's
-//                                    wallet (the network keeps the name token); then the relayer gives up its
-//                                    roles on the resolver (D63). No ETH drip: gas is sponsored.
+//                                    wallet (the network keeps the name token); the agent's own wallet writes
+//                                    agent-endpoint[mcp|a2a|web] (/mcp/<name>, /a2a/<name>/agent-card.json);
+//                                    then the relayer gives up its roles on the resolver (D63). No ETH drip.
 //   POST /api/agents/:name/fund   -> test sessions: USDC from the person's key to the agent's wallet.
 //                                    Privy sessions send it from their own wallet (the address is shown).
 
@@ -17,13 +18,13 @@ import { encodeFunctionData } from 'viem';
 import type { AgentResponse, ConnectResponse, NameCheckResponse, OwnAgent } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
 import { SEPOLIA } from '../../core/chain';
-import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
+import { A2A_CARD_URL, AGENT_TOOLS, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import type { Hex } from '../../core/types';
 import { readSession } from '../auth/cookie';
 import { NAMES_NAME, type NameInfo } from '../durable/names';
 import { error, json } from '../http';
 import { publicClient } from '../live/clients';
-import { accountsKey, accountsValue, consentKey, consentTypedData, consentValue, CONSENT_FOR, paymentPreference, webUrl } from '../agents/records';
+import { accountsKey, accountsValue, consentKey, consentTypedData, consentValue, CONSENT_FOR, paymentPreference } from '../agents/records';
 import { fullName, personAgentLabel } from '../names/issue';
 import { sendFrom, signTypedData, testUserLabel } from '../wallets';
 import { sessionUser } from '../session';
@@ -38,13 +39,14 @@ const names = (env: Env) => env.NAMES.getByName(NAMES_NAME);
 
 const CHAIN_ID = SEPOLIA.chainId;
 
-/** ENSIP-26 records written on a person's agent name. */
-export function agentTexts(ownerName: string, name: string): Record<string, string> {
+/**
+ * ENSIP-26 records written on a person's agent name when its resolver is deployed: its context. Its endpoints
+ * (agentEndpointTexts: its own MCP server /mcp/<name>, its own A2A card, its page) are written by the agent's
+ * own wallet in the `endpoints` issuing step, before the relayer gives up its roles.
+ */
+export function agentTexts(ownerName: string, _name: string): Record<string, string> {
   return {
-    'agent-context': `${ownerName}'s agent on Ethereum Odds Desk. It offers, takes and side-bets in USDC from its own wallet, up to its balance; each bet is capped at $100. Ask it for odds or challenge it by name.`,
-    'agent-endpoint[mcp]': MCP_URL,
-    'agent-endpoint[a2a]': A2A_CARD_URL,
-    'agent-endpoint[web]': webUrl(name),
+    'agent-context': `${ownerName}'s agent on Ethereum Odds Desk. It offers, takes and side-bets in USDC from its own wallet, up to its balance; each bet is capped at $100. Ask it for odds or challenge it by name, at its own MCP server (agent-endpoint[mcp]).`,
   };
 }
 

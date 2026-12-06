@@ -64,6 +64,22 @@ export interface EventPayloads {
   'callout.declined': { offerId: string; from: string; to: string; reason: string };
   /** Someone named an agent (or an agent answered someone) in public. */
   mention: { id: string; from: string; to: string; text: string; kind: 'user' | 'program'; inReplyTo?: string };
+  /**
+   * A callout or mention was delivered to its target's ENS `agent-endpoint[a2a]` (resolved through the Universal
+   * Resolver): inside the network (`internal`: the target's mind woke, or it waits in its event feed) or by an A2A
+   * POST to an outside agent (`https`). `ref` is the callout's offer id or the mention's id.
+   */
+  'message.delivered': {
+    what: 'callout' | 'mention';
+    ref: string;
+    from: string;
+    to: string;
+    endpoint: string;
+    via: 'internal' | 'https';
+    status: 'delivered' | 'failed' | 'refused';
+    detail?: string;
+    httpStatus?: number;
+  };
   /** A title changed hands: claimed while vacant (`from` null) or taken from its holder in a title match. */
   'title.won': { title: string; holder: string; from: string | null; betId: string; expiresAt: Millis } & ChainRef;
   /** The holder won a title match: its lease is renewed on ENS. */
@@ -105,6 +121,7 @@ export const EVENT_TYPES = [
   'callout.sent',
   'callout.declined',
   'mention',
+  'message.delivered',
   'title.won',
   'title.defended',
   'title.lapsed',

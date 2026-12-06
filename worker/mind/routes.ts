@@ -19,6 +19,7 @@ import { bearerMatches, error, json } from '../http';
 import { sessionUser } from '../session';
 import { lineageWithRecords, loadBook } from '../book';
 import { liveSnapshot, snapshot } from '../snapshot';
+import { deliver } from '../a2a/deliver';
 
 const isLive = (env: Env) => env.DATA === 'live';
 const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
@@ -91,6 +92,8 @@ export async function postMention(request: Request, env: Env, raw: string): Prom
   if (to === user.ensName) return error(409, "you can't mention yourself");
   const id = mindId('m');
   await env.EVENT_LOG.getByName(eventLogName(env)).append('mention', { id, from: user.ensName, to, text, kind: 'user' });
+  // Delivered by ENS, to the agent's agent-endpoint[a2a] (for the network's own agents: its mind wakes).
+  await deliver(env, { what: 'mention', ref: id, from: user.ensName, to, text });
   return json({ ok: true, id, to } satisfies MentionResponse);
 }
 

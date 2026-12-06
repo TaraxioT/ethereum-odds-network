@@ -31,13 +31,14 @@ import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pa
 import { publicFeed } from './feed';
 import { getGrid } from './grid';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
-import { getAgentCard } from './mcp/card';
+import { getAgentCard, getAgentCardFor } from './mcp/card';
 import { getCallouts, getJournal, getLineage, getMind, getRivals, pokeMind, postMention } from './mind/routes';
 import { V1_ROUTES, runV1 } from './mcp/rest';
 import { handleMcp } from './mcp/server';
 import { checkAgentName, liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
 import { authorizeGet, authorizePost } from './oauth/authorize';
-import { oauthOrigin, providerFor } from './oauth/provider';
+import { PRM_PREFIX, agentMetadataPath, bypassProvider, oauthOrigin, providerFor } from './oauth/provider';
+import { handleAgentMcp } from './mcp/agent';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 
 import { AGENTS_NAME } from './durable/agents';
@@ -111,6 +112,12 @@ const routes: Route[] = [
   route('POST', '/mcp', (req, env) => handleMcp(req, env)),
   route('GET', '/mcp', (req, env) => handleMcp(req, env)),
   route('DELETE', '/mcp', (req, env) => handleMcp(req, env)),
+  // One agent's own MCP server, routed by its ENS name (its agent-endpoint[mcp]); reads work signed out.
+  route('POST', '/mcp/:name', (req, env, _ctx, p) => handleAgentMcp(req, env, p.name!)),
+  route('GET', '/mcp/:name', (req, env, _ctx, p) => handleAgentMcp(req, env, p.name!)),
+  route('DELETE', '/mcp/:name', (req, env, _ctx, p) => handleAgentMcp(req, env, p.name!)),
+  // One agent's own A2A card (its agent-endpoint[a2a]), built from its ENS records.
+  route('GET', '/a2a/:name/agent-card.json', (req, env, _ctx, p) => getAgentCardFor(req, env, decodeURIComponent(p.name!))),
   ...V1_ROUTES.map((r) => route(r.method, r.path, (req, env, _ctx, p) => runV1(r, req, env, p))),
   route('GET', '/.well-known/agent-card.json', (req) => getAgentCard(req)),
   route('GET', '/api/people', (_req, env) => getPeople(env)),
@@ -135,6 +142,18 @@ const routes: Route[] = [
     if (typeof body.label !== 'string') return error(400, 'label is required');
     try {
       return json(await env.NAMES.getByName(NAMES_NAME).handover(body.label));
+    } catch (err) {
+      return error(409, String(err instanceof Error ? err.message : err).slice(0, 300));
+    }
+  }),
+  route('POST', '/admin/names/endpoints', async (req, env) => {
+    // People's agents: each one's own wallet rewrites its agent-endpoint records ({label} for one, {} for all).
+    if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
+    if (env.DATA !== 'live') return error(409, 'live only');
+    const body = (await req.json().catch(() => ({}))) as { label?: unknown };
+    if (body.label !== undefined && typeof body.label !== 'string') return error(400, 'label must be a string');
+    try {
+      return json(await env.NAMES.getByName(NAMES_NAME).endpoints(body.label as string | undefined));
     } catch (err) {
       return error(409, String(err instanceof Error ? err.message : err).slice(0, 300));
     }
@@ -199,8 +218,13 @@ export default {
   // On https (and loopback) the OAuth provider fronts the app: it guards /mcp and serves the
   // OAuth metadata, registration and token endpoints; everything else reaches the router.
   async fetch(request, env, ctx): Promise<Response> {
-    const origin = oauthOrigin(new URL(request.url));
+    const url = new URL(request.url);
+    const origin = oauthOrigin(url);
     if (!origin) return app.fetch(request, env, ctx);
+    // /mcp/<name> without a token: a signed-out reader, served by the app (write tools say how to sign in).
+    if (bypassProvider(request, url)) return app.fetch(request, env, ctx);
+    // Clients that derive the metadata URL from /mcp/<name> get the base resource's document.
+    if (agentMetadataPath(url.pathname)) return providerFor(origin, app).fetch(new Request(`${origin}${PRM_PREFIX}/mcp`, request), env, ctx);
     return providerFor(origin, app).fetch(request, env, ctx);
   },
 

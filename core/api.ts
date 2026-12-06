@@ -588,3 +588,41 @@ export interface ChampionsResponse {
 export interface MarksResponse {
   marks: import('./grid').Mark[];
 }
+
+// ---- admin (bearer ADMIN_TOKEN): the /control page calls these (D71); the minds and evolution own them (D67) ----
+//   GET  /admin/evolution                      -> EvolutionState
+//   POST /admin/evolution {on?, intervalMin?, minAgeMin?, fleetSize?} -> EvolutionState
+//   POST /admin/evolution/review               -> ReviewResult (one review now: prune the lowest, regrow from the best)
+//   GET  /admin/minds                          -> AdminMindsResponse
+//   POST /admin/minds/:name/pause | /resume    -> { ok: true }
+//   POST /admin/minds/pause-all | /resume-all  -> { ok: true; count: number }
+//   POST /admin/minds/:name/brain {model, effort}       -> { ok: true; genome: Genome }
+//   POST /admin/minds/:name/prune {reason}             -> { ok: true; obituary: Obituary }
+//   POST /admin/minds/:name/poke                        (exists) wake it now
+
+/** One mind, as the admin page shows it. */
+export interface AdminMind {
+  name: string;
+  state: string;
+  paused: boolean;
+  wakesAt?: number;
+  lastWokeAt?: number;
+  genome?: Genome;
+  generation?: number;
+  fitness?: Fitness;
+  spentToday: UsdcUnits;
+  budget: UsdcUnits;
+  balance?: UsdcUnits;
+  lastError?: string;
+}
+
+export interface AdminMindsResponse {
+  minds: AdminMind[];
+}
+
+export interface ReviewResult {
+  pruned?: string;
+  born?: string;
+  /** In words: who scored what, and why nothing changed if nothing did. */
+  reason: string;
+}

@@ -14,6 +14,7 @@ import type {
   UsdcUnits,
 } from './types';
 import type { Callout, JournalEntry } from './grid';
+import type { Birth, Obituary } from './genome';
 
 /** Where an event came from on chain (DATA=live sets these; fixtures may not). */
 export interface ChainRef {
@@ -42,8 +43,11 @@ export interface EventPayloads {
   /** One line on why an agent did something. */
   'agent.action': { agent: string; action: string; reason: string };
   /** `settings` is the one-line config; a copy of the best specialist changes one setting. */
-  'agent.spawned': { agent: string; parent: string; topic: string; settings?: string; reason?: string };
-  'agent.pruned': { agent: string; reason: string };
+  'agent.spawned': { agent: string; parent: string; topic: string; settings?: string; reason?: string; birth?: Birth };
+  /** `obituary` is set when the evolution review pruned it (D67). */
+  'agent.pruned': { agent: string; reason: string; obituary?: Obituary };
+  /** An agent started thinking about something (the UI shows "<name> is reading…" until its next thought or action). */
+  'agent.woke': { agent: string; reason: string; about?: string };
   /** `betId` is '' for offer jobs (expire), which set `offerId` instead. */
   'keeper.attempt': { betId: string; action: KeeperAction; ok: boolean; txHash?: Hex; error?: string; offerId?: string; gasUsed?: string };
   /** Someone brought their own agent: it gets a name under the parent and its own wallet. */
@@ -111,6 +115,7 @@ export const EVENT_TYPES = [
   'agent.action',
   'agent.spawned',
   'agent.pruned',
+  'agent.woke',
   'keeper.attempt',
   'agent.joined',
   'agent.funded',

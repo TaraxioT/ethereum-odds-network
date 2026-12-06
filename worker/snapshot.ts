@@ -99,6 +99,20 @@ export async function snapshot<T>(opts: SnapshotOptions, load: () => Promise<T>)
   }
 }
 
+/**
+ * Read `load` now and store it as the last good value, whatever the age of the one held (the minute cron).
+ * A request's background refresh lives at most 30 s past its response; a slow read (the ENS tree, the fleet)
+ * that never finishes there would otherwise leave its snapshot stale for good.
+ */
+export async function refreshSnapshot<T>(opts: Pick<SnapshotOptions, 'key' | 'store' | 'now'>, load: () => Promise<T>): Promise<T> {
+  const now = opts.now ?? Date.now;
+  const value = await load();
+  const at = now();
+  mem.set(opts.key, { at, value });
+  if (opts.store) await opts.store.put(opts.key, at, JSON.stringify(value)).catch(() => undefined);
+  return value;
+}
+
 /** Resolve within `ms` or reject (so a partial read is never stored as the last good value). */
 export function withinOrThrow<T>(ms: number, p: Promise<T>, what: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

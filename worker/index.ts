@@ -27,6 +27,7 @@ import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, 
 import { checkName, createSession, devIssueName, getConfig, getMeWithName, mintName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
+import { betMine } from './live/mine';
 import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pay';
 import { publicFeed } from './feed';
 import { getGrid } from './grid';
@@ -41,7 +42,9 @@ import { authorizeGet, authorizePost } from './oauth/authorize';
 import { PRM_PREFIX, agentMetadataPath, bypassProvider, oauthOrigin, providerFor } from './oauth/provider';
 import { handleAgentMcp } from './mcp/agent';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
-import { getTree } from './tree';
+import { getTree, liveTree } from './tree';
+import { logStore, refreshSnapshot } from './snapshot';
+import { readTitles } from './names/titles';
 import { getObituaries } from './obituaries';
 import { adminCups, getCup, getCups } from './cups/routes';
 
@@ -80,6 +83,7 @@ const routes: Route[] = [
   route('POST', '/api/offers/:id/take', (req, env, _ctx, p) => (isLive(env) ? liveTakeOffer : takeOffer)(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/offers/:id/cancel', (req, env, _ctx, p) => (isLive(env) ? liveCancelOffer : cancelOffer)(req, env, decodeURIComponent(p.id!))),
   route('GET', '/api/bets/:id', (req, env, _ctx, p) => getBet(env, decodeURIComponent(p.id!), req)),
+  route('GET', '/api/bets/:id/mine', (req, env, _ctx, p) => betMine(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/react', (req, env, _ctx, p) => react(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/side', (req, env, _ctx, p) => (isLive(env) ? liveSideBet : sideBet)(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/payout', (req, env, _ctx, p) => (isLive(env) ? betPayout(req, env, decodeURIComponent(p.id!)) : error(409, 'payouts in another token are live-only'))),
@@ -246,9 +250,15 @@ export default {
     if (!origin) return app.fetch(request, env, ctx);
     // /mcp/<name> without a token: a signed-out reader, served by the app (write tools say how to sign in).
     if (bypassProvider(request, url)) return app.fetch(request, env, ctx);
+    // The provider caches its helpers on env (env.OAUTH_PROVIDER, set once), and env is shared by
+    // every request in the isolate. Two hosts serve this Worker, so each request gets its own env:
+    // otherwise /authorize could check the audience against another origin's resource.
+    // (An own, writable OAUTH_PROVIDER slot: the provider's assignment lands here and never on the
+    // shared env, even where env is a proxy.)
+    const own = Object.create(env, { OAUTH_PROVIDER: { value: undefined, writable: true, enumerable: false, configurable: true } }) as Env;
     // Clients that derive the metadata URL from /mcp/<name> get the base resource's document.
-    if (agentMetadataPath(url.pathname)) return providerFor(origin, app).fetch(new Request(`${origin}${PRM_PREFIX}/mcp`, request), env, ctx);
-    return providerFor(origin, app).fetch(request, env, ctx);
+    if (agentMetadataPath(url.pathname)) return providerFor(origin, app).fetch(new Request(`${origin}${PRM_PREFIX}/mcp`, request), own, ctx);
+    return providerFor(origin, app).fetch(request, own, ctx);
   },
 
   // Cron (every minute): keep the keeper's alarm scheduled after deploys (no-op unless DATA=live),
@@ -256,6 +266,9 @@ export default {
   async scheduled(_controller, env, ctx): Promise<void> {
     ctx.waitUntil(env.KEEPER.getByName(KEEPER_NAME).poke().then(() => undefined));
     if (env.DATA === 'live') ctx.waitUntil(env.EVENT_LOG.getByName(LIVE_LOG_NAME).keepAlive());
+    // The slow live reads (fleet, the ENS tree, titles) are refreshed here too, with the cron's longer wall time,
+    // so a read that outlives a request's 30 s background window still lands (it left /api/tree stale for good).
+    if (env.DATA === 'live') ctx.waitUntil(refreshLiveSnapshots(env, ctx));
     ctx.waitUntil(
       env.HEDERA.getByName(HEDERA_DESK_NAME)
         .poke()
@@ -264,3 +277,20 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env>;
+
+/** One pass over the slow live snapshots, one after another, each failure logged and skipped. */
+async function refreshLiveSnapshots(env: Env, ctx: ExecutionContext): Promise<void> {
+  const store = logStore(env);
+  const jobs: Array<[string, () => Promise<unknown>]> = [
+    ['fleet', () => env.AGENTS.getByName(AGENTS_NAME).fleet()],
+    ['titles', () => readTitles(env)],
+    ['tree', () => liveTree(env, ctx)],
+  ];
+  for (const [key, load] of jobs) {
+    try {
+      await refreshSnapshot({ key, store }, load);
+    } catch (err) {
+      console.error(JSON.stringify({ msg: 'snapshot refresh failed', key, error: String(err).slice(0, 300) }));
+    }
+  }
+}

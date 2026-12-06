@@ -11,7 +11,9 @@ import { bearerMatches, error, json } from '../http';
 import { liveSnapshot, snapshot } from '../snapshot';
 import { admit, launchCup, settleCups, syncHouse, type LaunchRequest } from './admin';
 import { fixtureCups } from './fixtures';
-import { readCups } from './live';
+import { cupsOnChain, readCups } from './live';
+import { MIN_SETTLED_BETS } from './model';
+import { LIVE_LOG_NAME } from '../durable/event-log';
 
 const live = (env: Env) => env.DATA === 'live';
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
@@ -60,6 +62,12 @@ export async function adminCups(req: Request, env: Env, what: string): Promise<R
         const { cupId, accounts, ok } = body as { cupId?: unknown; accounts?: unknown; ok?: unknown };
         if (typeof cupId !== 'string' || !/^\d+$/.test(cupId)) return error(400, 'cupId is required');
         if (!Array.isArray(accounts) || accounts.length === 0 || !accounts.every((a) => typeof a === 'string' && ADDRESS.test(a))) return error(400, 'accounts: addresses');
+        // D79: entrants of a cup with entry rules need MIN_SETTLED_BETS settled bets before it began. Counted from the
+        // index, both sides: the ENS odds-record counts only bets someone offered. `force: true` admits anyway.
+        if (ok !== false && (body as { force?: unknown }).force !== true) {
+          const short = await shortOfSettled(env, cupId, accounts as Hex[]);
+          if (short.length) return error(409, `fewer than ${MIN_SETTLED_BETS} settled bets before the cup began: ${short.join(', ')} (send force: true to admit anyway)`);
+        }
         return json(await admit(env, cupId, accounts as Hex[], ok !== false));
       }
       case 'settle':
@@ -70,4 +78,18 @@ export async function adminCups(req: Request, env: Env, what: string): Promise<R
   } catch (err) {
     return error(409, String(err instanceof Error ? err.message : err).slice(0, 400));
   }
+}
+
+/** Accounts (with their count) that have fewer than MIN_SETTLED_BETS settled bets from before the cup's start. */
+async function shortOfSettled(env: Env, cupId: string, accounts: Hex[]): Promise<string[]> {
+  const cup = (await cupsOnChain(env)).find((c) => String(c.id) === cupId);
+  if (!cup || !cup.verifiedOnly) return [];
+  const log = env.EVENT_LOG.getByName(LIVE_LOG_NAME);
+  const out: string[] = [];
+  for (const a of accounts) {
+    const r = await log.liveSettledRecord(a, cup.startsAt);
+    const n = r.ok ? r.value.won + r.value.lost : 0;
+    if (n < MIN_SETTLED_BETS) out.push(`${a} has ${n}`);
+  }
+  return out;
 }

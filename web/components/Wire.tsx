@@ -214,6 +214,19 @@ const isOutcome = (l: WireLine) => l.tone === 'ok' || l.tone === 'error';
 /** Lines read back from the event log on mount. */
 const BACKFILL = 60;
 
+/**
+ * Whether a line is the first of its kind for its transaction (and records it). Lines without a hash always pass.
+ * A network line whose transaction the viewer's own outcome already announced is a repeat too.
+ */
+export function firstForTx(seen: Set<string>, line: Pick<WireLine, 'txHash' | 'type' | 'text'>): boolean {
+  if (!line.txHash) return true;
+  const tx = line.txHash.toLowerCase();
+  const key = `${line.type ?? 'own'}:${tx}`;
+  if (seen.has(key) || (line.type && seen.has(`own:${tx}`))) return false;
+  seen.add(key);
+  return true;
+}
+
 /** The Wire, the rail's last section (on a phone, a notice above the tab bar). */
 export function Wire() {
   const [lines, setLines] = useState<WireLine[]>([]);
@@ -239,6 +252,9 @@ export function Wire() {
       if (queue.current.length) timer.current = setTimeout(drain, wireHoldMs());
     };
     push = (line) => {
+      // One transaction, one line per kind: the same event read twice (the socket, the backfill, a re-index) or the
+      // network's echo of the viewer's own outcome is dropped.
+      if (!line.slot && line.tone !== 'info' && !firstForTx(seenTx, line)) return;
       const l: WireLine = { ...line, id: `w${++n.current}`, at: serverNow() };
       // One action's line: progress changes it in place; the outcome replaces it and takes the top. No queue, no hold.
       if (l.slot) {
@@ -284,6 +300,7 @@ export function Wire() {
       }
       drain();
     };
+    const seenTx = new Set<string>();
     for (const l of early.splice(0)) push(l);
     const seen = new Set<number>();
     const unsub = subscribe((e) => {
@@ -304,7 +321,7 @@ export function Wire() {
           if (seen.has(e.seq)) continue;
           seen.add(e.seq);
           const line = lineFor(e);
-          if (line) back.push({ ...line, id: `b${e.seq}`, at: e.ts, seq: e.seq });
+          if (line && firstForTx(seenTx, line)) back.push({ ...line, id: `b${e.seq}`, at: e.ts, seq: e.seq });
         }
         if (back.length === 0) return;
         setLines((prev) => [...prev, ...back].sort((a, b) => b.at - a.at).slice(0, maxLines()));

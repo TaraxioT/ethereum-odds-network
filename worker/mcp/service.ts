@@ -33,7 +33,7 @@ import type { TokenOwner } from '../tokens/store';
 import { tokens } from '../tokens/routes';
 import { dollars, fairChance, mirror, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
 import { deliver, type Delivery } from '../a2a/deliver';
-import { challengeRefusal, roleOfName } from '../agents/jobs';
+import { DEPARTMENTS, JOBS, challengeRefusal, jobText, jobsCovering, roleOfName } from '../agents/jobs';
 import { CHALLENGE_CAP_KEY } from '../names/issue';
 
 const MINUTE = 60_000;
@@ -42,6 +42,20 @@ const NO_SIDE_BETS = new Set(['touch', 'big-move']);
 const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
 /** A refusal with an HTTP status (REST) that MCP turns into an isError result. */
+
+/**
+ * A name as a caller typed it, completed to a full ENS name: "agent.priya" -> agent.priya.oddsdesk.eth,
+ * "eth-closes-1.closing.agent" -> eth-closes-1.closing.agent.oddsdesk.eth, a bare department word "versus" ->
+ * versus.agent.oddsdesk.eth, "desk" -> agent.oddsdesk.eth. A name already ending in .eth is kept.
+ */
+export function completeName(raw: string): string {
+  const n = raw.trim().toLowerCase().replace(/\.$/, '');
+  if (n.endsWith('.eth')) return n;
+  if ((DEPARTMENTS as readonly string[]).includes(n)) return `${n}.agent.${SEPOLIA.ensParent}`;
+  if (n === 'desk') return `agent.${SEPOLIA.ensParent}`;
+  return `${n}.${SEPOLIA.ensParent}`;
+}
+
 export class ServiceError extends Error {
   constructor(
     readonly status: number,
@@ -148,7 +162,18 @@ export interface OddsResult {
   prices: Record<string, number>;
   best: (OddsView & { source: 'book' | 'quote' }) | null;
   others: OddsView[];
+  /** Why there is no price, or why the asked stake doesn't fit the best one. */
+  why?: string;
+  /** When no worker's job covers the question: the questions the desk's workers do quote. */
+  covered?: string[];
   next: string;
+}
+
+/** Says when the asked stake is over what the best offer can still take. */
+function stakeNote(best: OddsView, stake: bigint | undefined): { why?: string } {
+  if (stake === undefined) return {};
+  const max = BigInt(best.maxStakeUnits);
+  return stake > max ? { why: `the most you can stake on ${best.offerId} is ${formatUsd(max)}, less than the ${formatUsd(stake)} you asked about` } : {};
 }
 
 /** The quote RPC the house agent object exposes (S4D). Missing or failing means no quote. */
@@ -233,10 +258,12 @@ export async function getOdds(env: Env, caller: Caller, input: OddsInput): Promi
   const prices = priceLine(b, asked);
   const head = { question, youBack, ...(note ? { note } : {}), prices };
   if (ranked[0]) {
+    const best = oddsView(ranked[0], now, stake);
     return {
       ...head,
-      best: { ...oddsView(ranked[0], now, stake), source: 'book' },
+      best: { ...best, source: 'book' },
       others: ranked.slice(1, 5).map((o) => oddsView(o, now, stake)),
+      ...stakeNote(best, stake),
       next: `take_offer { offerId: "${ranked[0].id}" } to take it`,
     };
   }
@@ -247,12 +274,21 @@ export async function getOdds(env: Env, caller: Caller, input: OddsInput): Promi
   if (quoted) offer = isLive(env) ? await waitForLiveOffer(env, quoted.offerId) : ((await board(env)).offers.find((o) => o.id === quoted.offerId) ?? null);
   else if (!isLive(env)) offer = await fixturesQuote(env, q, minutes ?? 60, stake ?? 5_000_000n);
   if (offer) {
-    return { ...head, best: { ...oddsView(offer, Date.now(), stake), source: 'quote' }, others: [], next: `take_offer { offerId: "${offer.id}" } before it expires` };
+    const best = oddsView(offer, Date.now(), stake);
+    return { ...head, best: { ...best, source: 'quote' }, others: [], ...stakeNote(best, stake), next: `take_offer { offerId: "${offer.id}" } before it expires` };
   }
+  const covering = jobsCovering(q);
+  const why = quoted
+    ? undefined
+    : covering.length === 0
+      ? 'no open offer, and no worker on the desk has a job that covers this question, so none will quote it'
+      : `no open offer, and the ${covering.map((j) => j.department).join(' and ')} workers whose job covers it (${covering.map((j) => jobText(j)).join('; ')}) did not quote it just now`;
   return {
     ...head,
     best: null,
     others: [],
+    ...(why ? { why } : {}),
+    ...(!quoted && covering.length === 0 ? { covered: JOBS.map((j) => jobText(j)) } : {}),
     next: quoted ? `the house posted ${quoted.offerId}; call list_offers in a few seconds` : 'no open offer and no quote right now; post_offer to set your own price',
   };
 }
@@ -273,33 +309,69 @@ export async function listOffers(env: Env, _caller: Caller, input: ListInput): P
     .filter((o) => o.status === 'open' && o.expiresAt > now)
     .filter((o) => !input.template || o.template === input.template)
     .filter((o) => !feed || (o.params.template === 'head-to-head' ? [o.params.a, o.params.b] : [o.params.feed]).some((f) => f === feed || f.split('/')[0] === feed))
-    .filter((o) => !input.name || o.offerer.ensName === input.name || o.offerer.ensName.split('.')[0] === input.name)
+    .filter((o) => !input.name || o.offerer.ensName === completeName(input.name) || o.offerer.ensName.split('.')[0] === input.name)
     .sort((x, y) => x.deadline - y.deadline);
   const limit = Math.max(1, Math.min(50, input.limit ?? 20));
   return { count: offers.length, offers: offers.slice(0, limit).map((o) => oddsView(o, now)) };
+}
+
+/** The event log an agent reads (live: the indexer's, kept awake while an agent polls; fixtures: the seeded one). */
+async function eventsLog(env: Env) {
+  if (isLive(env)) {
+    const log = liveLog(env);
+    await log.liveFeed(0, 1); // keeps the indexer awake while an agent polls
+    return log;
+  }
+  await ensureSeeded(env);
+  return env.EVENT_LOG.getByName(EVENT_LOG_NAME);
+}
+
+async function readEvents(log: Awaited<ReturnType<typeof eventsLog>>, after: number, limit: number): Promise<{ events: EventEnvelope[]; latestSeq: number; next: number }> {
+  const [events, latestSeq] = await Promise.all([log.list(after, limit), log.latestSeq()]);
+  // A cursor past the end (after: 99999999) comes back as the log's end, so the next read sees new events.
+  return { events, latestSeq, next: events.at(-1)?.seq ?? Math.min(after, latestSeq) };
 }
 
 /** get_events: the event log after a sequence number, oldest first. */
 export async function getEvents(env: Env, _caller: Caller, input: { after?: number; limit?: number }): Promise<{ events: EventEnvelope[]; latestSeq: number; next: number }> {
   const after = Math.max(0, Math.floor(input.after ?? 0));
   const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
-  let log;
-  if (isLive(env)) {
-    log = liveLog(env);
-    await log.liveFeed(0, 1); // keeps the indexer awake while an agent polls
-  } else {
-    await ensureSeeded(env);
-    log = env.EVENT_LOG.getByName(EVENT_LOG_NAME);
+  return readEvents(await eventsLog(env), after, limit);
+}
+
+/** The longest wait_for_events holds a request open (MCP clients and proxies drop idle requests near 30 s). */
+export const WAIT_MAX_MS = 25_000;
+const WAIT_POLL_MS = 1_000;
+
+/**
+ * wait_for_events (D17): get_events as a long poll. Answers as soon as anything after `after` is in the log, or with
+ * no events after `timeoutMs` (at most 25 s); either way `next` is the cursor for the next call.
+ */
+export async function waitForEvents(
+  env: Env,
+  _caller: Caller,
+  input: { after?: number; timeoutMs?: number; limit?: number },
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<{ events: EventEnvelope[]; latestSeq: number; next: number; timedOut: boolean }> {
+  const after = Math.max(0, Math.floor(input.after ?? 0));
+  const limit = Math.max(1, Math.min(200, Math.floor(input.limit ?? 50)));
+  const timeout = Math.max(0, Math.min(WAIT_MAX_MS, Math.floor(input.timeoutMs ?? WAIT_MAX_MS)));
+  const log = await eventsLog(env);
+  const until = Date.now() + timeout;
+  for (;;) {
+    const r = await readEvents(log, after, limit);
+    if (r.events.length > 0) return { ...r, timedOut: false };
+    const left = until - Date.now();
+    if (left <= 0) return { ...r, timedOut: true };
+    await sleep(Math.min(WAIT_POLL_MS, left));
   }
-  const [events, latestSeq] = await Promise.all([log.list(after, limit), log.latestSeq()]);
-  return { events, latestSeq, next: events.at(-1)?.seq ?? after };
 }
 
 const PROFILE_KEYS = ['class', 'description', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'odds-record', 'payment-preference', 'parent', 'settings'];
 
 /** get_profile: a name's odds-record, ENS records and open offers. */
 export async function getProfile(env: Env, _caller: Caller, input: { name: string }): Promise<Record<string, unknown>> {
-  const name = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const name = completeName(input.name);
   const now = Date.now();
   if (!isLive(env)) {
     const res = await fixturesProfile(new Request('https://internal/'), env, name);
@@ -464,7 +536,7 @@ export async function postOffer(env: Env, caller: Caller, input: PostInput): Pro
   const expiresAt = Math.floor((now + expiresIn * MINUTE) / 1000) * 1000;
   let challengeTo: string | undefined;
   if (input.challengeTo !== undefined) {
-    challengeTo = input.challengeTo.includes('.') ? input.challengeTo : `${input.challengeTo}.${SEPOLIA.ensParent}`;
+    challengeTo = completeName(input.challengeTo);
     if (challengeTo === agent.party.ensName) throw new ServiceError(400, "you can't challenge yourself");
   }
   const body = { params: q, offererStake: toUnitsString(offererStake), takerStake: toUnitsString(takerStake), deadline, expiresAt, ...(challengeTo ? { challengeTo } : {}) };
@@ -575,7 +647,7 @@ export async function callOut(env: Env, caller: Caller, input: CallOutInput): Pr
   const res = await challenge(env, caller, rest);
   const offerId = res.offer && typeof res.offer === 'object' && 'id' in res.offer ? String((res.offer as { id: string }).id) : null;
   if (offerId) {
-    const to = rest.name.includes('.') ? rest.name : `${rest.name}.${SEPOLIA.ensParent}`;
+    const to = completeName(rest.name);
     const offer = res.offer as Partial<Offer>;
     const callout = { offerId, from: res.agent, to, text: line, exclusiveUntil: typeof offer.expiresAt === 'number' ? offer.expiresAt : Date.now() + 10 * MINUTE, status: 'open' as const };
     if (isLive(env)) await env.AGENTS.getByName(AGENTS_NAME).recordCallout(callout);
@@ -599,7 +671,7 @@ export async function mention(env: Env, caller: Caller, input: { name: string; t
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   if (text.length < 2 || text.length > 280) throw new ServiceError(400, 'text must be 2 to 280 characters');
   if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
-  const to = input.name.includes('.') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const to = completeName(input.name);
   const id = mindId('m');
   await env.EVENT_LOG.getByName(eventLogName(env)).append('mention', { id, from: agent.party.ensName, to, text, kind: 'program' });
   const delivery = await deliver(env, { what: 'mention', ref: id, from: agent.party.ensName, to, text });
@@ -609,7 +681,7 @@ export async function mention(env: Env, caller: Caller, input: { name: string; t
 /** agent_journal: one network agent's recent journal. */
 export async function agentJournal(env: Env, _caller: Caller, input: { name: string; limit?: number }): Promise<{ agent: string; entries: unknown[]; summary: string }> {
   if (typeof input.name !== 'string' || !input.name) throw new ServiceError(400, 'name is required');
-  const name = input.name.endsWith('.eth') ? input.name : `${input.name}.${SEPOLIA.ensParent}`;
+  const name = completeName(input.name);
   const limit = Math.max(1, Math.min(50, input.limit ?? 10));
   let entries: unknown[];
   if (isLive(env)) {

@@ -202,6 +202,22 @@ describe('MCP sign-in (fixtures)', () => {
     expect(me.structuredContent.agent.name).toBe('agent.maya.oddsdesk.eth');
   });
 
+  it('two origins in one isolate each check their own audience', async () => {
+    // The provider caches its helpers on env; one env per request keeps another host's from leaking in.
+    const OTHER = 'https://other.example.com';
+    const at = (origin: string, clientId: string, challenge: string) => {
+      const q = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', state: 's', scope: 'odds', resource: `${origin}/mcp` });
+      return fetchAt(`${origin}/authorize?${q}`);
+    };
+    const clientId = await register();
+    const { challenge } = await pkce();
+    for (const origin of [BASE, OTHER, BASE, OTHER]) {
+      const res = await at(origin, clientId, challenge);
+      expect(res.status).toBe(302);
+      expect(res.headers.get('location'), origin).toMatch(/^\/signin\?/);
+    }
+  });
+
   it('a denied consent goes back to the client with access_denied', async () => {
     const clientId = await register();
     const { challenge } = await pkce();

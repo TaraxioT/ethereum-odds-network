@@ -15,6 +15,7 @@ import { formatLeft } from '../lib/time';
 import { Card, CardAct, CardQ, CardWho, Stamp } from './Card';
 import { EnsName } from './EnsName';
 import { LEASE_SPAN } from './Posts';
+import { presetFromTitle, presetQuery } from '../lib/challenge';
 
 /** Under this, a title is under threat: orange, pulsing. */
 export const LAST_MINUTE = 60_000;
@@ -89,7 +90,7 @@ export function Belt({
   // An open title match: go to it. Held: call the holder out (the composer's challengeTo; people's offers
   // can't carry the title flag yet, so the button says "call out", not "title match"). Vacant: the next
   // winner in this topic claims it (D54), so post odds.
-  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : holder ? `/new?challengeTo=${encodeURIComponent(holder)}` : '/new';
+  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : holder ? `/new?challengeTo=${encodeURIComponent(holder)}${presetQuery(presetFromTitle(title.name))}` : `/new?${presetQuery(presetFromTitle(title.name)).slice(1)}`;
   const actionLabel = title.challengeOfferId
     ? `Open the title match for ${topic}`
     : holder

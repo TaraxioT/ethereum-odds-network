@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import type { BetResponse, PersonSummary } from '../../core/api';
+import type { BetMineResponse, BetResponse, PersonSummary } from '../../core/api';
 import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
 import { etherscanTx } from '../../core/explorer';
 import { nameText, shortName } from '../lib/names';
@@ -29,7 +29,7 @@ import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
 import type { TxHandle } from '../components/TxButton';
 import { oddsRecordText } from '../components/Wire';
-import { ApiError, useLive } from '../lib/api';
+import { ApiError, getJson, useChainWait, useLive } from '../lib/api';
 import { betState, usdUnits } from '../lib/bets';
 import { pairColors, rememberKinds } from '../lib/circuit';
 import { subscribe } from '../lib/live';
@@ -38,7 +38,7 @@ import { recordWords } from '../lib/records';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 import { useActions } from '../live/actions';
-import { ClaimPayout } from '../live/payout';
+import { ClaimPayout, ClaimSide } from '../live/payout';
 import { Tug } from '../components/v5/Track';
 import { pricesOf, useBoard } from '../lib/board';
 import { startUsd, trackModel } from '../lib/standing';
@@ -110,6 +110,7 @@ export function BetPage() {
   const location = useLocation();
   const handed = (location.state as { bet?: Bet } | null)?.bet;
   const res = useLive<BetResponse>(`/api/bets/${encodeURIComponent(id)}`, 10_000);
+  const waitingForChain = useChainWait(res);
   const now = useNow();
   const { me } = useSession();
   const actions = useActions();
@@ -123,6 +124,21 @@ export function BetPage() {
   const [poolNow, setPoolNow] = useState<Pool | null>(null);
 
   const ready = res.state === 'ready' ? res.value : null;
+  /** What the signed-in viewer is owed here (side bets, held payouts), read from the chain once the bet is over. */
+  const [mine, setMine] = useState<BetMineResponse | null>(null);
+  const [mineTick, setMineTick] = useState(0);
+  const over = ready ? ready.bet.status !== 'live' : false;
+  const signedInLive = me?.data === 'live' && !!me.user;
+  useEffect(() => {
+    if (!over || !signedInLive) return;
+    let alive = true;
+    void getJson<BetMineResponse>(`/api/bets/${encodeURIComponent(id)}/mine`)
+      .then((m) => alive && setMine(m))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [id, over, signedInLive, mineTick]);
   const bet: Bet | null = ready?.bet ?? (handed && handed.id === id && handed.offer ? handed : null);
 
   useEffect(() => {
@@ -177,6 +193,20 @@ export function BetPage() {
   const series = usePrices(feeds, from, bet ? bet.deadline : null);
 
   if (!bet) {
+    if (waitingForChain) {
+      return (
+        <article className="bet-page arena" data-state="waiting" aria-busy="true">
+          <div className="arena-skel" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+          <p className="loading" role="status">
+            Waiting for the chain: this bet is on its way into a block. It opens here as soon as it is read.
+          </p>
+        </article>
+      );
+    }
     if (res.state === 'error') {
       return (
         <section className="arena-missing" data-state="error">
@@ -208,7 +238,9 @@ export function BetPage() {
   const people = ready?.people ?? null;
   const sidePool = poolNow ?? ready?.sidePool ?? null;
   const viewer = me?.user?.ensName ?? null;
-  const state = betState(bet, now, viewer);
+  const mySide = mine ? (BigInt(mine.side.yes) > 0n ? 'yes' : BigInt(mine.side.no) > 0n ? 'no' : null) : null;
+  const state = betState(bet, now, viewer, mySide);
+  const sideOwed = mine ? BigInt(mine.side.owed) : 0n;
   const q = describeQuestion(bet.offer.params, bet.deadline, now);
   const pot = payoutFor(bet.offer.offererStake, bet.offer.takerStake);
   const offerer = bet.offer.offerer;
@@ -272,12 +304,17 @@ export function BetPage() {
         <p className="arena-meta">
           {templateName(bet.offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth.
         </p>
-        {!ready && res.state !== 'error' && (
+        {!ready && res.state !== 'error' && !waitingForChain && (
           <p className="arena-loading" data-state="loading" role="status">
             Bet is live. Loading the side bets…
           </p>
         )}
-        {!ready && res.state === 'error' && (
+        {!ready && waitingForChain && (
+          <p className="arena-loading" data-state="waiting" role="status">
+            Bet is live. Waiting for the chain to index it before the side bets open here…
+          </p>
+        )}
+        {!ready && res.state === 'error' && !waitingForChain && (
           <p className="arena-loading" data-state="error" role="status">
             Couldn't load this bet ({res.message}). What you see may be out of date.{' '}
             <button type="button" className="link-button" data-action="retry" aria-label="Try loading this bet again" onClick={res.reload}>
@@ -348,7 +385,8 @@ export function BetPage() {
               </span>
             </p>
           )}
-          {settled && me?.data === 'live' && viewer && viewer === winner?.ensName && <ClaimPayout betId={bet.id} name={viewer} />}
+          {settled && me?.data === 'live' && viewer && viewer === winner?.ensName && <ClaimPayout betId={bet.id} name={viewer} paid={paidOut(pot)} held={mine ? BigInt(mine.claimable) : null} />}
+          {me?.data === 'live' && viewer && !inBet && sideOwed > 0n && <ClaimSide betId={bet.id} owed={sideOwed} refund={refunded || !sidePool || sidePool.yesTotal === '0' || sidePool.noTotal === '0'} onClaimed={() => setMineTick((t) => t + 1)} />}
         </section>
       )}
 

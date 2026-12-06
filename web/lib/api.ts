@@ -93,3 +93,27 @@ export function useLive<T>(url: string | null, refreshMs = 15_000): Load<T> & { 
 
   return { ...load, reload };
 }
+
+/** How long a 404 for something just made is read as "the indexer hasn't caught up" rather than "no such thing". */
+export const CHAIN_WAIT_MS = 120_000;
+
+/**
+ * A new offer or bet 404s until the indexer reads its block. While a 404 is younger than CHAIN_WAIT_MS since the
+ * page opened, this says "waiting" and reloads every 3 s; after that a 404 is a real "not found".
+ */
+export function useChainWait(load: Load<unknown> & { reload: () => void }): boolean {
+  const [opened] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  const missing = load.state === 'error' && load.status === 404;
+  const waiting = missing && Date.now() - opened < CHAIN_WAIT_MS;
+  const { reload } = load;
+  useEffect(() => {
+    if (!waiting) return;
+    const t = setInterval(() => {
+      reload();
+      tick((n) => n + 1);
+    }, 3_000);
+    return () => clearInterval(t);
+  }, [waiting, reload]);
+  return waiting;
+}

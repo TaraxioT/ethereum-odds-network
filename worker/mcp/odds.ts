@@ -5,7 +5,7 @@
 import { remainingStake } from '../../core/book';
 import { describeClaim, describeOtherSide, describeQuestion } from '../../core/describe';
 import { feedByLabel, FEEDS } from '../../core/feeds';
-import { formatUsd, stakeToWin, toBigUnits, toUnitsString } from '../../core/money';
+import { formatUsd, paidOut, stakeToWin, toBigUnits, toUnitsString } from '../../core/money';
 import type { Offer, OfferParams, TemplateId } from '../../core/types';
 import { BadRequest, checkOfferParams } from '../live/params';
 
@@ -100,7 +100,7 @@ export interface OddsView {
   offererClaims: string;
   /** What the taker backs by taking. */
   youBack: string;
-  /** "Stake $2 to win $5" (the win includes the stake back). */
+  /** "Stake $2 to win $4.95": the win is what settlement pays (both stakes less the 1% fee, D70). */
   money: string;
   stake: string;
   toWin: string;
@@ -110,8 +110,6 @@ export interface OddsView {
   /** Most the taker can stake on this offer now. */
   maxStake: string;
   maxStakeUnits: string;
-  /** The taker's break-even chance: stake / win. */
-  breakEven: string;
   deadline: string;
   expiresAt: string;
   expiresInSeconds: number;
@@ -123,7 +121,8 @@ export function oddsView(o: Offer, now: number, stake?: bigint): OddsView {
   const remaining = remainingStake(o);
   const s = stake === undefined ? remaining : stake > remaining ? remaining : stake;
   const offererPart = (toBigUnits(o.offererStake) * s) / toBigUnits(o.takerStake);
-  const win = s + offererPart;
+  // What the chain pays the taker on a win: the pot less the 1% network fee (D70), never the bare pot.
+  const win = paidOut(s + offererPart);
   return {
     offerId: o.id,
     offerer: o.offerer.ensName,
@@ -138,7 +137,6 @@ export function oddsView(o: Offer, now: number, stake?: bigint): OddsView {
     winUnits: toUnitsString(win),
     maxStake: formatUsd(remaining),
     maxStakeUnits: toUnitsString(remaining),
-    breakEven: win > 0n ? `${Math.round((Number(s) / Number(win)) * 100)}%` : '-',
     deadline: new Date(o.deadline).toISOString(),
     expiresAt: new Date(o.expiresAt).toISOString(),
     expiresInSeconds: Math.max(0, Math.floor((o.expiresAt - now) / 1000)),

@@ -19,6 +19,7 @@ import {
   parseJob,
   roleOfName,
   toAgentJob,
+  jobsCovering,
 } from '../worker/agents/jobs';
 import { recipientsFor } from '../worker/mind/router';
 
@@ -124,5 +125,13 @@ describe('a person’s agent challenging the house (D78)', () => {
     expect(challengeRefusal(n('maya'), house, 50n * D, null)).toBeNull();
     expect(challengeRefusal(n('agent.maya'), n('leo'), 50n * D, null)).toBeNull();
     expect(challengeRefusal(n('eth-closes-1.closing.agent'), house, D, null)).toMatch(/never challenges the house/);
+  });
+});
+
+describe('which jobs cover a question (get_odds says why there is no price)', () => {
+  it('finds the job for a covered question, either way round for a pair, and none for an uncovered one', () => {
+    expect(jobsCovering({ template: 'above-below', feed: 'ETH/USD', lineCents: 140000, side: 'above' } as never).map((j) => j.department)).toEqual(['closing']);
+    expect(jobsCovering({ template: 'head-to-head', a: 'SOL/USD', b: 'ETH/USD' } as never).map((j) => j.department)).toEqual(['versus']);
+    expect(jobsCovering({ template: 'big-move', feed: 'SOL/USD', moveBps: 500 } as never)).toEqual([]);
   });
 });

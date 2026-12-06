@@ -10,13 +10,14 @@ import { FEEDS } from '../../core/feeds';
 import { toBigUnits } from '../../core/money';
 import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
 import { feedsOf } from '../../core/settle';
-import { PITCH_MAX, type Bet, type Hex, type Offer, type Profile } from '../../core/types';
+import { PITCH_MAX, type Bet, type Hex, type Offer, type Profile, type ProfileRecord } from '../../core/types';
 import { takeOptions } from '../book';
 import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
 import { betKey, chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
 import { isFixedLine } from './params';
+import { currentName } from '../agents/roster';
 import type { SettledBet } from '../cups/model';
 import { createLiveTables, type BetRow, type ChampionRow, type MarkRow, type OfferRow, type SideRow } from './schema';
 
@@ -400,9 +401,12 @@ export class LiveState {
       .toArray();
     return rows.map((r) => {
       const d = JSON.parse(r.data) as { title: string; holder: string; from?: string | null };
-      if (r.type === 'title.won') return { at: r.ts, kind: 'won', title: d.title, holder: d.holder, from: d.from ?? null };
-      if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder: d.holder, from: null };
-      return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: d.holder };
+      // Moments indexed before D62 name the flat holders (pairs.oddsdesk.eth): show the names they are now.
+      const holder = currentName(d.holder);
+      const from = d.from ? currentName(d.from) : null;
+      if (r.type === 'title.won') return { at: r.ts, kind: 'won', title: d.title, holder, from };
+      if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder, from: null };
+      return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: holder };
     });
   }
 
@@ -425,6 +429,12 @@ export class LiveState {
       const [winner, loser] = r.outcome === 'offerer' ? [r.offerer, r.taker] : [r.taker, r.offerer];
       return { id: betKey(r.id), winner, loser, winnerName: dir.displayName(winner), startAtS: r.start_at_s, deadlineS: r.deadline_s };
     });
+  }
+
+  /** One address's record from the index, both sides of every bet (before `beforeS` when given). */
+  async settledRecord(address: string, beforeS?: number): Promise<ProfileRecord> {
+    await this.touch();
+    return new Directory(this.sql).settledRecord(address, beforeS);
   }
 
   /** The transaction that paid each cup's bounty, by cup name (from the indexed `cup.won` events). */

@@ -4,18 +4,19 @@
 import { formatUsd, paidOut, payoutFor, toBigUnits } from '../../core/money';
 import type { Bet, Offer, SidePool, UsdcUnits } from '../../core/types';
 
-/** The `data-state` values components carry. */
-export type UiState = 'open' | 'live' | 'settling' | 'won' | 'lost' | 'refunded';
+/** The `data-state` values components carry. `settled` is a settled bet the viewer had no side in. */
+export type UiState = 'open' | 'live' | 'settling' | 'won' | 'lost' | 'refunded' | 'settled';
 
 /**
- * A bet's state. Settled bets read from the viewer's side if they are in the
- * bet, otherwise from the offerer's ("yes") side.
+ * A bet's state. A settled bet reads from the viewer's side: a player's own side, or the side a
+ * side bettor backed (`mySide`, yes = the offerer). Anyone else sees it as plainly `settled`.
  */
-export function betState(bet: Bet, now: number, viewer?: string | null): UiState {
+export function betState(bet: Bet, now: number, viewer?: string | null, mySide?: 'yes' | 'no' | null): UiState {
   if (bet.status === 'refunded') return 'refunded';
   if (bet.status === 'settled') {
-    const viewerSide = viewer === bet.taker.ensName ? 'taker' : 'offerer';
-    return bet.outcome === viewerSide ? 'won' : 'lost';
+    const side = viewer && viewer === bet.offer.offerer.ensName ? 'offerer' : viewer && viewer === bet.taker.ensName ? 'taker' : mySide === 'yes' ? 'offerer' : mySide === 'no' ? 'taker' : null;
+    if (!side) return 'settled';
+    return bet.outcome === side ? 'won' : 'lost';
   }
   return now >= bet.deadline ? 'settling' : 'live';
 }

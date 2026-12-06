@@ -42,11 +42,12 @@ describe('formatUsd', () => {
 });
 
 describe('stakeToWin', () => {
-  it('shows odds in money only: win is the whole pot paid to that side', () => {
-    expect(stakeToWin(usd(2), usd(8))).toBe('Stake $2 to win $10');
-    expect(stakeToWin('2000000', '5000000')).toBe('Stake $2 to win $7');
-    expect(stakeToWin(usd(1), usd(20))).toBe('Stake $1 to win $21');
-    expect(stakeToWin(usd(2.5), usd(2.5))).toBe('Stake $2.50 to win $5');
+  it('shows odds in money only: win is what the chain pays, the pot less the 1% fee', () => {
+    expect(stakeToWin(usd(2), usd(8))).toBe('Stake $2 to win $9.90');
+    expect(stakeToWin('2000000', '5000000')).toBe('Stake $2 to win $6.93');
+    expect(stakeToWin(usd(1), usd(20))).toBe('Stake $1 to win $20.79');
+    expect(stakeToWin(usd(2.5), usd(2.5))).toBe('Stake $2.50 to win $4.95');
+    expect(stakeToWin(usd(1), usd(1))).toBe('Stake $1 to win $1.98');
   });
 
   it('never uses percentages or "to 1"', () => {

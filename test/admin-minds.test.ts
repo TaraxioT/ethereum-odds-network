@@ -50,3 +50,17 @@ describe('admin for minds and evolution', () => {
     expect(res.status).toBe(409);
   });
 });
+
+import { env } from 'cloudflare:workers';
+describe('pause-all is remembered', () => {
+  it('a mind hired while every mind is paused starts paused', async () => {
+    const agents = env.AGENTS.getByName('pause-test');
+    await agents.setMindsPaused(true);
+    expect(await agents.mindsPaused()).toBe(true);
+    const mind = env.MINDS.getByName('eth-test-1.closing.agent.pause-test.eth');
+    await mind.start({ label: 'eth-test-1.closing.agent', parent: null, family: 'bell', seed: null, paused: await agents.mindsPaused() });
+    expect((await mind.adminView()).paused).toBe(true);
+    await agents.setMindsPaused(false);
+    expect(await agents.mindsPaused()).toBe(false);
+  });
+});

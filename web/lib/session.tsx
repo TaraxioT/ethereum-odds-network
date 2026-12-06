@@ -46,7 +46,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // page root, so their name and disc (and their agent's) turn cyan everywhere at once.
   const viewer = me?.user?.ensName ?? null;
   useEffect(() => {
-    if (!viewer) return;
+    // Only a real ENS name: an unnamed viewer's empty or short-address label would match other unnamed people.
+    if (!viewer || !viewer.endsWith('.eth')) return;
     const prop = viewerProp(viewer);
     document.documentElement.style.setProperty(prop, 'var(--you)');
     return () => {

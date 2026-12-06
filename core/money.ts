@@ -86,11 +86,11 @@ export function payoutFor(stake: UsdcUnits | bigint, otherStake: UsdcUnits | big
 }
 
 /**
- * The only way odds are shown: "Stake $2 to win $10".
- * `win` is the total paid to that side if it wins (its stake plus the other stake).
+ * The only way odds are shown: "Stake $2 to win $9.90".
+ * `win` is what settlement really pays that side if it wins: both stakes less the 1% network fee (D70, paidOut).
  */
 export function stakeToWin(stake: UsdcUnits | bigint, otherStake: UsdcUnits | bigint): string {
-  return `Stake ${formatUsd(toBigUnits(stake))} to win ${formatUsd(payoutFor(stake, otherStake))}`;
+  return `Stake ${formatUsd(toBigUnits(stake))} to win ${formatUsd(paidOut(payoutFor(stake, otherStake)))}`;
 }
 
 /**

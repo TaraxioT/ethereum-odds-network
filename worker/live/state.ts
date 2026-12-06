@@ -10,7 +10,7 @@ import { FEEDS } from '../../core/feeds';
 import { toBigUnits } from '../../core/money';
 import { BASE_PRICES, marketOpenAt, nextMarketOpen } from '../../core/prices';
 import { feedsOf } from '../../core/settle';
-import { PITCH_MAX, type Bet, type Hex, type Offer, type Profile } from '../../core/types';
+import { PITCH_MAX, type Bet, type Hex, type Offer, type Profile, type ProfileRecord } from '../../core/types';
 import { takeOptions } from '../book';
 import { viemChain, type ChainReader } from './chain';
 import { Indexer, type EventSink } from './indexer';
@@ -429,6 +429,12 @@ export class LiveState {
       const [winner, loser] = r.outcome === 'offerer' ? [r.offerer, r.taker] : [r.taker, r.offerer];
       return { id: betKey(r.id), winner, loser, winnerName: dir.displayName(winner), startAtS: r.start_at_s, deadlineS: r.deadline_s };
     });
+  }
+
+  /** One address's record from the index, both sides of every bet (before `beforeS` when given). */
+  async settledRecord(address: string, beforeS?: number): Promise<ProfileRecord> {
+    await this.touch();
+    return new Directory(this.sql).settledRecord(address, beforeS);
   }
 
   /** The transaction that paid each cup's bounty, by cup name (from the indexed `cup.won` events). */

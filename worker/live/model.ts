@@ -71,7 +71,47 @@ export class Directory {
   }
 
   record(address: string): ProfileRecord {
-    return parseOddsRecord(this.recordText(address)) ?? { ...EMPTY_RECORD };
+    const ens = parseOddsRecord(this.recordText(address)) ?? { ...EMPTY_RECORD };
+    // The record hook counts a bet only for its offerer, so a taker's ENS odds-record misses the bets they took.
+    // The index has both sides: when it knows more settled bets, it is the record shown (ENS stays as written).
+    const idx = this.settledRecord(address);
+    return idx.bets > ens.bets ? idx : ens;
+  }
+
+  /**
+   * Every bet this address was in (as offerer or taker) that settled or was refunded, counted the way the hook counts
+   * an offerer's: bets, won, lost, and net = payout less own stake on a win, minus own stake on a loss, 0 on a refund.
+   * `beforeS`: only bets whose deadline was before then (the Cup's "5 settled bets before it began", D79).
+   */
+  settledRecord(address: string, beforeS?: number): ProfileRecord {
+    const a = address.toLowerCase();
+    const rows = this.sql
+      .exec<{ offerer: string; taker: string; offerer_stake: string; taker_stake: string; status: string; outcome: string | null; payout: string | null }>(
+        `SELECT o.offerer AS offerer, b.taker AS taker, b.offerer_stake AS offerer_stake, b.taker_stake AS taker_stake, b.status AS status, b.outcome AS outcome, b.payout AS payout
+         FROM bets b JOIN offers o ON o.id = b.offer_id
+         WHERE (o.offerer = ? OR b.taker = ?) AND b.status IN ('settled', 'refunded') AND b.deadline_s < ?`,
+        a,
+        a,
+        beforeS ?? Number.MAX_SAFE_INTEGER,
+      )
+      .toArray();
+    let won = 0;
+    let lost = 0;
+    let net = 0n;
+    for (const r of rows) {
+      if (r.status !== 'settled' || !r.outcome) continue;
+      const mine = r.offerer.toLowerCase() === a ? 'offerer' : 'taker';
+      const myStake = toBigUnits(mine === 'offerer' ? r.offerer_stake : r.taker_stake);
+      if (r.outcome === mine) {
+        won++;
+        const pot = toBigUnits(r.offerer_stake) + toBigUnits(r.taker_stake);
+        net += (r.payout ? toBigUnits(r.payout) : pot - pot / 100n) - myStake;
+      } else {
+        lost++;
+        net -= myStake;
+      }
+    }
+    return { bets: rows.length, won, lost, net: toUnitsString(net) };
   }
 
   summary(address: string): PersonSummary {

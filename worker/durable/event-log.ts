@@ -235,6 +235,10 @@ export class EventLog extends DurableObject<Env> {
   liveCupBets(fromS: number, toS: number) {
     return this.liveRead((l) => l.cupBets(fromS, toS));
   }
+  /** One address's record from the index (both sides of every bet; worker/live/model.ts settledRecord). */
+  liveSettledRecord(address: string, beforeS?: number) {
+    return this.liveRead((l) => l.settledRecord(address, beforeS));
+  }
   liveCupClaims() {
     return this.liveRead((l) => l.cupClaims());
   }

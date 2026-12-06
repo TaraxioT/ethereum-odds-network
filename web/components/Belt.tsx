@@ -127,7 +127,7 @@ export function Belt({
           <span className="belt-left">lapsed</span>
         )}
         <span className="belt-name">
-          <EnsName name={title.name} link={false} kind="agent" />
+          <EnsName name={title.name} link={false} explorer kind="agent" />
         </span>
       </p>
       {leaseWords && <p className="belt-lease-words">{leaseWords}: the holder must win again inside every lease to keep the name.</p>}

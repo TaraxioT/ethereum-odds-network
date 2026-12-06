@@ -2,13 +2,14 @@
 // shown as states (core/grid.ts TxProgress), never as wallet pop-ups: the
 // network's relayer sends every transaction.
 
+import { ETHERSCAN } from '../../core/explorer';
 import { useEffect, useState } from 'react';
 import type { NameCheckResponse, NameProgress } from '../../core/api';
 import type { TxProgress } from '../../core/grid';
 import { getJson } from '../lib/api';
 import { EnsName } from './EnsName';
 
-const EXPLORER = 'https://sepolia.etherscan.io/tx/';
+const EXPLORER = `${ETHERSCAN}/tx/`;
 
 /** One progress line: "Minting maya.oddsdesk.eth, step 2 of 6: Registering the name", with the latest tx. */
 export function TxProgressLine({ progress, what }: { progress: TxProgress; what: string }) {

@@ -137,7 +137,7 @@ function Hall({ people }: { people: Record<string, PersonSummary> }) {
                   </span>
                   <div className="champ-id">
                     <h3 className="champ-name">
-                      <EnsName name={c.name} link={false} kind={kind} />
+                      <EnsName name={c.name} link={false} explorer kind={kind} />
                     </h3>
                     <p className="champ-holder">
                       held by <EnsName name={c.holder} kind={kind} />

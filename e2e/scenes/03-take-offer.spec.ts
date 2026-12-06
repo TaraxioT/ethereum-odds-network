@@ -14,16 +14,16 @@ test('take an offer and watch it go live', async ({ page }) => {
   await expectNoSidewaysScroll(page);
 
   // Partial amounts are offered in money; no "pay with" choice.
-  await expect(page.locator('[data-action="take-amount"]').first()).toHaveAttribute('aria-label', 'Take part: stake $2 to win $5');
+  await expect(page.locator('[data-action="take-amount"]').first()).toHaveAttribute('aria-label', 'Take part: stake $2 to win $4.95');
   await expect(page.locator('[data-action="pay-with"]')).toHaveCount(0);
 
   const take = page.locator('[data-action="take"]');
-  await expect(take).toHaveAttribute('aria-label', `Take ${name('agent')}'s offer: stake $2 to win $5`);
+  await expect(take).toHaveAttribute('aria-label', `Take ${name('agent')}'s offer: stake $2 to win $4.95`);
   await take.click();
 
   await expect(page).toHaveURL(/\/bet\/b-\d+$/);
   const betId = page.url().split('/').pop()!;
-  await expect(announcer(page)).toContainText(`You took ${name('agent')}'s offer: stake $2 to win $5.`);
+  await expect(announcer(page)).toContainText(`You took ${name('agent')}'s offer: stake $2 to win $4.95.`);
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live');
   await expect(page.locator('.side[data-side="no"] .ens')).toHaveAttribute('title', name('leo'));
 

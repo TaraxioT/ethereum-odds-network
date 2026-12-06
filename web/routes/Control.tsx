@@ -153,7 +153,7 @@ function MindRow({ agent, mind, call, now, onChanged }: { agent: FleetAgent | nu
     <li className="ctl-mind" data-agent={name} data-state={pruned ? 'pruned' : paused ? 'paused' : 'running'}>
       <div className="ctl-mind-top">
         <span className="ctl-mind-name">
-          <EnsName name={name} kind="agent" />
+          <EnsName name={name} kind="agent" explorer={false} />
         </span>
         <ExplorerLink name={name} />
       </div>

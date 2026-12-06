@@ -8,9 +8,10 @@
   gap: 18px;
 }
 
-.home section {
+.home section,
+.live-page section {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
 /* ---------- the filter row ---------- */
@@ -24,19 +25,23 @@
 .home-bar .chips {
   flex: 1;
   min-width: 0;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 2px;
 }
 
+/* four equal segments; the live dot sits in the status line below, so nothing clips "CALLOUTS" */
 .home-bar .chips button {
-  flex: 1 0 auto;
   justify-content: center;
-  padding: 0 7px;
-  letter-spacing: 0.08em;
+  min-width: 0;
+  padding: 0 4px;
+  letter-spacing: 0.06em;
 }
 
 /* ---------- the status line under the chips (D64): one 13px mono row ---------- */
 .home-status {
   display: flex;
+  align-items: center;
   gap: 10px;
   min-width: 0;
   margin: -8px 0 0;
@@ -83,9 +88,9 @@
 
 .live-dot {
   flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
   background: var(--line-2);
 }
 
@@ -101,9 +106,9 @@
 /* ---------- section heads ---------- */
 .home-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
 }
 
 .home-head .section-head {
@@ -483,9 +488,9 @@
   line-height: 1.3;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 360px) {
   .home-bar .chips button {
-    padding: 0 6px;
-    letter-spacing: 0.04em;
+    padding: 0 2px;
+    letter-spacing: 0.02em;
   }
 }

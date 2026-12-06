@@ -148,7 +148,7 @@ export async function sponsoredSend(env: SendEnv, w: ServerWallet, calls: Call[]
   const total = calls.length;
   const say = async (p: Omit<TxProgress, 'step' | 'total' | 'label'> & Partial<TxProgress>) => {
     try {
-      await onProgress?.({ step: total, total, label, ...p });
+      await onProgress?.({ step: total, total, label, at: Date.now(), ...p });
     } catch {
       /* a progress listener that went away must not fail the send */
     }
@@ -215,7 +215,16 @@ export async function sponsoredSend(env: SendEnv, w: ServerWallet, calls: Call[]
     await say({ phase: 'failed', error: 'reverted', txHash: hash! });
     throw new TxError(label, 'reverted', hash);
   }
-  await say({ phase: 'confirmed', txHash: hash!, ...(userOpHash ? { userOpHash } : {}) });
+  const zero = /^0x0{40}$/i;
+  await say({
+    phase: 'confirmed',
+    txHash: hash!,
+    ...(userOpHash ? { userOpHash } : {}),
+    blockNumber: receipt.blockNumber.toString(),
+    // The sponsor's cost from the EntryPoint's UserOperationEvent; a plain transaction has none.
+    ...(mine ? { gasPaid: mine.actualGasCost.toString() } : {}),
+    ...(mine && !zero.test(mine.paymaster) ? { paymaster: mine.paymaster as Hex } : {}),
+  });
   return calls.map((c) => ({ label: c.label ?? 'tx', hash: hash!, blockNumber: receipt.blockNumber.toString(), gasUsed: receipt.gasUsed.toString() }));
 }
 

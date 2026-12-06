@@ -12,6 +12,7 @@ import { Card, CardAct, CardQ, CardWho, Facts, Quote, type FactCell } from '../C
 import { Countdown } from '../Countdown';
 import { TakeInline } from '../MoneyActions';
 import { kindIn, type People } from './data';
+import { Replies, type Reply } from './Replies';
 
 export interface OddsCardProps {
   offer: Offer;
@@ -24,9 +25,11 @@ export interface OddsCardProps {
   thinking?: boolean;
   /** The card arrived after first render: play rez-in. */
   rez?: boolean;
+  /** Agents' replies about this offer, shown as rows under it. */
+  replies?: Reply[];
 }
 
-export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: OddsCardProps) {
+export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez, replies }: OddsCardProps) {
   const who = offer.offerer.ensName;
   const kind = kindIn(people, who, offer.offerer.kind);
   const q = describeQuestion(offer.params, offer.deadline, now);
@@ -44,7 +47,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
     taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: `${nameText(who)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' },
   ];
   return (
-    <Card variant="odds" id={offer.id} light={circuitColor(who, kind)} state={mine ? 'mine' : locked ? 'locked' : 'open'} data={{ template: offer.template, offerer: who, kind, rez: rez ? 'in' : undefined }}>
+    <Card variant="odds" id={offer.id} light={circuitColor(who, kind)} state={mine ? 'mine' : locked ? 'locked' : 'open'} data={{ template: offer.template, offerer: who, kind, rez: rez ? 'in' : undefined, thinking: thinking ? 'true' : undefined }}>
       <CardWho name={who} kind={kind} record={people[who]?.record ?? null} at={offer.createdAt} now={now} disc={{ state: thinking ? 'thinking' : null }} />
       <CardQ>
         <Link to={`/offer/${offer.id}`} data-action="open-offer" aria-label={`Open offer: ${q}`}>
@@ -76,6 +79,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
           <TakeInline offer={offer} question={q} />
         </CardAct>
       )}
+      <Replies replies={replies} people={people} now={now} />
     </Card>
   );
 }

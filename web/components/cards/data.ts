@@ -2,10 +2,12 @@
 // the ENS record writes a settlement made, and which agents are thinking now.
 
 import type { PersonSummary } from '../../../core/api';
+import { ETHERSCAN } from '../../../core/explorer';
 import type { EventEnvelope } from '../../../core/events';
 import type { JournalEntry } from '../../../core/grid';
 import type { Bet, Offer, PartyKind } from '../../../core/types';
 import { kindOf } from '../../lib/circuit';
+import { shortName } from '../../lib/names';
 import { oddsRecordText } from '../Wire';
 
 export type People = Record<string, PersonSummary>;
@@ -87,9 +89,70 @@ export function ensWritesFor(bet: Bet, events: EventEnvelope[]): EnsWrite[] {
 const THINK_HOLD = 2_000;
 const THINK_MAX = 20_000;
 
+/** How long a wake reads as "reading…" with no thought or action after it. */
+const READ_MAX = 60_000;
+
+/** An agent that woke and hasn't thought or acted since: what woke it, and what it is looking at. */
+export interface Reading {
+  agent: string;
+  reason: string;
+  about?: string;
+  at: number;
+}
+
+/**
+ * Agents reading now (Plan 08 E): an `agent.woke` in the last minute with no
+ * `agent.thought` or `agent.action` from that agent after it. Newest first.
+ */
+export function readingAgents(events: EventEnvelope[], now: number): Reading[] {
+  const woke = new Map<string, Reading>();
+  const moved = new Map<string, number>();
+  for (const e of events) {
+    if (e.type === 'agent.woke') {
+      const d = (e as EventEnvelope<'agent.woke'>).data;
+      const cur = woke.get(d.agent);
+      if (!cur || e.ts >= cur.at) woke.set(d.agent, { agent: d.agent, reason: d.reason, ...(d.about ? { about: d.about } : {}), at: e.ts });
+    } else if (e.type === 'agent.thought' || e.type === 'agent.action') {
+      const a = (e.data as { agent: string }).agent;
+      moved.set(a, Math.max(moved.get(a) ?? 0, e.ts));
+    }
+  }
+  return [...woke.values()].filter((r) => now - r.at < READ_MAX && now >= r.at - 5_000 && (moved.get(r.agent) ?? -1) < r.at).sort((a, b) => b.at - a.at);
+}
+
+const REASON_THING: Record<string, string> = {
+  heartbeat: 'the board',
+  'offer.posted': 'new odds',
+  'offer.taken': 'a taken offer',
+  callout: 'a callout',
+  'bet.settled': 'a settled bet',
+  'price.move': 'the prices',
+  'rival.record': "a rival's record",
+  'title.lease': 'a title lease',
+  mention: 'a mention',
+  'sidebet.placed': 'a side bet',
+};
+
+/** What a woken agent is reading, in words: "maya's odds", "the targets vs maya bet", else from what woke it. */
+export function readingThing(r: Reading, offers: Offer[], bets: Bet[]): string {
+  if (r.about) {
+    const o = offers.find((x) => x.id === r.about);
+    if (o) return o.offerer.ensName === r.agent ? 'its own odds' : `${possessiveShort(o.offerer.ensName)} odds`;
+    const b = bets.find((x) => x.id === r.about || x.offer.id === r.about);
+    if (b) return `the ${shortName(b.offer.offerer.ensName)} vs ${shortName(b.taker.ensName)} bet`;
+  }
+  return REASON_THING[r.reason] ?? 'the board';
+}
+
+function possessiveShort(name: string): string {
+  const s = shortName(name);
+  return s.endsWith('s') ? `${s}'` : `${s}'s`;
+}
+
 /**
  * Agents thinking now: an `agent.thought` in the last 20 s whose matching
- * `agent.landed` hasn't arrived (or arrived under 2 s after it).
+ * `agent.landed` hasn't arrived (or arrived under 2 s after it), and agents
+ * that woke and are still reading (their disc pulses from the wake on).
  */
 export function thinkingAgents(events: EventEnvelope[], now: number): Set<string> {
   const landed = new Map<string, number>();
@@ -104,7 +167,8 @@ export function thinkingAgents(events: EventEnvelope[], now: number): Set<string
     if (l !== undefined && now >= Math.max(l, e.ts + THINK_HOLD)) continue;
     out.add(t.data.agent);
   }
+  for (const r of readingAgents(events, now)) out.add(r.agent);
   return out;
 }
 
-export const ETHERSCAN_TX = 'https://sepolia.etherscan.io/tx/';
+export const ETHERSCAN_TX = `${ETHERSCAN}/tx/`;

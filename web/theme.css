@@ -41,7 +41,9 @@
   --plane-1: var(--surface-2);
   --plane-2: var(--surface-1);
   --plane-3: var(--surface-3);
-  --grid-line: rgba(75, 127, 164, 0.22);
+  --grid-line: rgba(75, 127, 164, 0.32);
+  /* the floor's horizon line (D69) */
+  --horizon: rgba(69, 230, 255, 0.25);
   --offer: var(--cta);
   --other: var(--text-2);
   --offer-dim: rgba(69, 230, 255, 0.1);
@@ -64,8 +66,11 @@
   --fs-24: 24px;
   --fs-40: 40px;
 
-  --r-card: 6px;
-  --r-cell: 4px;
+  /* 2px edges (D69): pills and soft corners were the template tell */
+  --r-card: 2px;
+  --r-cell: 2px;
+  /* buttons are cut at the bottom-right corner (D69) */
+  --chamfer: 8px;
   --col: 460px;
   --rail: 320px;
   --gap-cols: 32px;
@@ -200,6 +205,51 @@ time {
   line-height: 1.4;
 }
 
+/* A section head (D69): a 12px cyan tick, the label, a hairline to the end, then a mono count
+   (.head-count inside the head, or a count beside it). 12px below it before the first card. */
+h1.section-head,
+h2.section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+h1.section-head::before,
+h2.section-head::before {
+  content: '';
+  flex: none;
+  width: 12px;
+  height: 2px;
+  background: var(--cta);
+}
+
+h1.section-head::after,
+h2.section-head::after {
+  content: '';
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: var(--line-1);
+}
+
+/* A count inside the head sits after the hairline: tick · LABEL ──── 12 */
+.section-head .head-count {
+  order: 2;
+  flex: none;
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+h1.section-head::after,
+h2.section-head::after {
+  order: 1;
+}
+
 .page-head {
   display: grid;
   gap: 6px;
@@ -238,8 +288,124 @@ a.ens:hover .ens-label {
   text-underline-offset: 3px;
 }
 
+/* The desk agent is never the bare "agent" (D70): where a context hides the parent, the
+   name reads "Desk agent" instead (the full name stays in the title and the link). */
+.ens-desk {
+  display: none;
+}
+
+:is(.duel-names, .duel-id, .result-line) .ens[data-desk='true'] .ens-label {
+  display: none;
+}
+
+:is(.duel-names, .duel-id, .result-line) .ens[data-desk='true'] .ens-desk {
+  display: inline;
+  color: var(--name-c, var(--text-1));
+}
+
+.ens-named {
+  min-width: 0;
+}
+
+/* the ↗ after a name: the name on the ENS explorer (D71) */
+.ens-link {
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 2px;
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  line-height: 1;
+  color: var(--text-3);
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+
+.ens-link:hover,
+.ens-link:focus-visible {
+  color: var(--cta);
+  text-decoration: none;
+}
+
+/* "ENS ↗" on a profile and the bet page */
+.ens-link.ens-chip {
+  margin-left: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--line-1);
+  font-family: var(--font-display);
+  letter-spacing: 0.12em;
+  color: var(--text-2);
+  vertical-align: middle;
+}
+
+.ens-link.ens-chip:hover {
+  border-color: var(--cta);
+}
+
+/* the model an agent thinks on, beside its name (Plan 08 F) */
+.model-tag {
+  display: inline-block;
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 5px;
+  border: 1px solid var(--line-1);
+  font-size: var(--fs-11);
+  line-height: 1.3;
+  color: var(--text-3);
+  white-space: nowrap;
+  vertical-align: 1px;
+  max-width: 100%;
+}
+
+/* In a narrow name column (a duel's half, the Arena's sides) the tag takes its own line and may wrap. */
+:is(.duel-id, .side-info) .model-tag {
+  display: block;
+  width: fit-content;
+  margin: 3px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(.duel-side[data-side='no'], .side[data-side='no']) .model-tag {
+  margin-left: auto;
+}
+
+/* ---------- the floor (D69): the grid floor runs under every page ---------- */
+/* Fixed to the bottom 40% of the screen, with a 1px horizon line on top. The plane is
+   tilted in perspective so its lines run to the horizon; it never moves. */
+.page-floor {
+  position: fixed;
+  /* under everything in the shell (which is its own stacking context) */
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 40vh;
+  pointer-events: none;
+  overflow: hidden;
+  border-top: 1px solid var(--horizon);
+  background: linear-gradient(to bottom, rgba(69, 230, 255, 0.05), transparent 30%);
+}
+
+.page-floor > i {
+  position: absolute;
+  top: 0;
+  left: -60%;
+  right: -60%;
+  height: 120%;
+  background-image:
+    linear-gradient(var(--grid-line) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
+  background-size: 64px 40px;
+  background-position: center top;
+  transform: perspective(520px) rotateX(62deg);
+  transform-origin: 50% 0;
+  mask-image: linear-gradient(to bottom, transparent, #000 18%);
+}
+
 /* ---------- the shell ---------- */
 .shell {
+  position: relative;
+  z-index: 1;
   display: grid;
   grid-template-columns: minmax(0, var(--col));
   grid-template-areas:
@@ -287,8 +453,13 @@ a.ens:hover .ens-label {
   font-family: var(--font-display);
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  font-size: var(--fs-11);
+  font-size: var(--fs-13);
+  color: var(--text-1);
   white-space: nowrap;
+}
+
+.mark-glyph {
+  flex: none;
 }
 
 .top-mode {
@@ -357,14 +528,14 @@ a.ens:hover .ens-label {
   align-items: stretch;
   height: calc(var(--tabs-h) + env(safe-area-inset-bottom));
   padding-bottom: env(safe-area-inset-bottom);
-  background: color-mix(in srgb, var(--ground) 92%, transparent);
-  backdrop-filter: blur(10px);
+  /* 70% cover (D69): the page's floor shows through the bar */
+  background: color-mix(in srgb, var(--ground) 70%, transparent);
+  backdrop-filter: blur(6px);
   border-top: 1px solid var(--line-1);
   overflow: hidden;
 }
 
-/* the perspective grid floor, behind the tab bar */
-.tabs-floor,
+/* a perspective grid floor inside a panel (the Arena, the Hall) */
 .floor {
   position: absolute;
   inset: 0;
@@ -434,18 +605,21 @@ a.ens:hover .ens-label {
   gap: 2px;
 }
 
+/* From 1080px the column sits in the middle track and the Wire in the third, so the column is
+   centred on the screen once there is room (1196px and up); below that the rail keeps its 320px. */
 @media (min-width: 1080px) {
   .shell {
-    grid-template-columns: var(--col) var(--rail);
+    grid-template-columns: minmax(0, 1fr) var(--col) minmax(var(--rail), 1fr);
     grid-template-areas:
-      'top wire'
-      'main wire';
+      '. top wire'
+      '. main wire';
     grid-template-rows: auto 1fr;
     column-gap: var(--gap-cols);
+    justify-content: stretch;
   }
 
   .tabs {
-    left: calc(50% - (var(--rail) + var(--gap-cols)) / 2);
+    left: min(50%, 100% - var(--gutter) - var(--rail) - var(--gap-cols) - var(--col) / 2);
   }
 }
 
@@ -531,6 +705,10 @@ a.ens:hover .ens-label {
   color: var(--text-3);
 }
 
+.wire-key {
+  font-size: var(--fs-11);
+}
+
 .wire-before {
   color: var(--text-3);
 }
@@ -607,6 +785,8 @@ a.ens:hover .ens-label {
   .wire {
     top: 0;
     align-self: start;
+    justify-self: start;
+    width: var(--rail);
     height: 100vh;
     margin: 0;
     padding: 18px 0 24px 18px;
@@ -640,6 +820,9 @@ a.ens:hover .ens-label {
 }
 
 /* ---------- buttons: filled, Michroma, uppercase ---------- */
+/* D69: no glow at rest (glow is for state: hover, focus, busy), and an 8px chamfer cut from the
+   bottom-right corner. The cut clips anything drawn outside the button, so the glow and the focus
+   ring are drawn inside it. A bordered button draws its border along the cut with ::after. */
 .btn {
   position: relative;
   display: inline-flex;
@@ -649,7 +832,7 @@ a.ens:hover .ens-label {
   min-height: 44px;
   padding: 0 18px;
   border: 1px solid transparent;
-  border-radius: var(--r-cell);
+  border-radius: 0;
   background: var(--cta);
   color: var(--cta-ink);
   font-family: var(--font-display);
@@ -658,15 +841,38 @@ a.ens:hover .ens-label {
   text-transform: uppercase;
   cursor: pointer;
   white-space: nowrap;
-  box-shadow: var(--cta-glow);
+  box-shadow: none;
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--chamfer)), calc(100% - var(--chamfer)) 100%, 0 100%);
+  --edge: transparent;
   transition:
     filter 120ms,
+    box-shadow 160ms,
     transform 120ms;
+}
+
+.btn::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: calc(var(--chamfer) + 2px);
+  height: calc(var(--chamfer) + 2px);
+  pointer-events: none;
+  background: linear-gradient(-45deg, transparent calc(var(--chamfer) * 0.707 + 0.7px), var(--edge) calc(var(--chamfer) * 0.707 + 0.7px), var(--edge) calc(var(--chamfer) * 0.707 + 1.8px), transparent calc(var(--chamfer) * 0.707 + 1.8px));
 }
 
 .btn:hover:not(:disabled) {
   filter: brightness(1.08);
   text-decoration: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.35),
+    inset 0 0 18px rgba(255, 255, 255, 0.28);
+}
+
+.btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -5px;
+  box-shadow: inset 0 0 18px rgba(255, 255, 255, 0.28);
 }
 
 .btn:active:not(:disabled) {
@@ -683,13 +889,11 @@ a.ens:hover .ens-label {
 .btn[data-tone='hostile'] {
   background: var(--hostile);
   color: var(--hostile-ink);
-  box-shadow: 0 0 18px rgba(255, 138, 42, 0.4);
 }
 
 .btn[data-tone='gold'] {
   background: var(--gold);
   color: var(--gold-ink);
-  box-shadow: 0 0 18px rgba(255, 212, 94, 0.35);
 }
 
 .btn[data-tone='quiet'],
@@ -697,10 +901,11 @@ a.ens:hover .ens-label {
   background: var(--surface-3);
   color: var(--text-1);
   border-color: var(--line-1);
-  box-shadow: none;
+  --edge: var(--line-1);
 }
 
-/* Back and Fade: the two sides, clearly different */
+/* The two sides of a side bet ($1 ON TARGETS / $1 ON MAYA), clearly different. The data-tone
+   values keep their old names ("back", "fade") because the demo scenes select on them. */
 .btn[data-tone='back'] {
   background: var(--cta);
   color: var(--cta-ink);
@@ -710,7 +915,7 @@ a.ens:hover .ens-label {
   background: var(--surface-3);
   color: var(--text-1);
   border-color: var(--line-2);
-  box-shadow: none;
+  --edge: var(--line-2);
 }
 
 .btn-small {
@@ -726,6 +931,7 @@ a.ens:hover .ens-label {
   color: var(--text-3);
   border-color: var(--line-1);
   box-shadow: none;
+  --edge: var(--line-1);
 }
 
 .link-button {
@@ -757,19 +963,21 @@ a.ens:hover .ens-label {
   overflow: hidden;
 }
 
+/* busy: the one state a money button glows in (inside the cut) */
 .tx-button[aria-busy='true'],
 .tx-button:is([data-state='preparing'], [data-state='signing'], [data-state='sponsoring'], [data-state='submitted'], [data-state='mining']) {
   cursor: progress;
   background: var(--surface-3);
   color: var(--cta);
   border-color: var(--cta);
-  box-shadow: none;
+  box-shadow: inset 0 0 16px rgba(69, 230, 255, 0.28);
+  --edge: var(--cta);
 }
 
 .tx-button[data-state='confirmed'] {
   background: var(--win);
   color: #00261a;
-  box-shadow: 0 0 18px rgba(94, 242, 176, 0.35);
+  box-shadow: inset 0 0 16px rgba(255, 255, 255, 0.3);
 }
 
 .tx-button[data-state='failed'] {
@@ -777,6 +985,7 @@ a.ens:hover .ens-label {
   color: var(--hostile);
   border-color: var(--hostile);
   box-shadow: none;
+  --edge: var(--hostile);
 }
 
 .tx-live {
@@ -817,6 +1026,18 @@ a.ens:hover .ens-label {
 .tx-link {
   color: var(--cta);
   font-size: var(--fs-11);
+}
+
+.tx-detail {
+  color: var(--text-2);
+}
+
+.tx-strip .tx-phase {
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cta);
 }
 
 /* TxStrip (multi-step forms) */
@@ -872,10 +1093,11 @@ a.ens:hover .ens-label {
   color: var(--win);
 }
 
-/* ---------- chips: one filter row, segments ---------- */
+/* ---------- chips: one filter row of flat segments (D69) ---------- */
+/* No pills: square segments on one hairline, and the chosen one lit by a 2px underline. */
 .chips {
   display: flex;
-  gap: 8px;
+  gap: 2px;
   overflow-x: auto;
   scrollbar-width: none;
   padding: 2px 0;
@@ -887,13 +1109,15 @@ a.ens:hover .ens-label {
 
 .chips button,
 .chips a {
+  position: relative;
   flex: none;
   min-height: 34px;
   padding: 0 14px;
-  border: 1px solid var(--line-1);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-2);
+  border: 0;
+  border-bottom: 1px solid var(--line-1);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--text-3);
   font-family: var(--font-display);
   font-size: var(--fs-11);
   letter-spacing: 0.12em;
@@ -904,12 +1128,30 @@ a.ens:hover .ens-label {
   gap: 6px;
 }
 
+.chips button:hover,
+.chips a:hover {
+  color: var(--text-1);
+  text-decoration: none;
+}
+
 .chips button[aria-pressed='true'],
 .chips button[aria-selected='true'],
 .chips a.active {
-  background: var(--surface-3);
+  background: var(--surface-1);
   color: var(--text-1);
-  border-color: var(--line-2);
+}
+
+.chips button[aria-pressed='true']::after,
+.chips button[aria-selected='true']::after,
+.chips a.active::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--cta);
+  box-shadow: 0 0 8px rgba(69, 230, 255, 0.55);
 }
 
 .chips .num {
@@ -928,6 +1170,7 @@ a.ens:hover .ens-label {
 }
 
 .rows > li {
+  position: relative;
   min-width: 0;
 }
 
@@ -944,9 +1187,59 @@ a.ens:hover .ens-label {
 }
 
 .row:hover,
-.row:focus-visible {
+.row:focus-visible,
+.row-item:hover > .row {
   background: color-mix(in srgb, var(--surface-1) 60%, transparent);
   text-decoration: none;
+}
+
+/* A row whose link is stretched over the whole row (D71), so the names' ↗ links to the ENS
+   explorer can sit above it without nesting one link in another. */
+.row-hit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  color: inherit;
+}
+
+.row-hit:hover {
+  text-decoration: none;
+}
+
+.row-hit::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.row-hit:focus-visible {
+  outline: none;
+}
+
+.row-hit:focus-visible::before {
+  outline: 2px solid var(--cta);
+  outline-offset: -2px;
+}
+
+.row-hit .row-counts {
+  flex: none;
+}
+
+.row-hit .row-line {
+  flex: 1;
+}
+
+.row-named {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  min-width: 0;
+}
+
+.row-named .ens-link {
+  position: relative;
+  z-index: 1;
 }
 
 .row-top {
@@ -1051,6 +1344,8 @@ a.ens:hover .ens-label {
   --light: var(--line-2);
 }
 
+/* The light line is a circuit trace (D69): along the top, down the left edge for 28px, ending in
+   a 4px node beside the disc. It glows only while the card is live or its agent is thinking. */
 .card-light {
   position: absolute;
   top: 0;
@@ -1058,8 +1353,37 @@ a.ens:hover .ens-label {
   right: 0;
   height: 2px;
   background: var(--light);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--light) 60%, transparent);
   transform-origin: left;
+}
+
+.card-light::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 2px;
+  height: 28px;
+  background: var(--light);
+}
+
+.card-light::after {
+  content: '';
+  position: absolute;
+  top: 28px;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  background: var(--light);
+}
+
+.card:is([data-state='live'], [data-state='thinking'], [data-thinking='true']) .card-light,
+.card:is([data-state='live'], [data-state='thinking'], [data-thinking='true']) .card-light::before,
+.card:is([data-state='live'], [data-state='thinking'], [data-thinking='true']) .card-light::after {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--light) 70%, transparent);
+}
+
+.card[data-thinking='true'] .card-light::after {
+  animation: pulse 1.4s ease-in-out infinite;
 }
 
 .card-body {
@@ -1151,11 +1475,15 @@ a.ens:hover .ens-label {
   content: '\201D';
 }
 
+/* Facts are one readout strip (D69): no boxes, hairline rules between the cells, values in
+   Azeret 19. */
 .card-facts {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
+  gap: 0;
   margin: 0;
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
 }
 
 .card-facts[data-n='3'] {
@@ -1168,11 +1496,16 @@ a.ens:hover .ens-label {
 
 .fact {
   display: grid;
+  align-content: start;
   gap: 2px;
   min-width: 0;
-  padding: 8px 8px 9px;
-  border-radius: var(--r-cell);
-  background: var(--surface-2);
+  padding: 8px 10px 9px;
+  border-left: 1px solid var(--line-1);
+}
+
+.fact:first-child {
+  border-left: 0;
+  padding-left: 0;
 }
 
 .fact dt {
@@ -1183,7 +1516,8 @@ a.ens:hover .ens-label {
 
 .fact dd {
   margin: 0;
-  font-size: var(--fs-15);
+  font-size: var(--fs-19);
+  line-height: 1.25;
   font-weight: 500;
   color: var(--money);
   white-space: nowrap;
@@ -1218,7 +1552,7 @@ a.ens:hover .ens-label {
   }
 
   .fact dd {
-    font-size: var(--fs-13);
+    font-size: var(--fs-15);
   }
 }
 
@@ -1244,8 +1578,30 @@ a.ens:hover .ens-label {
 
 .back-fade {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
+}
+
+/* "$1 ON DESK AGENT" at half width: the side's name wraps under the amount, never spills or clips. */
+.back-fade > *,
+.sp-buttons > * {
+  min-width: 0;
+}
+
+.back-fade .btn,
+.sp-buttons .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+
+/* A name inside a button is still a name: Barlow Semi Condensed, never Michroma, never cut mid-word. */
+.side-name {
+  font-family: var(--font-name);
+  font-weight: 600;
+  font-size: var(--fs-13);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .card-note {
@@ -1514,6 +1870,11 @@ textarea:focus {
   .tx-phases li[data-state='active'] {
     animation: none;
   }
+
+  /* the trace's node holds lit instead of pulsing while its agent thinks (D69) */
+  .card[data-thinking='true'] .card-light::after {
+    animation: none;
+  }
 }
 
 /* ---------- the Now block, above the Wire in the desktop rail (D64) ---------- */
@@ -1558,4 +1919,53 @@ textarea:focus {
 .now-word {
   flex: none;
   color: var(--text-3);
+}
+
+/* Reply rows under the card a reply is about (Plan 08 E): hairline-ruled, quiet, one line each. */
+.card-replies {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-1);
+}
+
+.reply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.reply-row + .reply-row {
+  border-top: 1px solid color-mix(in srgb, var(--line-1) 60%, transparent);
+}
+
+.reply-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-text {
+  color: var(--text-1);
+}
+
+.reply-row time,
+.reply-more {
+  flex: none;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.reply-more {
+  padding: 4px 0 0;
+}
+
+.home-status-thinking[data-state='reading'] {
+  color: var(--text-1);
 }

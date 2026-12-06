@@ -7,7 +7,7 @@
 // light line.
 
 import type { PartyKind } from '../../core/types';
-import { nameText } from './names';
+import { nameParts } from './names';
 
 /** People: white-blue light. */
 export const USER_LIGHT = '#eaf6ff';
@@ -33,7 +33,7 @@ function hash(str: string): number {
 }
 
 /** A name's own part ("versus.agent" of "versus.agent.oddsdesk.eth"); colour follows it, so agent.maya and agent differ. */
-const labelOf = (name: string) => nameText(name);
+const labelOf = (name: string) => nameParts(name).own;
 
 export function hueOf(name: string): number {
   return PROGRAM_HUES[hash(labelOf(name)) % PROGRAM_HUES.length]!;

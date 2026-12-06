@@ -1,7 +1,7 @@
 // UI helpers for offers and bets: their state, labels and money lines.
 // Odds are shown only in money: "Stake $2 to win $7".
 
-import { formatUsd, payoutFor, toBigUnits } from '../../core/money';
+import { formatUsd, paidOut, payoutFor, toBigUnits } from '../../core/money';
 import type { Bet, Offer, SidePool, UsdcUnits } from '../../core/types';
 
 /** The `data-state` values components carry. */
@@ -20,11 +20,15 @@ export function betState(bet: Bet, now: number, viewer?: string | null): UiState
   return now >= bet.deadline ? 'settling' : 'live';
 }
 
-/** What the taker would stake and win for `amount` of an offer. */
+/**
+ * What the taker would stake and win for `amount` of an offer. `win` is what settlement
+ * really pays: the pot less the 1% network fee (core/money.ts paidOut, D70), so a $2
+ * stake against $3 shows "to win $4.95".
+ */
 export function takeQuote(offer: Offer, amount: UsdcUnits | bigint): { stake: bigint; win: bigint; offererPart: bigint } {
   const stake = toBigUnits(amount);
   const offererPart = (toBigUnits(offer.offererStake) * stake) / toBigUnits(offer.takerStake);
-  return { stake, win: payoutFor(stake, offererPart), offererPart };
+  return { stake, win: paidOut(payoutFor(stake, offererPart)), offererPart };
 }
 
 export function remaining(offer: Offer): bigint {

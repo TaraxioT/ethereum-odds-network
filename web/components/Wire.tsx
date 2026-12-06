@@ -7,18 +7,26 @@
 // one-line strip under the top bar; at 1080px and wider it is the right rail.
 //
 // Automation reads `#announcer` (the list): its text contains every line shown.
+//
+// On mount it reads the last 60 events (/api/feed) and shows the newest lines with
+// their real ages, so it is never "Quiet" beside a settlement minutes old. A money
+// action's progress is one line that changes in place (its `slot`); the outcome
+// replaces it and moves to the top (Plan 08 B, C).
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import type { FeedResponse } from '../../core/api';
 import type { EventEnvelope } from '../../core/events';
 import { describeClaim } from '../../core/describe';
+import { ensExplorerUrl, etherscanTx } from '../../core/explorer';
 import { formatUsd, payoutFor } from '../../core/money';
+import { getJson } from '../lib/api';
 import { takeLine } from '../lib/bets';
 import { birthLine, scoreWords } from '../lib/lives';
 import { nameText } from '../lib/names';
 import { circuitColor, kindOf } from '../lib/circuit';
 import { subscribe } from '../lib/live';
 import { wireHoldMs } from '../lib/pace';
-import { formatAgo, useNow } from '../lib/time';
+import { formatAgo, serverNow, syncClock, useNow } from '../lib/time';
 
 export const ANNOUNCER_ID = 'announcer';
 
@@ -38,6 +46,10 @@ export interface WireLine {
   diff?: { key: string; before?: string; after: string };
   /** The event type it came from; `offer.posted` lines are dropped first in a burst. */
   type?: string;
+  /** The event's sequence number (lines read from /api/feed and from the socket are not shown twice). */
+  seq?: number;
+  /** One action's line: progress replaces it in place, and the outcome replaces it. */
+  slot?: string;
 }
 
 type Push = (line: Omit<WireLine, 'id' | 'at'>) => void;
@@ -49,9 +61,12 @@ function send(line: Omit<WireLine, 'id' | 'at'>) {
   else early.push(line);
 }
 
-/** An action's outcome (or progress, tone info), for people, screen readers and automation. */
-export function announce(message: string, tone: Tone = 'ok'): void {
-  send({ text: message, tone });
+/**
+ * An action's outcome (or progress, tone info), for people, screen readers and automation.
+ * Lines with the same `slot` are one line: progress changes it in place, the outcome replaces it.
+ */
+export function announce(message: string, tone: Tone = 'ok', opts: { slot?: string; txHash?: string } = {}): void {
+  send({ text: message, tone, ...(opts.slot ? { slot: opts.slot } : {}), ...(opts.txHash ? { txHash: opts.txHash } : {}) });
 }
 
 /** The network acted (a settlement, a lapse): a keeper line. */
@@ -70,6 +85,18 @@ export function oddsRecordText(value: string | undefined): string | undefined {
   const m = /^(\d+)-(\d+)$/.exec(value.trim());
   if (m) return `${m[1]} won, ${m[2]} lost`;
   return value;
+}
+
+/** "pairs'" or "maya's": the possessive of a name's own part. */
+export function possessive(name: string): string {
+  const n = nameText(name);
+  return n.endsWith('s') ? `${n}'` : `${n}'s`;
+}
+
+/** Who stands on each side of a bet, for side-bet lines (filled from /api/feed and from offer.taken). */
+const betNames = new Map<string, { offerer: string; taker: string }>();
+export function rememberBetNames(names: Record<string, { offerer: string; taker: string }> | undefined): void {
+  for (const [id, n] of Object.entries(names ?? {})) betNames.set(id, n);
 }
 
 /** A public reply, short enough for one Wire line. */
@@ -100,6 +127,7 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
     }
     case 'offer.taken': {
       const b = e.data.bet;
+      betNames.set(b.id, { offerer: b.offer.offerer.ensName, taker: b.taker.ensName });
       return { text: `${nameText(b.taker.ensName)} took ${nameText(b.offer.offerer.ensName)}'s odds: ${formatUsd(payoutFor(b.offer.offererStake, b.offer.takerStake))} pot`, tone: 'news', who: b.taker.ensName, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     }
     case 'callout.sent':
@@ -107,11 +135,12 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
     case 'callout.declined':
       return { text: `${nameText(e.data.to)} declined ${nameText(e.data.from)}: '${clip(e.data.reason)}'`, tone: 'hostile', who: e.data.to };
     case 'record.written': {
+      // "pairs' ENS record: 0 won, 0 lost → 0 won, 1 lost" (D70), the key small and in mono.
       const d = e.data as typeof e.data & { previous?: string };
       const after = d.key === 'odds-record' ? oddsRecordText(d.value)! : d.value;
       const before = d.key === 'odds-record' ? oddsRecordText(d.previous) : d.previous;
       return {
-        text: `${d.name} ${d.key} ${before ? `${before} → ` : '→ '}${after}`,
+        text: `${possessive(d.name)} ENS ${d.key === 'odds-record' ? 'record' : d.key}: ${before ? `${before} → ` : ''}${after}`,
         tone: 'ens',
         who: d.name,
         diff: { key: d.key, ...(before ? { before } : {}), after },
@@ -119,7 +148,19 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
       };
     }
     case 'mark.written':
-      return { text: `marked-by ${nameText(e.data.mark.by)} written on ${nameText(e.data.mark.on)}`, tone: 'hostile', who: e.data.mark.by, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+      return { text: `Written on ${possessive(e.data.mark.on)} ENS name: beaten by ${nameText(e.data.mark.by)}`, tone: 'hostile', who: e.data.mark.by, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
+    case 'sidebet.placed': {
+      // "priya put $1 on maya" (D70): yes is the offerer's side, no is the taker's.
+      const d = e.data;
+      const names = betNames.get(d.betId);
+      const on = names ? nameText(d.side === 'yes' ? names.offerer : names.taker) : `${d.side === 'yes' ? "the offerer's" : "the taker's"} side of ${d.betId}`;
+      return { text: `${nameText(d.party.ensName)} put ${formatUsd(d.amount)} on ${on}`, tone: 'news', who: d.party.ensName, ...(d.txHash ? { txHash: d.txHash } : {}) };
+    }
+    case 'mention': {
+      const d = e.data;
+      const reply = !!d.inReplyTo || !!(d as { about?: string }).about;
+      return { text: `${nameText(d.from)} ${reply ? 'replied to' : 'to'} ${nameText(d.to)}: “${clip(d.text, 90)}”`, tone: 'news', who: d.from };
+    }
     case 'title.won':
       return { text: `${nameText(e.data.holder)} took ${nameText(e.data.title)}${e.data.from ? ` from ${nameText(e.data.from)}` : ''}`, tone: 'title', who: e.data.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'title.defended':
@@ -168,7 +209,8 @@ const maxLines = () => (typeof window !== 'undefined' && window.matchMedia?.('(m
 const MAX_WAITING = 6;
 /** An outcome of the viewer's own action (announce), as opposed to a line from the event log. */
 const isOutcome = (l: WireLine) => l.tone === 'ok' || l.tone === 'error';
-const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
+/** Lines read back from the event log on mount. */
+const BACKFILL = 60;
 
 /** `top`: a block shown above the Wire in the desktop rail (the Now block). */
 export function Wire({ top }: { top?: ReactNode } = {}) {
@@ -191,12 +233,26 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
       }
       queue.current.shift();
       lastShown.current = Date.now();
-      setLines((prev) => [{ ...next, at: Date.now() }, ...prev].slice(0, maxLines()));
+      setLines((prev) => [{ ...next, at: serverNow() }, ...prev].slice(0, maxLines()));
       if (queue.current.length) timer.current = setTimeout(drain, wireHoldMs());
     };
     push = (line) => {
-      const l: WireLine = { ...line, id: `w${++n.current}`, at: Date.now() };
-      // Progress lines of one action replace each other in place: no queue, no hold.
+      const l: WireLine = { ...line, id: `w${++n.current}`, at: serverNow() };
+      // One action's line: progress changes it in place; the outcome replaces it and takes the top. No queue, no hold.
+      if (l.slot) {
+        const final = l.tone !== 'info';
+        if (final) lastShown.current = Date.now();
+        setLines((prev) => {
+          const i = prev.findIndex((x) => x.slot === l.slot);
+          if (i < 0) return [l, ...prev].slice(0, maxLines());
+          if (final) return [l, ...prev.filter((_, j) => j !== i)];
+          const copy = [...prev];
+          copy[i] = { ...l, id: prev[i]!.id };
+          return copy;
+        });
+        return;
+      }
+      // Progress lines without a slot replace each other in place: no queue, no hold.
       if (l.tone === 'info') {
         setLines((prev) => (prev[0]?.tone === 'info' && queue.current.length === 0 ? [{ ...l }, ...prev.slice(1)] : [l, ...prev].slice(0, maxLines())));
         return;
@@ -232,11 +288,30 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
       if (!e || seen.has(e.seq)) return;
       seen.add(e.seq);
       const line = lineFor(e);
-      if (line) push?.(line);
+      if (line) push?.({ ...line, seq: e.seq });
     });
+    // Backfill: the newest lines of the log, with their real ages, under anything already shown.
+    const ctrl = new AbortController();
+    void getJson<FeedResponse>(`/api/feed?limit=${BACKFILL}`, ctrl.signal)
+      .then((feed) => {
+        syncClock(feed.now);
+        rememberBetNames(feed.betNames);
+        const back: WireLine[] = [];
+        // Oldest first, so offer.taken teaches the bet's names before its side bets are read.
+        for (const e of [...feed.events].reverse()) {
+          if (seen.has(e.seq)) continue;
+          seen.add(e.seq);
+          const line = lineFor(e);
+          if (line) back.push({ ...line, id: `b${e.seq}`, at: e.ts, seq: e.seq });
+        }
+        if (back.length === 0) return;
+        setLines((prev) => [...prev, ...back].sort((a, b) => b.at - a.at).slice(0, maxLines()));
+      })
+      .catch(() => undefined);
     return () => {
       push = null;
       unsub();
+      ctrl.abort();
       clearTimeout(timer.current);
     };
   }, []);
@@ -258,16 +333,23 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
             <span className="wire-text">
               {l.diff ? (
                 <>
-                  <b className="wire-name">{l.who}</b> <code>{l.diff.key}</code> {l.diff.before && <span className="wire-before num">{l.diff.before}</span>} <span className="wire-arrow">→</span> <b className="wire-after num">{l.diff.after}</b>
+                  <b className="wire-name">{possessive(l.who ?? '')}</b> ENS {l.diff.key === 'odds-record' ? 'record' : l.diff.key}: {l.diff.before && <span className="wire-before num">{l.diff.before}</span>}
+                  {l.diff.before && <span className="wire-arrow"> → </span>}
+                  <b className="wire-after num">{l.diff.after}</b> {l.diff.key === 'odds-record' && <code className="wire-key">{l.diff.key}</code>}
                 </>
               ) : (
                 l.text
               )}
             </span>
             <span className="wire-meta num">
+              {l.who && l.who.includes('.') && (
+                <a href={ensExplorerUrl(l.who)} target="_blank" rel="noreferrer" data-action="open-ens-explorer" aria-label={`Open ${l.who} in the ENS explorer`}>
+                  ENS ↗
+                </a>
+              )}
               {l.txHash && (
-                <a href={`${ETHERSCAN}${l.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open transaction ${l.txHash.slice(0, 10)} on Etherscan`}>
-                  tx {l.txHash.slice(2, 8)}
+                <a href={etherscanTx(l.txHash)} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open transaction ${l.txHash.slice(0, 10)} on Etherscan`}>
+                  tx {l.txHash.slice(0, 6)}…
                 </a>
               )}
               <time dateTime={new Date(l.at).toISOString()} aria-hidden="true">

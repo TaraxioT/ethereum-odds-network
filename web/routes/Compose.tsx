@@ -9,7 +9,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { BoardResponse, FeedInfo, PostOfferRequest, TakeResponse } from '../../core/api';
 import { describeOtherSide, describeQuestion, formatDeadline, formatPrice, TEMPLATES } from '../../core/describe';
 import { nameText } from '../lib/names';
-import { formatUsd, usd } from '../../core/money';
+import { formatUsd, paidOut, usd } from '../../core/money';
 import type { Offer, OfferParams, TemplateId } from '../../core/types';
 import { announce } from '../components/Announcer';
 import { Card, CardAct, CardQ, CardWho, Facts, type FactCell } from '../components/Card';
@@ -204,6 +204,8 @@ export function ComposePage() {
   const series = usePrices(symbols, chartFrom, null, 5_000);
   const question = params ? describeQuestion(params, deadline, now) : '';
   const pot = usd(you + they);
+  // What settlement pays the winner: the pot less the 1% network fee (D70).
+  const wins = paidOut(pot);
   const others = Object.values(people).filter((p) => p.name !== me?.user?.ensName);
   const tpl = TEMPLATES.find((t) => t.id === template);
   const n = template === 'head-to-head' ? 0 : 1;
@@ -225,7 +227,7 @@ export function ComposePage() {
     };
     try {
       const r = await actions.post<{ offer: Offer; swap?: TakeResponse['swap'] }>('/api/offers', req, tx.onProgress, 'Post the offer');
-      announce(`${swapWords(r.swap)}Offer posted: ${question}. You stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}; the winner gets ${formatUsd(pot)}.${challenge ? ` Challenge sent to ${challenge}.` : ''}`);
+      announce(`${swapWords(r.swap)}Offer posted: ${question}. You stake ${formatUsd(usd(you))}, they stake ${formatUsd(usd(they))}; the winner gets ${formatUsd(wins)}.${challenge ? ` Challenge sent to ${challenge}.` : ''}`);
       navigate(`/offer/${r.offer.id}`);
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
@@ -239,7 +241,7 @@ export function ComposePage() {
   const meKind = me?.user?.kind ?? 'person';
   const previewFacts: FactCell[] = [
     { label: 'They stake', value: formatUsd(usd(they)), id: 'stake' },
-    { label: 'They win', value: formatUsd(pot), id: 'win' },
+    { label: 'They win', value: formatUsd(wins), id: 'win' },
     { label: 'Settles in', value: minutesLabel(deadlineMin), tone: 'plain', id: 'settles' },
     { label: 'Pot', value: formatUsd(pot), id: 'pot' },
   ];
@@ -458,7 +460,7 @@ export function ComposePage() {
         </div>
         <Stepper label="They stake" action="their-stake" value={formatUsd(usd(they))} onDown={() => setThey((x) => Math.max(1, x - 1))} onUp={() => setThey((x) => Math.min(100, x + 1))} disabledDown={they <= 1} disabledUp={they >= 100} downLabel={`They stake $${Math.max(1, they - 1)}`} upLabel={`They stake $${Math.min(100, they + 1)}`} />
         <p className="compose-note">
-          The winner gets <b className="num money">{formatUsd(pot)}</b>.
+          The winner gets <b className="num money">{formatUsd(wins)}</b> (the pot less the 1% network fee).
         </p>
       </Step>
 

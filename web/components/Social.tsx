@@ -10,8 +10,10 @@ import { ApiError, postJson } from '../lib/api';
 import { signInHref, useSession } from '../lib/session';
 import { announce } from './Announcer';
 
+/** The stored keys stay the emoji (the API and the demo scenes use them); people see words (D69). */
 export const REACTIONS = ['🔥', '👀', '😬', '🎯'] as const;
-const REACTION_WORD: Record<string, string> = { '🔥': 'fire', '👀': 'eyes', '😬': 'grimace', '🎯': 'bullseye' };
+export const REACTION_WORD: Record<string, string> = { '🔥': 'Hot', '👀': 'Watching', '😬': 'Ouch', '🎯': 'Called it' };
+const word = (r: string) => REACTION_WORD[r] ?? r;
 
 /** `sample` (the design page) announces instead of calling the API. */
 export function FollowButton({ name, following, onChange, sample }: { name: string; following: boolean; onChange?: (r: FollowResponse) => void; sample?: boolean }) {
@@ -76,10 +78,10 @@ export function Reactions({ betId, counts, mine, onChange, sample }: { betId: st
             data-state={pressed ? 'reacted' : 'idle'}
             aria-pressed={pressed}
             disabled={busy !== null || pressed}
-            aria-label={pressed ? `You reacted ${REACTION_WORD[r]} ${r} (${n})` : `React ${REACTION_WORD[r]} ${r} to this bet (${n} so far)`}
+            aria-label={pressed ? `You reacted ${word(r)} (${n})` : `React ${word(r)} to this bet (${n} so far)`}
             onClick={async () => {
               if (sample) {
-                announce(`Sample: reacted ${r} (design page, nothing was sent).`);
+                announce(`Sample: reacted ${word(r).toUpperCase()} (design page, nothing was sent).`);
                 return;
               }
               if (!me?.user) {
@@ -90,7 +92,7 @@ export function Reactions({ betId, counts, mine, onChange, sample }: { betId: st
               setBusy(r);
               try {
                 const res = await postJson<ReactResponse>(`/api/bets/${encodeURIComponent(betId)}/react`, { emoji: r });
-                announce(`Reacted ${r} to ${betId}. ${res.reactions[r] ?? 1} ${r} so far.`);
+                announce(`Reacted ${word(r).toUpperCase()} to ${betId}. ${res.reactions[r] ?? 1} so far.`);
                 onChange?.();
               } catch (err) {
                 announce(`No reaction: ${err instanceof ApiError ? err.message : String(err)}`, 'error');
@@ -99,7 +101,9 @@ export function Reactions({ betId, counts, mine, onChange, sample }: { betId: st
               }
             }}
           >
-            <span aria-hidden="true">{r}</span>
+            <span className="react-word" aria-hidden="true">
+              {word(r)}
+            </span>
             <span className="num">{n}</span>
           </button>
         );
@@ -136,7 +140,7 @@ export function ShareToX({ text, url, label }: { text: string; url: string; labe
 export function shareText(a: { viewer: string | null; offerer: string; taker: string; claim: string; other: string; when: string; offererStake: string; takerStake: string; pot: string }): string {
   if (a.viewer === a.taker) return `I'm betting ${a.other} ${a.when}: stake ${a.takerStake} to win ${a.pot} vs ${a.offerer}`;
   if (a.viewer === a.offerer) return `I'm betting ${a.claim} ${a.when}: stake ${a.offererStake} to win ${a.pot} vs ${a.taker}`;
-  return `${nameText(a.offerer)} vs ${nameText(a.taker)}: ${a.claim} ${a.when}? Side-bet with the crowd`;
+  return `${nameText(a.offerer)} vs ${nameText(a.taker)}: ${a.claim} ${a.when}? Pick a side`;
 }
 
 export function CopyField({ value, label, action, display }: { value: string; label: string; action: string; display?: string }) {

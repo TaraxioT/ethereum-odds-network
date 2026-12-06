@@ -1,16 +1,20 @@
 // useActions(): every write the board makes (post, take, cancel, side bet, claim).
-// Fixtures mode and test-login sessions get their answer straight from the Worker
-// (for test users the Worker sends from their Privy server wallet, gas sponsored).
-// A Privy session in DATA=live gets { sign } back: the embedded wallet sends each
-// step sponsored with no pop-up, and the hash goes to POST /api/tx, whose answer has
-// the same shape as the direct path. Callers never see which path ran; they see
-// TxProgress phases through `onProgress` (decision D50).
+// Fixtures mode answers straight away. In DATA=live a test-login session's write is
+// sent by the Worker from their Privy server wallet, gas sponsored, and the answer
+// is streamed (NDJSON): each real phase of the send as it happens (checking, signing,
+// requesting gas, sent with the user-operation hash, waiting for a block with the
+// transaction hash, confirmed with the block and the gas the sponsor paid), then the
+// result. A Privy session in DATA=live gets { sign } back: the embedded wallet sends
+// each step sponsored with no pop-up and reports its own phases, and the hash goes to
+// POST /api/tx, whose answer has the same shape as the direct path. Callers never see
+// which path ran; they see TxProgress phases through `onProgress` (D50, Plan 08 C).
 
 import { useCallback } from 'react';
 import type { LiveTxResponse, SignRequest } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { postJson } from '../lib/api';
-import type { OnProgress } from './progress';
+import { postTx } from '../lib/ndjson';
+import type { OnProgress, TxProgress } from './progress';
 import { useWallet } from './wallet';
 
 type SignAnswer = { ok: true; sign: SignRequest };
@@ -26,36 +30,35 @@ const hashOf = (v: unknown): Hex | undefined => {
 export function useActions() {
   const { api } = useWallet();
   /**
-   * POST a live write, reporting progress: "preparing" while the Worker plans it, then
-   * each step's phases. `label` names the action in the progress strip ("Take the bet").
+   * POST a write, reporting progress: "preparing" at once, then each real phase the Worker
+   * or the wallet reports. `label` names the action in the progress strip ("Take the bet").
    */
   const post = useCallback(
     async <T,>(url: string, body: unknown, onProgress?: OnProgress, label = 'Sending'): Promise<T> => {
       onProgress?.({ phase: 'preparing', step: 1, total: 1, label });
-      // While the Worker plans (and, for test users, sends) the action.
-      const waiting = setTimeout(() => onProgress?.({ phase: 'sponsoring', step: 1, total: 1, label }), 600);
-      let res: T | SignAnswer;
-      try {
-        res = await postJson<T | SignAnswer>(url, body);
-      } finally {
-        clearTimeout(waiting);
-      }
+      // The Worker's own phases (one user operation, so one step), in our words for the action.
+      let last: TxProgress | null = null;
+      const res = await postTx<T | SignAnswer>(url, body, (p) => {
+        last = { ...p, step: 1, total: 1, label };
+        onProgress?.(last);
+      });
       if (!isSign(res)) {
-        const txHash = hashOf(res);
-        onProgress?.({ phase: 'confirmed', step: 1, total: 1, label, ...(txHash ? { txHash } : {}) });
+        const txHash = hashOf(res) ?? (last as TxProgress | null)?.txHash;
+        // Keep what the confirmed phase carried (block, gas paid) and finish.
+        onProgress?.({ ...((last as TxProgress | null) ?? {}), phase: 'confirmed', step: 1, total: 1, label, ...(txHash ? { txHash } : {}) });
         return res;
       }
       if (!api) throw new Error('your wallet is not ready yet');
       const { sign } = res;
-      let last: { step: number; total: number; label: string } = { step: 1, total: 1, label };
+      let final: TxProgress | null = null;
       const { hash, stepHashes } = await api.send(sign, (p) => {
-        last = p;
-        // The final confirmation comes after the Worker has read the transaction.
-        onProgress?.(p.phase === 'confirmed' && p.step === p.total ? { ...p, phase: 'mining' } : p);
+        if (p.phase === 'confirmed' && p.step === p.total) final = p;
+        onProgress?.(p);
       });
       const swapHash = sign.swap ? stepHashes[0] : undefined;
       const out = await postJson<T & LiveTxResponse>('/api/tx', { action: sign.action, hash, ...(swapHash ? { swapHash, swap: sign.swap } : {}) });
-      onProgress?.({ phase: 'confirmed', step: last.total, total: last.total, label: last.label, txHash: hash });
+      const done = final as TxProgress | null;
+      onProgress?.({ ...(done ?? { step: 1, total: 1, label }), phase: 'confirmed', txHash: hash });
       return out;
     },
     [api],

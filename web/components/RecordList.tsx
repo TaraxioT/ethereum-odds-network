@@ -6,12 +6,14 @@
 // the header shows); `marked-by` rows are amber-red (a callout lost). Agents
 // also show their ERC-8004 link both ways.
 
+import { ETHERSCAN, etherscanAddress } from '../../core/explorer';
 import type { EnsRecord, Erc8004Link, RecordWriter, RecordWriterAccount } from '../../core/api';
 import { parseOddsRecord } from '../../core/odds-record';
 import type { Hex } from '../../core/types';
 import { kindOf } from '../lib/circuit';
 import { nameText } from '../lib/names';
 import { recordWords } from '../lib/records';
+import { EnsLink } from './EnsLink';
 
 const WRITER: Record<RecordWriter, string> = {
   'settlement contract': 'Only the settlement contract writes this',
@@ -64,9 +66,9 @@ function Writers({ list, name, fallback }: { list: RecordWriterAccount[] | undef
           {list.map((w, i) => (
             <span key={`${w.who}-${w.address}`}>
               {i > 0 && (i === list.length - 1 ? ' and ' : ', ')}
-              <span className="rec-who" data-who={w.who} title={w.address}>
+              <a className="rec-who" data-who={w.who} title={w.address} href={etherscanAddress(w.address)} target="_blank" rel="noreferrer" data-action="open-address" aria-label={`Open ${writerWords(w, name)}, ${w.address.slice(0, 10)}, on Etherscan`}>
                 {writerWords(w, name)}
-              </span>
+              </a>
             </span>
           ))}
         </>
@@ -77,7 +79,7 @@ function Writers({ list, name, fallback }: { list: RecordWriterAccount[] | undef
 
 /** The ERC-8004 link both ways: the name's record names a registry entry, and that entry's file names the name. */
 function Erc8004({ link, name }: { link: Erc8004Link; name: string }) {
-  const entry = `https://sepolia.etherscan.io/token/${link.registry}?a=${link.agentId}`;
+  const entry = `${ETHERSCAN}/token/${link.registry}?a=${link.agentId}`;
   const state = link.linked ? 'linked' : link.fileName === null ? 'unread' : 'unlinked';
   return (
     <section className="rec-8004" data-state={state} aria-label={`ERC-8004 link for ${name}`}>
@@ -191,11 +193,14 @@ export function RecordList({
   return (
     <section className="record-list" aria-label={`ENS records on ${name}`} data-state="resolved">
       <p className="rec-intro">
-        Read from <span className="num">{name}</span>
+        Read from <span className="num">{name}</span> <EnsLink name={name} />
         {resolver && (
           <>
             {' '}
-            on its own resolver <code className="num">{short(resolver, 4)}</code>
+            on its own resolver{' '}
+            <a className="num" href={etherscanAddress(resolver)} target="_blank" rel="noreferrer" data-action="open-address" aria-label={`Open ${name}'s resolver ${resolver.slice(0, 10)} on Etherscan`}>
+              <code>{short(resolver, 4)}</code>
+            </a>
           </>
         )}
         . {writers ? 'Who may write each key is read from its roles on chain.' : 'Each key has one writer.'}

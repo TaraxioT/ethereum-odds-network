@@ -14,7 +14,7 @@ import type { JournalEntry } from '../../core/grid';
 import { isPublicEvent } from '../../core/public-events';
 import { nameText } from '../lib/names';
 import type { Bet, Offer, PartyKind } from '../../core/types';
-import { CalloutCard, CalloutRow, ChampionCard, ensWritesFor, kindIn, LiveBetCard, OddsCard, pitchFor, ResultCard, RivalryRow, rivalryKey, thinkingAgents, type CalloutEnd, type Rivalry } from '../components/cards';
+import { CalloutCard, CalloutRow, ChampionCard, ensWritesFor, kindIn, LiveBetCard, OddsCard, pitchFor, repliesByAbout, ResultCard, RivalryRow, rivalryKey, thinkingAgents, type CalloutEnd, type Rivalry } from '../components/cards';
 import { deskStatus, StatusLine } from '../components/Now';
 import { useLive } from '../lib/api';
 import { rememberKinds } from '../lib/circuit';
@@ -187,6 +187,7 @@ export function GridPage() {
   const people: Record<string, PersonSummary> = board.state === 'ready' ? board.value.people : {};
   const g = grid.state === 'ready' ? grid.value : null;
   const thinking = useMemo(() => thinkingAgents(events, now), [events, now]);
+  const replies = useMemo(() => repliesByAbout(events), [events]);
   const tick = now - (now % 5_000);
 
   const { pinned, list, settled, finished, rivalries } = useMemo(() => {
@@ -211,7 +212,7 @@ export function GridPage() {
       key: b.id,
       at: b.startAt,
       kind: kindIn(people, b.offer.offerer.ensName, b.offer.offerer.kind),
-      node: (rez) => <LiveBetCard key={b.id} bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} thinking={thinking} fromCallout={callouts.has(b.offer.id)} compact rez={rez} />,
+      node: (rez) => <LiveBetCard key={b.id} bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} thinking={thinking} fromCallout={callouts.has(b.offer.id)} compact rez={rez} replies={replies.get(b.id) ?? replies.get(b.offer.id)} />,
     }));
 
     // Callouts: a full card only while it has a button (in its window, or open to all). The rest are rows.
@@ -261,7 +262,7 @@ export function GridPage() {
       if (reserved(o.id) || o.status !== 'open') continue;
       const kind = kindIn(people, o.offerer.ensName, o.offerer.kind);
       const pitch = pitchFor(o, journal.values()) ?? null;
-      oddsItems.push({ key: o.id, at: o.createdAt, kind, node: (rez) => <OddsCard key={o.id} offer={o} now={now} people={people} viewer={viewer} pitch={pitch} thinking={thinking.has(o.offerer.ensName)} rez={rez} /> });
+      oddsItems.push({ key: o.id, at: o.createdAt, kind, node: (rez) => <OddsCard key={o.id} offer={o} now={now} people={people} viewer={viewer} pitch={pitch} thinking={thinking.has(o.offerer.ensName)} rez={rez} replies={replies.get(o.id)} /> });
     }
     oddsItems.sort((a, b) => b.at - a.at);
     const list = [...calloutItems, ...oddsItems];
@@ -310,7 +311,7 @@ export function GridPage() {
     return { pinned, list, settled: settled.slice(0, MAX_SETTLED), finished, rivalries };
     // `now` re-renders every second for the countdowns; the lists change every 5 s.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, g, events, tick, viewer, thinking]);
+  }, [board, g, events, tick, viewer, thinking, replies]);
 
   const all = [...pinned, ...list, ...settled];
   // Wait for the minds' state too (callouts, champions), so a callout never first paints as plain odds
@@ -325,7 +326,7 @@ export function GridPage() {
   const showList = list.filter(keep);
   const showSettled = filter === 'callouts' ? [] : settled.filter(keep);
   const liveCount = board.state === 'ready' ? board.value.bets.filter((b) => b.status === 'live').length : 0;
-  const desk = board.state === 'ready' ? deskStatus(board.value, thinking, now) : null;
+  const desk = board.state === 'ready' ? deskStatus(board.value, thinking, now, events) : null;
   const [rowPages, setRowPages] = useState(1);
   const showRows = filter === 'callouts' ? finished.slice(0, rowPages * ROWS_PAGE) : [];
   const showRivalries = filter === 'all' ? rivalries : [];
@@ -341,11 +342,18 @@ export function GridPage() {
             </button>
           ))}
         </div>
-        <span className="live-dot" data-state={status} title={status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Reconnecting'}>
-          <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
-        </span>
       </div>
-      {loaded && desk && <StatusLine status={desk} now={now} />}
+      {loaded && desk && (
+        <StatusLine
+          status={desk}
+          now={now}
+          lead={
+            <span className="live-dot" data-state={status} title={status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Reconnecting'}>
+              <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
+            </span>
+          }
+        />
+      )}
 
       {(board.state === 'loading' || (board.state === 'ready' && !loaded)) && <SkeletonCards n={2} />}
       {board.state === 'error' && <LoadError message={board.message} retry={board.reload} />}

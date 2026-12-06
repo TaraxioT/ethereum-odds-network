@@ -12,12 +12,14 @@ export const userOpEventAbi = parseAbi([
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-/** The user operations in a receipt (sender, success). */
-export function userOps(receipt: Pick<TransactionReceipt, 'logs'>): Array<{ sender: string; success: boolean; userOpHash: string }> {
+/** The user operations in a receipt: who sent each, whether it succeeded, and what its gas cost the paymaster. */
+export function userOps(receipt: Pick<TransactionReceipt, 'logs'>): Array<{ sender: string; success: boolean; userOpHash: string; paymaster: string; actualGasCost: bigint }> {
   return parseEventLogs({ abi: userOpEventAbi, logs: receipt.logs, eventName: 'UserOperationEvent' }).map((l) => ({
     sender: l.args.sender,
     success: l.args.success,
     userOpHash: l.args.userOpHash,
+    paymaster: l.args.paymaster,
+    actualGasCost: l.args.actualGasCost,
   }));
 }
 

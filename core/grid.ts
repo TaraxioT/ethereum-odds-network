@@ -122,4 +122,12 @@ export interface TxProgress {
   userOpHash?: Hex;
   txHash?: Hex;
   error?: string;
+  /** When the phase began (ms, the sender's clock): "SENT · 4s" counts from it. */
+  at?: number;
+  /** confirmed: the block it landed in (decimal string). */
+  blockNumber?: string;
+  /** confirmed: the gas the sponsor paid for the user operation, in wei (UserOperationEvent.actualGasCost). */
+  gasPaid?: string;
+  /** confirmed: the paymaster that paid it. */
+  paymaster?: Hex;
 }

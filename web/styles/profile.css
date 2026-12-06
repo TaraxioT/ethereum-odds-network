@@ -69,7 +69,7 @@
 .state-chip {
   padding: 2px 8px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--r-cell);
   color: var(--text-2);
 }
 
@@ -915,4 +915,80 @@
   .sk {
     animation: none;
   }
+}
+
+/* Back-to-back looks that found nothing to do, folded into one quiet row (Plan 08 B). */
+.routine {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+}
+
+.routine-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 0;
+  border-top: 1px solid var(--line-1);
+  border-bottom: 1px solid var(--line-1);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-13);
+  text-align: left;
+  cursor: pointer;
+}
+
+.routine-row:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.routine-row:focus-visible {
+  outline: 2px solid var(--cta);
+  outline-offset: -2px;
+}
+
+.routine-words {
+  flex: 1;
+  min-width: 0;
+}
+
+.routine-row time {
+  flex: none;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.routine-row i {
+  flex: none;
+  width: 14px;
+  font-style: normal;
+  font-family: var(--font-num);
+  color: var(--cta);
+  text-align: center;
+}
+
+/* "Thinks on GLM-5.3 · low · edge $2.40 · thinking $0.61 · net +$1.10" (Plan 08 F). */
+.profile-thinks {
+  margin: 0;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+
+.profile-thinks b {
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.profile-thinks [data-tone='win'] {
+  color: var(--win);
+}
+
+.profile-thinks [data-tone='loss'] {
+  color: var(--loss);
 }

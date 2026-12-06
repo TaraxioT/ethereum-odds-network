@@ -37,6 +37,9 @@ export class TxSender extends DurableObject<Env> {
         const merged: PolicyOptions = { ...s.opts, ...defined };
         // Children only ever accumulate (a parent keeps paying earlier children it has not retired).
         if (s.opts.children || defined.children) merged.children = [...new Set([...(s.opts.children ?? []), ...(defined.children ?? [])].map((a) => a.toLowerCase() as Hex))];
+        // A department's workers' resolvers only ever accumulate too (D74).
+        if (s.opts.workerResolvers || defined.workerResolvers)
+          merged.workerResolvers = [...new Set([...(s.opts.workerResolvers ?? []), ...(defined.workerResolvers ?? [])].map((a) => a.toLowerCase() as Hex))];
         const rules = policyRules(kind, merged);
         const key = await rulesKey(rules);
         if (key === s.rulesKey && kind === s.kind) return pick(s);

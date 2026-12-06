@@ -14,10 +14,12 @@
 //   register   the subname, leased to the agent (issue.ts)
 //   link       EnsRecordHook.link(agent, resolver, dnsName) (issue.ts)
 //   records    the network's records, in one resolver multicall
-//   grants     setter roles: the agent's own keys to the agent; `settings` to the house agent
+//   grants     setter roles: the agent's own keys to the agent; `settings` to its parent (the desk for a
+//              department, the department for a worker, D74)
 //   agent      the agent's wallet writes its context, endpoints and payment preference
+//   job        a worker's department writes its job on `settings` from the department's own wallet (D74)
 //   sync       EnsRecordHook.sync(agent) writes the first odds-record
-//   revoke     the relayer gives up every role it holds on the resolver (D63)
+//   revoke     the relayer gives up every role it holds on the resolver (D63), always
 //   verify     read back every record through the Universal Resolver, plus role checks by eth_call
 //
 // Labels are the dotted path below the parent (D62): "agent" is the desk agent, "targets.agent" a
@@ -42,9 +44,9 @@ import type { Hex } from '../../core/types';
 import deployment from '../../deployments/sepolia.json';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
-import { agentWallet, sendFrom, signTypedData, type ServerWallet } from '../wallets';
+import { agentWallet, allowWorkerRecords, sendFrom, signTypedData, type ServerWallet } from '../wallets';
 import { labelHash, registryAbi as issueRegistryAbi, resolverAbi as issueResolverAbi, revokeRelayerRoles, runStep } from '../names/issue';
-import { expiryOf, leafOf, parentLabelOf, placeOn } from '../names/tree';
+import { expiryOf, parentLabelOf, placeOn } from '../names/tree';
 import {
   AGENT_DATA_KEYS,
   AGENT_TEXT_KEYS,
@@ -58,6 +60,14 @@ import {
   type RecordSpec,
 } from './records';
 import { HOUSE_LABEL, SPAWN_FUNDING, SPECIALIST_LEASE_S, agentContext, fullName } from './roster';
+import { roleOfLabel } from './jobs';
+
+/** D74: the desk and its departments are permanent: a year's lease, renewed whatever their record. */
+export const PERMANENT_LEASE_S = 365n * 24n * 3600n;
+export const isPermanent = (label: string): boolean => {
+  const r = roleOfLabel(label);
+  return r === 'desk' || r === 'department';
+};
 
 export const IDENTITY_REGISTRY = deployment.erc8004.identityRegistry as Hex;
 export const CHAIN_ID = 11155111;
@@ -102,7 +112,7 @@ const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const resource = (key: string) => BigInt(keccak256(toBytes(key)));
 
-export const PROVISION_STEPS = ['gas', 'fund', 'erc8004', 'resolver', 'role', 'register', 'link', 'records', 'grants', 'agent', 'sync', 'revoke', 'verify'] as const;
+export const PROVISION_STEPS = ['gas', 'fund', 'erc8004', 'resolver', 'role', 'register', 'link', 'records', 'grants', 'agent', 'job', 'sync', 'revoke', 'verify'] as const;
 export type ProvisionStep = (typeof PROVISION_STEPS)[number];
 
 /** What the Agents object stores per agent while provisioning. */
@@ -118,10 +128,12 @@ export interface ProvisionState {
   spawned: boolean;
   /** A child an agent spawned: the thesis its parent wrote, stored as the `thesis` text record. */
   thesis?: string;
-  /** D63: the relayer gives up its roles on this name's resolver at the end of provisioning. */
+  /** D63: kept for stored rows; since the xrp-levels fix the relayer always gives up its roles at the end of issuing. */
   handover?: boolean;
   /** D67: an agent born at an evolution review carries its model ("glm-5.3 · low") as the `agent-model` record. */
   model?: string;
+  /** D74: a worker's job line (formatJob), written by its department on `settings`. */
+  job?: string;
 }
 
 export interface ProvisionResult {
@@ -143,6 +155,7 @@ export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresA
     ...(s.agentId ? { registration: { chainId: CHAIN_ID, registry: IDENTITY_REGISTRY, agentId: BigInt(s.agentId) } } : {}),
     ...(consent ? { consent } : {}),
     ...(s.model ? { model: s.model } : {}),
+    ...(s.job ? { job: s.job } : {}),
     usdc: { chainId: CHAIN_ID, token: SEPOLIA.usdc },
   };
 }
@@ -220,7 +233,7 @@ export async function registryState(env: Env, label: string): Promise<RegistrySt
  * Renew an agent's lease to now + lease, capped at its parent's lease (a child never outlives its parent).
  * The relayer holds ROLE_RENEW in every fleet registry. Null when the cap leaves nothing to extend.
  */
-export async function renewLease(env: Env, label: string, leaseS = SPECIALIST_LEASE_S): Promise<Hex | null> {
+export async function renewLease(env: Env, label: string, leaseS = isPermanent(label) ? PERMANENT_LEASE_S : SPECIALIST_LEASE_S): Promise<Hex | null> {
   const place = await placeOn(env, label);
   if (!place) throw new Error(`${fullName(label)}: a name above it is not registered`);
   const pc = publicClient(env);
@@ -271,7 +284,7 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
     resolver,
     noDrip: true,
     className: 'Agent',
-    leaseSeconds: isHouse ? 365n * 24n * 3600n : SPECIALIST_LEASE_S,
+    leaseSeconds: isPermanent(s.label) ? PERMANENT_LEASE_S : SPECIALIST_LEASE_S,
   };
 
   switch (step) {
@@ -335,9 +348,10 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
         ...AGENT_DATA_KEYS.map((key) => ({ key, bit: ROLE_SET_DATA, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, '0x'] }) })),
       ];
       if (!isHouse) {
-        // Agents share rights: the house agent may edit each specialist's settings.
-        const house = (await agentWallet(env, HOUSE_LABEL)).address;
-        want.push({ key: 'settings', bit: ROLE_SET_TEXT, account: house, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'settings', ''] }) });
+        // Agents share rights (D74): the parent edits its child's settings: the desk a department's, a department
+        // its worker's (the job it writes in the `job` step).
+        const holder = (await agentWallet(env, s.parent ?? HOUSE_LABEL)).address;
+        want.push({ key: 'settings', bit: ROLE_SET_TEXT, account: holder, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'settings', ''] }) });
       }
       const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver!, abi: resolverAbi, functionName: 'roles', args: [resource(w.key), w.account] })));
       const missing = want.filter((w, i) => (have[i]! & w.bit) === 0n);
@@ -357,14 +371,28 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
         resolver,
       };
     }
+    case 'job': {
+      // D74: the department writes the job onto its worker's name, from its own wallet (it holds `settings` there).
+      if (!s.job || !s.parent) return { txs: [] };
+      if (!resolver) throw new Error('no resolver yet');
+      const have = await readRecord(env, name, { kind: 'text', key: 'settings' });
+      if (have === s.job) return { txs: [], resolver };
+      await allowWorkerRecords(env, s.parent, resolver);
+      const dept = await agentWallet(env, s.parent);
+      const txs = (
+        await sendFrom(env, dept, [{ to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'settings', s.job] }), label: `${s.label}:job` }])
+      ).map((t) => t.hash);
+      return { txs, resolver };
+    }
     case 'sync': {
       const rec = await readRecord(env, name, { kind: 'text', key: 'odds-record' });
       if (rec) return { txs: [] };
       return { txs: await relay([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [agent.address] }), label: `${s.label}:sync` }]) };
     }
     case 'revoke': {
+      // D63, always: issuing ends with the relayer holding no role on the name's resolver (xrp-levels.closing was
+      // issued while this step was still gated on a rollout flag, and kept the relayer's roles).
       if (!resolver) throw new Error('no resolver yet');
-      if (!s.handover) return { txs: [], resolver }; // rolled out after the proof name (admin: /admin/fleet/handover)
       return { txs: await revokeRelayerRoles(env, resolver, s.label), resolver };
     }
     case 'verify': {
@@ -398,7 +426,7 @@ export interface VerifyReport {
   records: Array<{ key: string; writer: string; ok: boolean; value: string | null }>;
   /** Consent recovers to the agent's address. */
   consentOk: boolean;
-  /** eth_call simulations of writes from the agent's key (and the house key for `settings`). */
+  /** eth_call simulations of writes from the agent's key (and its parent's key for `settings`). */
   roles: Array<{ who: string; key: string; allowed: boolean; expected: boolean }>;
   oddsRecord: string | null;
   ok: boolean;
@@ -426,17 +454,13 @@ export async function verifyAgent(env: Env, s: ProvisionState, wallet?: ServerWa
   const records = wanted.map((r, i) => ({ key: r.kind === 'addr' ? 'addr(60)' : r.key, writer: r.writer, ok: matches(r, reads[i]!), value: reads[i]! }));
   const consentOk = same(await recoverTypedDataAddress({ ...consentTypedData(name, CHAIN_ID, CHAIN_ID, agent, consent.expiresAt), signature: consent.signature }), agent);
   const resolver = registry.resolver;
-  const house = (await agentWallet(env, HOUSE_LABEL)).address;
   const relayer = relayerAccount(env).address;
   const checks: Array<{ who: string; from: Hex; key: string; expected: boolean }> = [
-    // D63: once handed over, the relayer can write nothing on the name.
-    ...(s.handover
-      ? [
-          { who: 'relayer', from: relayer, key: 'odds-record', expected: false },
-          { who: 'relayer', from: relayer, key: 'agent-context', expected: false },
-          { who: 'relayer', from: relayer, key: 'class', expected: false },
-        ]
-      : []),
+    // D63: once issued, the relayer can write nothing on the name.
+    { who: 'relayer', from: relayer, key: 'odds-record', expected: false },
+    { who: 'relayer', from: relayer, key: 'agent-context', expected: false },
+    { who: 'relayer', from: relayer, key: 'class', expected: false },
+    { who: 'relayer', from: relayer, key: 'settings', expected: false },
     { who: 'agent', from: agent, key: 'agent-context', expected: true },
     { who: 'agent', from: agent, key: 'agent-endpoint[mcp]', expected: true },
     { who: 'agent', from: agent, key: 'odds-record', expected: false },
@@ -445,7 +469,11 @@ export async function verifyAgent(env: Env, s: ProvisionState, wallet?: ServerWa
     { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'odds-record', expected: true },
     { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'agent-context', expected: false },
   ];
-  if (s.label !== HOUSE_LABEL) checks.push({ who: 'desk agent', from: house, key: 'settings', expected: true }, { who: 'desk agent', from: house, key: 'odds-record', expected: false });
+  if (s.label !== HOUSE_LABEL) {
+    const holder = (await agentWallet(env, s.parent ?? HOUSE_LABEL)).address;
+    const who = s.parent && s.parent !== HOUSE_LABEL ? `parent ${fullName(s.parent)}` : 'desk agent';
+    checks.push({ who, from: holder, key: 'settings', expected: true }, { who, from: holder, key: 'odds-record', expected: false });
+  }
   const roles = await Promise.all(checks.map(async (c) => ({ who: c.who, key: c.key, expected: c.expected, allowed: same(resolver, ZERO) ? false : await canWrite(env, resolver, c.from, dns, c.key) })));
   const oddsRecord = await readRecord(env, name, { kind: 'text', key: 'odds-record' });
   return {

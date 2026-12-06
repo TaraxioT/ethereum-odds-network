@@ -123,8 +123,8 @@ export function parseSettings(text: string): AgentSettings | null {
 
 export const SCHEMA_URL = `${NETWORK_ORIGIN}/.well-known/odds-agent-schema.json`;
 
-/** Who writes a record (Enhanced Access Control on the agent's own resolver). */
-export type Writer = 'network' | 'agent';
+/** Who writes a record (Enhanced Access Control on the agent's own resolver). `parent`: a worker's department writes its job (D74). */
+export type Writer = 'network' | 'agent' | 'parent';
 
 export type RecordSpec =
   | { kind: 'text'; key: string; value: string; writer: Writer }
@@ -150,6 +150,8 @@ export interface AgentIdentity {
   usdc: { chainId: number; token: Hex };
   /** D67: its model and effort ("glm-5.3 · low"), for names issued at an evolution review. */
   model?: string;
+  /** D74: a worker's job as its department writes it on `settings` (worker/agents/jobs.ts formatJob). */
+  job?: string;
 }
 
 /** Text keys the agent's own key may edit (and nothing else on its name). */
@@ -174,7 +176,8 @@ export function agentRecords(a: AgentIdentity): RecordSpec[] {
     { kind: 'text', key: 'class', value: 'Agent', writer: 'network' },
     { kind: 'text', key: 'schema', value: SCHEMA_URL, writer: 'network' },
     { kind: 'addr', coinType: 60, value: a.address, writer: 'network' },
-    { kind: 'text', key: 'settings', value: formatSettings(a.settings), writer: 'network' },
+    // D74: a worker's `settings` is its job, written by its department; everyone else's is the network's one-liner.
+    a.job ? { kind: 'text', key: 'settings', value: a.job, writer: 'parent' } : { kind: 'text', key: 'settings', value: formatSettings(a.settings), writer: 'network' },
   ];
   if (a.parent) out.push({ kind: 'text', key: 'parent', value: a.parent, writer: 'network' });
   if (a.thesis) out.push({ kind: 'text', key: 'thesis', value: a.thesis.slice(0, 500), writer: 'network' });
@@ -239,11 +242,11 @@ export function agentSchema(): Record<string, unknown> {
       },
       settings: {
         type: 'string',
-        description: 'The one-line config the fleet\'s evolutionary loop varies: template family, margin kept on each bet, largest pot.',
-        pattern: '^family=[a-z-]+; margin=[\\d.]+%; max pot=\\$\\d+$',
-        examples: ['family=head-to-head; margin=4%; max pot=$20'],
+        description: 'On the desk and its departments: the one-line config (template family, margin, largest pot). On a worker (D74): its job, written by its department, which alone may change it; the worker\'s offer tools read it and refuse anything outside it.',
+        anyOf: [{ pattern: '^family=[a-z-]+; margin=[\\d.]+%; max pot=\\$\\d+$' }, { pattern: '^job=(closes|range|touches|beats); assets=[A-Z/,]+; max=\\$\\d+\\.\\d{2}(; allowance=\\$\\d+\\.\\d{2})?; by=[a-z0-9.-]+$' }],
+        examples: ['family=head-to-head; margin=4%; max pot=$20', 'job=closes; assets=ETH/USD; max=$5.00; allowance=$20.00; by=closing.agent.oddsdesk.eth'],
         'x-ens-record': 'text',
-        'x-writer': 'the network and the house agent',
+        'x-writer': 'the network (desk and departments); the department (its workers)',
       },
     },
   };

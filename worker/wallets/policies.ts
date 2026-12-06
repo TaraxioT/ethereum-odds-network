@@ -11,6 +11,8 @@
 //               register agents on ERC-8004.
 //   agent       specialists and spawned agents: USDC back to the house or its parent only;
 //               ERC-8004; bankrolls for its own children (up to $10, recipients pinned).
+//   house, agent  a department writes its workers' jobs: calls to each worker's resolver, where it holds only the
+//               `settings` key (D74; the resolver's roles are the real fence).
 //   house, agent  thinking payments to the network's operating account (up to $3; D51).
 //   user-agent  people's own agents: USDC only to their owner's embedded wallet.
 //   test-user   automation stand-ins for people: USDC transfers up to the per-bet cap
@@ -41,6 +43,8 @@ export interface PolicyOptions {
   children?: Hex[] | null;
   /** house and agents: the network's operating account, which agents pay for their own thinking (D51). */
   operator?: Hex | null;
+  /** D74, a department: its workers' resolvers, where it writes their jobs (`settings`). Merged, never replaced. */
+  workerResolvers?: Hex[] | null;
 }
 
 export const CAIP2 = `eip155:${SEPOLIA.chainId}`;
@@ -127,6 +131,9 @@ export function policyRules(kind: PolicyKind, opts: PolicyOptions = {}): Rule[] 
         call(TRANSFER_ABI, 'transfer.amount', 'lte', THINKING_CAP.toString()),
       ]),
     );
+  }
+  if ((kind === 'house' || kind === 'agent') && opts.workerResolvers?.length) {
+    rules.push(...both("write its workers' jobs", 'ALLOW', [tx('to', 'in', opts.workerResolvers)]));
   }
   if (kind === 'user-agent' && opts.owner) {
     rules.push(...both("USDC back to the owner's wallet", 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.to', 'eq', opts.owner)]));

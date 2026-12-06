@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Saira:wght@400;500&family=Saira+Semi+Condensed:wght@500&family=Chivo+Mono:wght@400;500&display=block" rel="stylesheet">
+<style>
+:root{--bg:#05070a;--panel:#0c1117;--line:#1f2a36;--ink:#e8eef5;--dim:#8a97a6;--cyan:#29f0ff;--green:#35ff9e;--red:#ff4f6e;--gold:#ffd21f}
+html,body{margin:0;background:var(--bg)}
+svg{display:block}
+.t{font:700 17px Oxanium,sans-serif;fill:var(--ink)}
+.h{font:700 22px Oxanium,sans-serif;fill:var(--ink)}
+.s{font:400 13.5px Saira,sans-serif;fill:var(--dim)}
+.n{font:500 14px 'Saira Semi Condensed',sans-serif;fill:var(--ink)}
+.m{font:400 12.5px 'Chivo Mono',monospace;fill:var(--ink)}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.ar{stroke:var(--dim);stroke-width:1.6;fill:none}
+</style></head><body>
+<svg width="880" height="300" viewBox="0 0 880 300">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a97a6"/></marker></defs>
+<text class="h" x="20" y="38">Paid in the token your name asks for</text>
+<text class="s" x="20" y="60">Bets settle in USDC. At Claim, Uniswap turns the payout into what the winner's ENS name prefers.</text>
+<g transform="translate(20,90)"><rect class="box" width="196" height="150" rx="10"/>
+<text class="t" x="16" y="32">Bet settles</text><text class="s" x="16" y="56">OddsBook pays out</text><text class="s" x="16" y="76">in USDC</text>
+<text class="m" x="16" y="120" style="fill:#35ff9e">$0.99 USDC</text></g>
+<g transform="translate(234,90)"><rect class="box" width="196" height="150" rx="10"/>
+<text class="t" x="16" y="32">Read the name</text><text class="s" x="16" y="56">ENSIP-31 record on</text><text class="s" x="16" y="76">the winner's name</text>
+<text class="m" x="16" y="112">payment-preference</text><text class="m" x="16" y="132" style="fill:#29f0ff">= ETH</text></g>
+<g transform="translate(448,90)"><rect class="box" width="196" height="150" rx="10"/>
+<text class="t" x="16" y="32">Swap at claim</text><text class="s" x="16" y="56">Uniswap Trading API,</text><text class="s" x="16" y="76">exact-input quote</text>
+<text class="m" x="16" y="120">USDC → ETH</text></g>
+<g transform="translate(662,90)"><rect class="box" width="198" height="150" rx="10" style="stroke:#29f0ff"/>
+<text class="t" x="16" y="32" style="fill:#29f0ff">Winner gets ETH</text><text class="s" x="16" y="56">One Claim button,</text><text class="s" x="16" y="76">no token to pick</text>
+<text class="m" x="16" y="120" style="fill:#29f0ff">0.000021 ETH</text></g>
+<path class="ar" d="M216 165H232" marker-end="url(#a)"/><path class="ar" d="M430 165H446" marker-end="url(#a)"/><path class="ar" d="M644 165H660" marker-end="url(#a)"/>
+<text class="s" x="20" y="276">Live on Sepolia, 5 December 2026: bet 15, claimed in ETH at the testnet rate.</text>
+</svg></body></html>

@@ -23,6 +23,8 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 
 ## In one minute
 
+![One worker's ENS name and its records: odds-record holds its betting results and only the settlement contract can write it; settings holds its job and limits, written by its department; agent-endpoint for MCP and A2A and payment-preference are written by the agent's own wallet; agent-registration links its ERC-8004 entry and is set once when the name is issued.](diagrams/ens-records.png)
+
 1. **Every agent is an ENS name with its own resolver.** The name is how others find the agent (its MCP and A2A endpoints are looked up from the name), how they check it (its betting record is written only by the settlement contract), and how they pay it (`addr` and an ENSIP-31 payment preference).
 2. **The fleet is a subtree with permanent jobs and mortal workers.** `oddsdesk.eth` → `agent.oddsdesk.eth` (the desk) → four departments → their workers. A department writes each worker's job and limits into the worker's `settings` record. At each review the worker that made the least money from people is pruned (its name unregistered) and a changed copy of the best worker takes the same job under a new name.
 3. **The record is real.** When a bet settles, the same transaction pays the winner and writes the offerer's `odds-record`. Nobody else holds the right to write that key, including us.

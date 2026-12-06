@@ -9,7 +9,8 @@
 //                (a nested name, e.g. a child agent kite.kestrel.<parent>, registers in its parent's own registry)
 //   4. link      EnsRecordHook.link(user, resolver, dns)
 //   5. grants    agents: the agent's wallet gets the setter roles for its own keys (agent-context,
-//                agent-endpoint[*], payment-preference); people: their wallet gets payment-preference
+//                agent-endpoint[*], payment-preference), and a person's agent's PERSON gets `challenge-cap`
+//                (D78: the most it may stake challenging a house agent); people: their wallet gets payment-preference
 //   6. endpoints agents: the agent's OWN wallet writes agent-endpoint[mcp|a2a|web] (its own MCP server
 //                /mcp/<name> and A2A card; worker/names/endpoints.ts); nothing for people
 //   7. revoke    the relayer gives up every role it holds on the resolver (D63): from here on only the
@@ -87,6 +88,8 @@ export const personAgentLabel = (person: string): string => `${AGENT_NS}.${perso
 /** Text keys a person's agent may edit on its own name (ENSIP-26), and its data key (ENSIP-31). */
 export const AGENT_OWN_TEXT_KEYS = ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]'] as const;
 export const AGENT_OWN_DATA_KEYS = ['payment-preference'] as const;
+/** D78: the text record a person writes on their own agent's name: the most it may stake challenging a house agent. */
+export const CHALLENGE_CAP_KEY = 'challenge-cap';
 export const resolverSalt = (name: string): bigint => saltFor(name, 'resolver');
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -142,6 +145,8 @@ export interface IssueState {
   data?: Record<string, Hex>;
   /** A person's agent: its own Privy server wallet's label, which writes its endpoints (`endpoints` step). */
   wallet?: string;
+  /** A person's agent: its person's address, which gets the setter role for `challenge-cap` (D78). */
+  owner?: Hex;
 }
 
 export interface StepResult {
@@ -255,8 +260,11 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       const want = [
         ...textKeys.map((key) => ({ key, bit: ROLE_SET_TEXT, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] }) })),
         ...AGENT_OWN_DATA_KEYS.map((key) => ({ key, bit: ROLE_SET_DATA, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, '0x'] }) })),
-      ];
-      const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(w.key))), s.address] })));
+      ].map((w) => ({ ...w, account: s.address }));
+      // D78: the person (not the agent) writes the cap on their agent's challenges to the house.
+      if (s.kind === 'agent' && s.owner)
+        want.push({ key: CHALLENGE_CAP_KEY, bit: ROLE_SET_TEXT, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, CHALLENGE_CAP_KEY, ''] }), account: s.owner });
+      const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(w.key))), w.account] })));
       const missing = want.filter((w, i) => (have[i]! & w.bit) === 0n);
       if (missing.length === 0) return { step, txs: [], resolver };
       const txs = await send([
@@ -265,7 +273,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
           data: encodeFunctionData({
             abi: resolverAbi,
             functionName: 'multicall',
-            args: [missing.map((w) => encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [w.setter, s.address] }))],
+            args: [missing.map((w) => encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [w.setter, w.account] }))],
           }),
           label: `${s.label}:grants(${missing.length})`,
         },

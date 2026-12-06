@@ -33,6 +33,8 @@ import type { TokenOwner } from '../tokens/store';
 import { tokens } from '../tokens/routes';
 import { dollars, fairChance, mirror, oddsView, questionParams, quoteStakes, rankOffers, type OddsView } from './odds';
 import { deliver, type Delivery } from '../a2a/deliver';
+import { challengeRefusal, roleOfName } from '../agents/jobs';
+import { CHALLENGE_CAP_KEY } from '../names/issue';
 
 const MINUTE = 60_000;
 /** The contract refuses side bets on bets that can end early. */
@@ -478,6 +480,10 @@ export async function postOffer(env: Env, caller: Caller, input: PostInput): Pro
     to = (await ensAddress(env, challengeTo)) ?? undefined;
     if (!to) throw new ServiceError(400, `${challengeTo} does not resolve to an address`);
     if (to.toLowerCase() === agent.party.address.toLowerCase()) throw new ServiceError(400, "you can't challenge yourself");
+    // D78: a person's own agent challenges a house agent only within the cap its person wrote on its ENS name.
+    const cap = roleOfName(agent.party.ensName) === 'person-agent' ? (await ensText(env, agent.party.ensName, CHALLENGE_CAP_KEY).catch(() => null))?.value ?? null : null;
+    const refused = challengeRefusal(agent.party.ensName, challengeTo, offererStake, cap);
+    if (refused) throw new ServiceError(403, refused);
   }
   const { input: offer } = buildOfferInput(body, now, to);
   return liveSend(env, agent, bookCall('postOffer', encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] })), offer.offererStake, summary);

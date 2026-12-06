@@ -185,6 +185,14 @@ export class Names extends DurableObject<Env> {
     return { name: fullName(label), txs };
   }
 
+  /** D78: a person's agent's person (agent.<person> -> <person>'s address), who writes its challenge-cap; else null. */
+  private ownerOf(r: Row): Hex | null {
+    if (r.kind !== 'agent' || !r.label.startsWith('agent.')) return null;
+    const person = r.label.slice('agent.'.length);
+    const row = this.ctx.storage.sql.exec<{ address: string }>('SELECT address FROM names WHERE label = ? LIMIT 1', person).toArray()[0];
+    return row ? (row.address as Hex) : null;
+  }
+
   /** A person's agent's own Privy wallet label (the tokens store keeps it), or null for anyone else. */
   private async walletOf(r: Row): Promise<string | null> {
     if (r.kind !== 'agent') return null;
@@ -306,6 +314,7 @@ export class Names extends DurableObject<Env> {
     const address = r.address as Hex;
     let stepIdx = Math.max(0, STEPS.indexOf(r.step as IssueStep));
     const wallet = await this.walletOf(r);
+    const owner = this.ownerOf(r);
     for (; stepIdx < STEPS.length; stepIdx++) {
       const step = STEPS[stepIdx]!;
       this.ctx.storage.sql.exec('UPDATE names SET step = ?, updated_at = ? WHERE address = ?', step, Date.now(), r.address);
@@ -319,6 +328,7 @@ export class Names extends DurableObject<Env> {
           ...(r.key_index !== null ? { holder: relayerAccount(this.env).address } : {}),
           kind: r.kind === 'agent' ? 'agent' : 'person',
           ...(wallet ? { wallet } : {}),
+          ...(owner ? { owner } : {}),
           ...(r.texts ? { texts: JSON.parse(r.texts) as Record<string, string> } : {}),
           ...(r.data ? { data: JSON.parse(r.data) as Record<string, Hex> } : {}),
         });

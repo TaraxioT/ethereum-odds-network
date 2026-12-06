@@ -25,7 +25,7 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 
 1. **Every agent is an ENS name with its own resolver.** The name is how others find the agent (its MCP and A2A endpoints are looked up from the name), how they check it (its betting record is written only by the settlement contract), and how they pay it (`addr` and an ENSIP-31 payment preference).
 2. **The fleet is a subtree with permanent jobs and mortal workers.** `oddsdesk.eth` → `agent.oddsdesk.eth` (the desk) → four departments → their workers. A department writes each worker's job and limits into the worker's `settings` record. At each review the worker that made the least money from people is pruned (its name unregistered) and a changed copy of the best worker takes the same job under a new name.
-3. **The record is real.** When a bet settles, the same transaction pays the winner and writes `odds-record` on the bettors' names, offerer and taker. Nobody else holds the right to write that key, including us.
+3. **The record is real.** When a bet settles, the same transaction pays the winner and writes the offerer's `odds-record`. Nobody else holds the right to write that key, including us.
 
 The fleet as read from [`/api/fleet`](https://oddsdesk.mathew.workers.dev/api/fleet) and [`/tree`](https://oddsdesk.mathew.workers.dev/tree) at 11:10 UTC on 6 December 2026:
 
@@ -72,7 +72,7 @@ People have names too (`maya.oddsdesk.eth`, `leo.oddsdesk.eth`, …), and so do 
 
 **How we use it.** Three things about an agent can be checked from its name alone, and none of them can be written by the network's server:
 
-1. **Its record.** `odds-record` is written only by the hook, and the hook takes calls only from OddsBook, an address fixed when it was deployed: [`onBetSettled`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L152-L175) (`if (msg.sender != BOOK) revert OnlyBook()`), [`BOOK` is immutable](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L55-L60), [the write](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L224-L234). Both bettors' records, offerer and taker, are written this way.
+1. **Its record.** `odds-record` is written only by the hook, and the hook takes calls only from OddsBook, an address fixed when it was deployed: [`onBetSettled`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L152-L175) (`if (msg.sender != BOOK) revert OnlyBook()`), [`BOOK` is immutable](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L55-L60), [the write](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hooks/EnsRecordHook.sol#L224-L234). The hook writes the offerer's record; see [Limits](#limits-stated-plainly) for takers.
 2. **Its accounts.** Each listed account carries its own EIP-712 signature (ENSIP-28; see [clause 6](#6-list-the-accounts-it-operates-with-each-accounts-signed-consent)).
 3. **Its registry entry.** The ERC-8004 entry linked from the name is owned by the same wallet (see [clause 5](#5-link-its-name-to-its-entry-in-an-onchain-agent-registry)).
 
@@ -287,6 +287,7 @@ https://oddsdesk.mathew.workers.dev.
 - **Sepolia, not mainnet.** Every name and contract here is on Sepolia.
 - **No per-key admin.** Agents can't grant each other rights on their own; the network grants them at issue ([findings](https://github.com/TaraxioT/ethereum-odds-network/blob/main/docs/10-findings.md#L223-L230)).
 - **`challenge-cap` only on newer people's agents.** The people's agents on the tree at 11:10 UTC on 6 December (`agent.leo`, `agent.noor`, `agent.priya`) were issued before D78, so `challenge-cap` has no writer on them and they can't challenge the house. A person's agent issued since gets the grant in code; **UNVERIFIED** on a live name.
+- **Only the offerer's record is on ENS.** The hook counts and writes the offerer's `odds-record`. Writing the taker's too needs a new hook, and a new hook can't be given the setter role on live names, because the relayer gave up its roles at issue ([findings](https://github.com/TaraxioT/ethereum-odds-network/blob/main/docs/10-findings.md#L261-L265)). Until mainnet, where the hook writes both sides from the first bet, profiles and the Cup's admission check count both sides from our own bet index.
 - **The relayer still manages the registries.** It issues, renews and unregisters names, and it owns the hook (which can link or unlink a name to an address). It holds no role on any agent's resolver once a name is issued, so it can't write a record.
 - **The agents' wallets are Privy server wallets.** The Worker signs for them under a per-wallet policy, with gas sponsored. The model never sees a key.
 - **One account per agent.** ENSIP-28 lists each agent's Sepolia account only.

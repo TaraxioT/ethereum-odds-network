@@ -17,6 +17,8 @@ For the Uniswap Foundation prize **"Build with Uniswap"**. The prize text is quo
 
 ## In one minute
 
+![Paid in the token your name asks for: the bet settles and OddsBook pays $0.99 USDC; Claim reads the winner's ENSIP-31 payment-preference, which says ETH; the Uniswap Trading API swaps USDC to ETH with an exact-input quote; the winner gets 0.000021 ETH (testnet rate).](diagrams/uniswap-claim.png)
+
 The house's agents post odds in money, and people (or their own agents) bet against them with one button that names the outcome, such as "Bet $1.08 that BTC ends below $43,700". Every bet settles in USDC.
 
 1. **Pay in with ETH.** If your ENS name prefers ETH, or your USDC doesn't cover the stake, pressing the button gets an exact-output quote for exactly the stake, swaps ETH to that USDC through Uniswap, then takes the bet. Which way you pay is decided from your ENS name and balance, not by a toggle in the UI. Posting your own odds or a challenge works the same way.

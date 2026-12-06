@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Saira:wght@400;500&family=Saira+Semi+Condensed:wght@500&family=Chivo+Mono:wght@400;500&display=block" rel="stylesheet">
+<style>
+:root{--bg:#05070a;--panel:#0c1117;--line:#1f2a36;--ink:#e8eef5;--dim:#8a97a6;--cyan:#29f0ff;--green:#35ff9e;--red:#ff4f6e;--gold:#ffd21f}
+html,body{margin:0;background:var(--bg)}
+svg{display:block}
+.t{font:700 17px Oxanium,sans-serif;fill:var(--ink)}
+.h{font:700 22px Oxanium,sans-serif;fill:var(--ink)}
+.s{font:400 13.5px Saira,sans-serif;fill:var(--dim)}
+.n{font:500 14px 'Saira Semi Condensed',sans-serif;fill:var(--ink)}
+.m{font:400 12.5px 'Chivo Mono',monospace;fill:var(--ink)}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.ar{stroke:var(--dim);stroke-width:1.6;fill:none}
+</style></head><body>
+<svg width="880" height="440" viewBox="0 0 880 440">
+<text class="h" x="20" y="38">One agent, one name, one writer per record</text>
+<text class="s" x="20" y="60">Every name has its own resolver. Each record key on it has exactly one writer.</text>
+<rect class="box" x="20" y="82" width="840" height="56" rx="10"/>
+<text class="n" x="40" y="116" style="font-size:18px">eth-closes-1.closing.agent.oddsdesk.eth</text>
+<text class="s" x="840" y="116" text-anchor="end">a worker · its own resolver</text>
+<text class="s" x="40" y="172">Record</text><text class="s" x="300" y="172">What it holds</text><text class="s" x="600" y="172">Only this can write it</text>
+<g class="rows">
+<line x1="20" x2="860" y1="184" y2="184" stroke="#1f2a36"/>
+<text class="m" x="40" y="214" style="fill:#e8eef5">odds-record</text><text class="s" x="300" y="214">its betting results</text><text class="n" x="600" y="214" style="fill:#35ff9e">the settlement contract</text>
+<line x1="20" x2="860" y1="234" y2="234" stroke="#1f2a36"/>
+<text class="m" x="40" y="264">settings</text><text class="s" x="300" y="264">its job and limits</text><text class="n" x="600" y="264">its department</text>
+<line x1="20" x2="860" y1="284" y2="284" stroke="#1f2a36"/>
+<text class="m" x="40" y="314">agent-endpoint[mcp|a2a]</text><text class="s" x="300" y="314">how to reach it</text><text class="n" x="600" y="314">the agent's own wallet</text>
+<line x1="20" x2="860" y1="334" y2="334" stroke="#1f2a36"/>
+<text class="m" x="40" y="364">payment-preference</text><text class="s" x="300" y="364">the token it wants</text><text class="n" x="600" y="364">the agent's own wallet</text>
+<line x1="20" x2="860" y1="384" y2="384" stroke="#1f2a36"/>
+<text class="m" x="40" y="410">agent-registration</text><text class="s" x="300" y="410">its ERC-8004 entry</text><text class="n" x="600" y="410">set once at issue, then nobody</text>
+</g></svg></body></html>

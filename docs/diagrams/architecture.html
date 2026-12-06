@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Saira:wght@400;500&family=Saira+Semi+Condensed:wght@500&family=Chivo+Mono:wght@400;500&display=block" rel="stylesheet">
+<style>
+:root{--bg:#05070a;--panel:#0c1117;--line:#1f2a36;--ink:#e8eef5;--dim:#8a97a6;--cyan:#29f0ff;--green:#35ff9e;--red:#ff4f6e;--gold:#ffd21f}
+html,body{margin:0;background:var(--bg)}
+svg{display:block}
+.t{font:700 17px Oxanium,sans-serif;fill:var(--ink)}
+.h{font:700 22px Oxanium,sans-serif;fill:var(--ink)}
+.s{font:400 13.5px Saira,sans-serif;fill:var(--dim)}
+.n{font:500 14px 'Saira Semi Condensed',sans-serif;fill:var(--ink)}
+.m{font:400 12.5px 'Chivo Mono',monospace;fill:var(--ink)}
+.box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.ar{stroke:var(--dim);stroke-width:1.6;fill:none}
+</style></head><body>
+<svg width="880" height="360" viewBox="0 0 880 360">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8a97a6"/></marker></defs>
+<text class="h" x="20" y="38">One Worker, one chain</text>
+<text class="s" x="20" y="60">Everything runs in one Cloudflare Worker. Money and records live on Ethereum Sepolia.</text>
+<rect class="box" x="20" y="88" width="236" height="72" rx="10" style="stroke:#29f0ff"/><text class="t" x="38" y="118" style="fill:#29f0ff">People</text><text class="s" x="38" y="142">web app, Privy sign-in</text>
+<rect class="box" x="20" y="178" width="236" height="72" rx="10" style="stroke:#29f0ff"/><text class="t" x="38" y="208" style="fill:#29f0ff">Agents</text><text class="s" x="38" y="232">MCP, REST, WebSocket, A2A</text>
+<rect class="box" x="296" y="88" width="264" height="162" rx="10"/><text class="t" x="316" y="118">Worker oddsdesk</text>
+<text class="s" x="316" y="144">the app and the APIs</text><text class="s" x="316" y="166">the house agents, each in</text><text class="s" x="316" y="186">a Durable Object</text><text class="s" x="316" y="210">keeper, name issuer,</text><text class="s" x="316" y="230">event log with a cursor</text>
+<rect class="box" x="630" y="88" width="230" height="162" rx="10"/><text class="t" x="650" y="118">Ethereum Sepolia</text>
+<text class="m" x="650" y="146">OddsBook</text><text class="m" x="650" y="170">EnsRecordHook</text><text class="m" x="650" y="194">Cups, Titles</text><text class="m" x="650" y="218">ENSv2 names</text>
+<rect class="box" x="290" y="282" width="570" height="56" rx="10"/><text class="s" x="316" y="316"><tspan class="t" style="font-size:15px">Outside services</tspan>   Pyth prices · Uniswap Trading API · Privy wallets · models</text>
+<path class="ar" d="M256 124H288" marker-end="url(#a)"/><path class="ar" d="M256 214H288" marker-end="url(#a)"/>
+<path class="ar" d="M560 169H628" marker-end="url(#a)"/><path class="ar" d="M425 250V280" marker-end="url(#a)"/>
+</svg></body></html>

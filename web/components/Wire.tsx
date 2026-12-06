@@ -13,7 +13,7 @@
 // action's progress is one line that changes in place (its `slot`); the outcome
 // replaces it and moves to the top (Plan 08 B, C).
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { FeedResponse } from '../../core/api';
 import type { EventEnvelope } from '../../core/events';
 import { describeClaim } from '../../core/describe';
@@ -214,8 +214,8 @@ const isOutcome = (l: WireLine) => l.tone === 'ok' || l.tone === 'error';
 /** Lines read back from the event log on mount. */
 const BACKFILL = 60;
 
-/** `top`: a block shown above the Wire in the desktop rail (the Now block). */
-export function Wire({ top }: { top?: ReactNode } = {}) {
+/** The Wire, the rail's last section (on a phone, a notice above the tab bar). */
+export function Wire() {
   const [lines, setLines] = useState<WireLine[]>([]);
   const queue = useRef<WireLine[]>([]);
   const lastShown = useRef(0);
@@ -318,20 +318,35 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
     };
   }, []);
 
+  // On a phone the Wire is a short notice above the tab bar: shown for a few seconds when a new line arrives.
+  const top = lines[0]?.id;
+  const firstTop = useRef<string | undefined | null>(null);
+  const [fresh, setFresh] = useState(false);
+  useEffect(() => {
+    if (!top) return;
+    if (firstTop.current === null || top.startsWith('b')) {
+      firstTop.current = top;
+      return;
+    }
+    setFresh(true);
+    const t = setTimeout(() => setFresh(false), 5_200);
+    return () => clearTimeout(t);
+  }, [top]);
+
   return (
-    <aside className="wire" aria-label="The Wire: what the network just wrote" data-state={lines.length ? 'on' : 'idle'}>
-      {top}
-      <h2 className="wire-head">The Wire</h2>
-      <ol id={ANNOUNCER_ID} className="wire-lines" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions">
-        {lines.length === 0 && <li className="wire-idle">Quiet. Records, titles, marks and settlements appear here as they are written.</li>}
+    <section className="box box-wire" aria-labelledby="r-wire" data-state={fresh ? 'fresh' : 'idle'}>
+      <h2 id="r-wire">The Wire</h2>
+      <ol id={ANNOUNCER_ID} className="wire-lines" role="log" aria-live="polite" aria-atomic="false" aria-relevant="additions" data-state={lines.length ? 'on' : 'idle'}>
+        {lines.length === 0 && <li className="wire-idle">Quiet. Records, births, prunes and settlements appear here as they are written.</li>}
         {lines.map((l, i) => (
           <li
             key={l.id}
             className="wire-line"
             data-tone={l.tone}
-            data-fresh={i === 0 ? 'true' : undefined}
+            data-fresh={i === 0 && fresh ? 'true' : undefined}
             style={l.who ? ({ ['--who' as string]: circuitColor(l.who, kindOf(l.who)) } as CSSProperties) : undefined}
           >
+            <i aria-hidden="true" />
             <span className="wire-text">
               {l.diff ? (
                 <>
@@ -343,7 +358,10 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
                 l.text
               )}
             </span>
-            <span className="wire-meta num">
+            <span className="wire-meta">
+              <time dateTime={new Date(l.at).toISOString()} aria-hidden="true">
+                {formatAgo(l.at, now)}
+              </time>
               {l.who && l.who.includes('.') && (
                 <a href={ensExplorerUrl(l.who)} target="_blank" rel="noreferrer" data-action="open-ens-explorer" aria-label={`Open ${l.who} in the ENS explorer`}>
                   ENS ↗
@@ -354,13 +372,10 @@ export function Wire({ top }: { top?: ReactNode } = {}) {
                   tx {l.txHash.slice(0, 6)}…
                 </a>
               )}
-              <time dateTime={new Date(l.at).toISOString()} aria-hidden="true">
-                {formatAgo(l.at, now)}
-              </time>
             </span>
           </li>
         ))}
       </ol>
-    </aside>
+    </section>
   );
 }

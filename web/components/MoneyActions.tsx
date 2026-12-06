@@ -5,7 +5,7 @@
 // button is all you see. The buttons keep data-action="back" | "fade" and
 // data-side for the demo scenes; no visible text or label says "fade".
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import type { TakeResponse } from '../../core/api';
 import { formatUsd } from '../../core/money';
@@ -20,7 +20,25 @@ import { announce } from './Announcer';
 import { TxButton, useTxProgress } from './TxButton';
 
 /** "Stake $2 to win $5": takes the whole open amount of an offer, right here. */
-export function TakeInline({ offer, question, tone, onDone, verb = 'Take' }: { offer: Offer; question: string; tone?: 'hostile'; onDone?: (betId: string) => void; /** The button word: Take, Accept. */ verb?: string }) {
+export function TakeInline({
+  offer,
+  question,
+  tone,
+  onDone,
+  verb = 'Take',
+  text,
+  className = 'stake-button',
+}: {
+  offer: Offer;
+  question: string;
+  tone?: 'hostile';
+  onDone?: (betId: string) => void;
+  /** The button word: Take, Accept. */
+  verb?: string;
+  /** v5: the button names the outcome ("Bet $1.36 that ETH breaks out"); the aria-label stays the same. */
+  text?: ReactNode;
+  className?: string;
+}) {
   const { me } = useSession();
   const { post } = useActions();
   const navigate = useNavigate();
@@ -49,8 +67,12 @@ export function TakeInline({ offer, question, tone, onDone, verb = 'Take' }: { o
   }
 
   return (
-    <TxButton progress={tx.progress} action="take" label={label} onClick={take} className="stake-button" tone={tone ?? 'primary'} data={{ offer: offer.id }} heldLabel="Opening the Arena" block>
-      <span className="sb-word">{verb}</span> <b className="num">{formatUsd(q.stake)}</b>
+    <TxButton progress={tx.progress} action="take" label={label} onClick={take} className={className} tone={tone ?? 'primary'} data={{ offer: offer.id }} heldLabel="Opening the Arena" block>
+      {text ?? (
+        <>
+          <span className="sb-word">{verb}</span> <b className="num">{formatUsd(q.stake)}</b>
+        </>
+      )}
     </TxButton>
   );
 }

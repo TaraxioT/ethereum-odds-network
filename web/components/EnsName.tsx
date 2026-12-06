@@ -1,9 +1,9 @@
-// An ENS name, shown as the real name and nothing else: the name's own part
-// ("versus.agent", "eth-wicks.targets.agent", "maya") bright in its owner's
-// identity colour, the shared parent (".oddsdesk.eth") in the quietest text
-// colour. Barlow Semi Condensed, never Michroma (names overflow). Links to the
-// name's profile, followed by a small ↗ to the ENS explorer (D71). A name that
-// is not a link (inside a button or another link) gets no ↗.
+// An ENS name, always in full (D81): the first word of the name's own part in
+// its identity colour ("eth-closes-3"), the rest of its own part quiet
+// (".closing.agent"), the shared parent quietest (".oddsdesk.eth"). Saira Semi
+// Condensed, never the display face. Links to the name's profile, followed by
+// a small ↗ to the ENS explorer (D71). A name that is not a link (inside a
+// button or another link) gets no ↗.
 
 import { Fragment, type CSSProperties } from 'react';
 import { Link } from 'react-router';
@@ -18,6 +18,7 @@ export function EnsName({
   kind,
   plain,
   explorer = link,
+  gone,
 }: {
   name: string;
   link?: boolean;
@@ -26,24 +27,24 @@ export function EnsName({
   plain?: boolean;
   /** The ↗ to the ENS explorer after the name (default: when the name is a link). */
   explorer?: boolean;
+  /** A pruned name: struck through and grey. */
+  gone?: boolean;
 }) {
   const { own, parent } = nameParts(name);
-  const labels = own.split('.');
-  const style = plain ? undefined : ({ ['--name-c' as string]: circuitColor(name, kind ?? kindOf(name)) } as CSSProperties);
+  const [first, ...rest] = own.split('.');
+  const style = plain || gone ? undefined : ({ ['--name-c' as string]: circuitColor(name, kind ?? kindOf(name)) } as CSSProperties);
   const body = (
     <>
-      <span className="ens-label">
-        {labels.map((l, i) => (
-          <Fragment key={i}>
-            {i > 0 && (
-              <>
-                .<wbr />
-              </>
-            )}
-            {l}
-          </Fragment>
-        ))}
-      </span>
+      <span className="ens-label">{first}</span>
+      {rest.length > 0 && (
+        <span className="ens-rest">
+          {rest.map((l, i) => (
+            <Fragment key={i}>
+              <wbr />.{l}
+            </Fragment>
+          ))}
+        </span>
+      )}
       {/* a break opportunity: the parent may drop to its own line, the name is never cut */}
       <wbr />
       {parent && <span className="ens-parent">.{parent}</span>}
@@ -52,12 +53,13 @@ export function EnsName({
     </>
   );
   const desk = own === 'agent' ? 'true' : undefined;
+  const cls = gone ? 'ens ens-gone' : 'ens';
   const shown = !link ? (
-    <span className="ens" title={name} style={style} data-desk={desk}>
+    <span className={cls} title={name} style={style} data-desk={desk}>
       {body}
     </span>
   ) : (
-    <Link className="ens" to={`/${name}`} title={name} aria-label={`Open ${name}'s profile`} data-action="open-profile" style={style} data-desk={desk}>
+    <Link className={cls} to={`/${name}`} title={name} aria-label={`Open ${name}'s profile`} data-action="open-profile" style={style} data-desk={desk}>
       {body}
     </Link>
   );

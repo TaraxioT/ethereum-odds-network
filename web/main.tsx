@@ -5,14 +5,15 @@ import { RouterProvider } from 'react-router/dom';
 import { AppShell } from './AppShell';
 import { SessionProvider } from './lib/session';
 import { WalletProvider } from './live/wallet';
+import { AgentsPage } from './routes/Agents';
 import { BetPage } from './routes/Bet';
 import { ComposePage } from './routes/Compose';
 import { ConnectPage } from './routes/Connect';
 import { ControlPage } from './routes/Control';
+import { CupPage } from './routes/Cup';
 import { AuthorizePage } from './routes/Authorize';
 import { DesignPage } from './routes/Design';
 import { GridPage } from './routes/Grid';
-import { FleetPage } from './routes/Fleet';
 import { HederaPage } from './routes/Hedera';
 import { NotFound } from './routes/NotFound';
 import { ObituaryPage } from './routes/Obituary';
@@ -31,6 +32,7 @@ import './styles/titles.css';
 import './styles/you.css';
 import './styles/tree.css';
 import './styles/control.css';
+import './styles/v5.css';
 
 const router = createBrowserRouter([
   {
@@ -46,7 +48,9 @@ const router = createBrowserRouter([
       { path: 'signin', Component: SignInPage },
       { path: 'titles', Component: TitlesPage },
       { path: 'design', Component: DesignPage },
-      { path: 'fleet', Component: FleetPage },
+      { path: 'cup', Component: CupPage },
+      { path: 'agents', Component: AgentsPage },
+      { path: 'fleet', Component: AgentsPage },
       { path: 'agents/connect', Component: ConnectPage },
       { path: 'hedera', Component: HederaPage },
       { path: 'authorize', Component: AuthorizePage },

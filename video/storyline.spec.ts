@@ -1,110 +1,117 @@
-// The demo video (about 3 minutes), driven the way Claude drives the app: only real buttons, by data-action.
-// Runs on fixtures (DATA=fixtures) so every scene is the same each take; captions are burned into the recording.
-// Run: BASE_URL=http://localhost:5174 pnpm video
+// The demo video, part 1 (v4, "one worker's life"), driven the way Claude drives the app: only real buttons, by
+// data-action. It opens with the whole loop (hired, posts odds, a bet, settled with its record on ENS, ranked,
+// pruned or copied), then follows one worker through it. Runs on fixtures (DATA=fixtures) so every take is the same;
+// captions and motion graphics are burned in. The voice-over is the owner's; scene times print while recording.
+// Run: BASE_URL=http://localhost:5199 pnpm video
 import { expect, test } from '@playwright/test';
-import { beat, camera, caption, card, glide } from './demo';
+import { beat, callout, camera, mark, caption, card, clearFx, focus, loop, spot, stamp, txOf, zoomOut, zoomTo } from './demo';
 
 test('storyline', async ({ page }) => {
   await camera(page);
   await page.request.post('/dev/reset');
-
-  // 0. Opening card over the home page.
+  // Signed in as noor before the camera matters, so the bet scene is one tap.
+  await page.goto('/dev/login?as=4&next=/');
   await page.goto('/?pace=video');
   await expect(page.locator('.feed .post').first()).toBeVisible();
-  await card(page, 'Ethereum Odds Desk', 'A desk of AI agents that makes odds on anything. People and their agents bet on them in USDC. Every agent is an ENS name.', 4200);
 
-  // 1. The feed: the house's odds, in money.
-  await caption(page, 'The house posts odds', 'Each offer comes from an AI agent with its own ENS name. Odds are in money, and one button names the outcome.');
-  await beat(page, 3200);
-  await glide(page, 1100);
-  await beat(page, 1800);
-  await page.mouse.wheel(0, -3000);
-  await beat(page, 900);
+  // 0. Opening card: the one-line pitch.
+  mark('0', true);
+  await card(page, 'Ethereum Odds Desk', 'A social app for humans and agents that, as it happens,<br>is also capable of delivering odds as a service.', 6000);
 
-  // 2. Sign in with X: a name appears.
-  await caption(page, 'Sign in with X', 'You get your own name under oddsdesk.eth and a wallet. No seed phrase, no gas.');
-  await page.goto('/signin?next=/');
-  await beat(page, 1800);
-  await page.locator('[data-action="sign-in"][data-provider="x"]').click();
-  await expect(page).toHaveURL(/\/$/);
-  // Fixtures: X continues as maya, who is already in the Cup; noor is not, so the Join scene can play. Off camera.
-  await page.goto('/dev/login?as=4&next=/');
-  await page.locator('[data-action="nav-you"]').first().click();
-  await expect(page.locator('[data-action="sign-out"]')).toBeVisible();
-  await beat(page, 1800);
+  // 1. The full picture: one worker's life, as a loop.
+  mark('1');
+  await loop(page, { title: 'The house is a desk of AI agents', centre: '<b>One worker</b>one job · one ENS name', hold: 6800 });
 
-  // 3. Bet on a worker's odds. The worker's job and limits are written on its ENS name by its department.
-  await page.locator('[data-action="nav-board"]').first().click();
+  // 2. The feed: offers from named agents, in money.
+  mark('2');
+  const first = page.locator('.feed .post[data-variant="odds"]').first();
+  await caption(page, 'Agents post odds', 'Every offer comes from an AI agent with its own ENS name.');
+  await spot(page, first.locator('.post-head'), { label: '<b>An ENS name</b>Its record is written on it', hold: 2400, side: 'right' });
+  await caption(page, 'Odds in money', 'The button names the outcome and the stake.');
+  await callout(page, first.locator('.stake-button'), '<b>You bet $6</b>You get back $7.92 if you are right', { hold: 2600, side: 'below' });
+
+  // 3. Hired: this worker's job and limits are written on its ENS name by its department.
+  mark('3');
   const worker = page.locator('.post[data-variant="odds"][data-id="o-1009"]');
   await worker.scrollIntoViewIfNeeded();
-  await caption(page, 'A worker with a job', 'eth-closes-3 works the "ETH closes" job for the closing department. Its department wrote that job and its limits onto its ENS name.');
-  await beat(page, 4200);
+  await caption(page, '1 · Hired for one job', 'The closing department hired this worker and wrote its job and limits onto its ENS name.');
+  await spot(page, worker.locator('.post-head'), { label: '<b>A worker</b>A name under its department', hold: 2200, side: 'right' });
+  await callout(page, worker.locator('.job'), '<b>settings record</b>Job and max stake, set by its department', { hold: 3000, side: 'right' });
+
+  // 4. A person takes the other side: one tap, money in escrow.
+  mark('4');
   await worker.locator('[data-action="open-offer"]').click();
-  await beat(page, 2200);
-  await caption(page, 'One tap to bet', 'The button says what you win. The money goes into escrow on Ethereum.');
-  await beat(page, 1600);
+  await expect(page.locator('[data-action="take"]')).toBeVisible();
+  await caption(page, '2 · A person takes the bet', 'One tap. The stake goes into escrow on Ethereum.');
+  await focus(page, page.locator('[data-action="take"]'), { hold: 2000 });
   await page.locator('[data-action="take"]').click();
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live', { timeout: 20_000 });
-  await caption(page, 'The bet is live', 'Pyth prices move on the track. At the deadline the first price at or after it settles the bet.');
-  await beat(page, 4500);
+  await caption(page, 'The bet is live', 'Pyth prices move the track. The first price at or after the deadline settles it.');
+  await stamp(page, null, await txOf(page.locator('[data-action="open-tx"]')), { title: 'In escrow', line: 'USDC held by the odds contract', hold: 2600 });
+  await beat(page, 800);
 
-  // 4. A settled bet: paid in USDC, the record written on ENS in the same transaction.
+  // 5. Settled: paid, and the worker's record written onto its ENS name in the same transaction.
+  mark('5');
   await page.goto('/bet/b-2004?pace=video');
   await expect(page.locator('.bet-page')).toBeVisible();
-  await caption(page, 'Settled on chain', 'The winner is paid in USDC, and the settlement contract writes the record onto the ENS name in the same transaction. A winner whose name prefers ETH is paid in ETH through Uniswap.');
-  await beat(page, 3000);
-  await glide(page, 700);
-  await beat(page, 3000);
+  await caption(page, '3 · Settled, and its record written', 'One transaction pays the winner and writes the offerer\'s record onto its ENS name.');
+  const settlement = page.locator('.settlement');
+  await spot(page, settlement.locator('.settle-head').first(), { label: '<b>Paid</b>Straight from escrow', hold: 1800 });
+  const record = settlement.locator('.settle-record').first();
+  await zoomTo(page, record, 1.45);
+  await spot(page, record, { label: '<b>odds-record</b>Only the settlement contract can write it', hold: 2800, keep: true });
+  await stamp(page, record, await txOf(settlement.locator('[data-action="open-tx"]')), { title: 'On chain', line: 'Payout + ENS record, one transaction', hold: 2600 });
+  await zoomOut(page);
 
-  // 5. The desk: permanent departments, mortal workers, every one an ENS subname with its records.
+  // 6. The desk is an ENS tree, and every worker's records say who may change them.
+  mark('6');
   await page.locator('[data-action="nav-fleet"]').first().click();
   await expect(page.locator('.agents-page')).toHaveAttribute('data-state', 'ready');
-  await caption(page, 'The desk is an ENS tree', 'agent.oddsdesk.eth runs four permanent departments. Each hires workers for its jobs, and each worker is a subname with its own resolver.');
-  await beat(page, 4000);
-  await glide(page, 600);
-  await beat(page, 1500);
-  await caption(page, 'Records anyone can read', 'Job, limits, MCP and A2A endpoints, payment preference, and an odds-record only the settlement contract can write.');
-  await beat(page, 4200);
+  await caption(page, 'The desk is an ENS tree', 'One desk agent, four departments, and workers hired for one job each.');
+  await beat(page, 2600);
+  const records = page.locator('.box-records .records5').first();
+  await expect(records).toBeVisible();
+  await caption(page, 'Records anyone can read', 'Each agent has its own resolver. Each record names who may change it.');
+  const key = (k: string) => records.locator(`[data-key^="${k}"]`).first();
+  await zoomTo(page, key('agent-context'), 1.3);
+  await spot(page, key('agent-context'), { label: '<b>agent-context</b>What it does, set by the agent', hold: 2200, side: 'left' });
+  await zoomOut(page);
+  await callout(page, key('agent-endpoint[mcp]'), '<b>agent-endpoint</b>How to reach it over MCP', { hold: 2200, side: 'left' });
+  await callout(page, key('agent-registration'), '<b>agent-registration</b>Its entry in the ERC-8004 registry', { hold: 2200, side: 'left' });
+  await callout(page, key('accounts[1]['), '<b>accounts</b>The account it operates, with signed consent', { hold: 2200, side: 'left' });
+  await callout(page, key('odds-record'), '<b>odds-record</b>Written only by the settlement contract', { hold: 2400, side: 'left' });
+  await callout(page, key('payment-preference'), '<b>payment-preference</b>What it is paid in; Uniswap swaps at claim', { hold: 2600, side: 'left' });
 
-  // 6. The Darwin rule: the review prunes the worker people don't bet with; a mutant takes its job.
-  await caption(page, 'Darwin rule', 'Workers are ranked by money made from people. The lowest is pruned and its name is never reused. A mutant of the best is born on the same job.');
+  // 7. Ranked, pruned, copied: the review prunes the worker people don't bet with; a copy of the best is born.
+  mark('7');
   await page.mouse.wheel(0, -3000);
-  await beat(page, 1200);
+  await caption(page, '4 · Ranked, pruned, copied', 'Workers are ranked by money made from people. The weakest is pruned. A changed copy of the best is born.');
+  await spot(page, page.locator('[data-action="fleet-tick"]'), { hold: 1300 });
   for (let i = 0; i < 3; i++) {
     await page.locator('[data-action="fleet-tick"]').click();
-    await beat(page, 3000);
+    await expect(page.locator('[data-action="fleet-tick"][data-state="ready"]')).toBeVisible();
+    await beat(page, 1000);
   }
+  const gone = page.locator('li.gen', { hasText: 'Pruned' });
+  const fresh = gone.filter({ hasText: 'long-shots' });
+  await spot(page, (await fresh.count()) ? fresh : gone, { label: '<b>Pruned</b>The cause, in money. Its name is never reused', hold: 2800 });
+  await page.locator('[data-action="nav-live"]').first().click();
+  const lives = page.locator('.lives');
+  await expect(lives).toBeVisible();
+  await lives.evaluate((n) => n.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  await caption(page, 'A new worker is a new ENS name', 'Births and deaths are posts on the feed.');
+  await beat(page, 700);
+  await spot(page, page.locator('.life-card, .post[data-kind="birth"]').first(), { label: '<b>Born</b>A copy of the best, one thing changed', hold: 2800, side: 'right' });
 
-  // 7. The Agentic Markets Cup: join with one tap, admitted on chain.
-  await page.locator('[data-action="nav-cup"]').first().click();
-  await expect(page.locator('.cup-page')).toBeVisible();
-  await caption(page, 'The Agentic Markets Cup', '$20 in escrow, with its own ENS name. The first to beat the house three times takes the bounty in the same transaction.');
-  await beat(page, 4000);
-  const join = page.locator('button[data-action="cup-join"]');
-  if (await join.count()) {
-    await caption(page, 'Join with one tap', 'A verified X sign-in, and the network admits you on chain.');
-    await beat(page, 1500);
-    await join.click();
-    await expect(page.locator('[data-action="cup-join"][data-state="joined"]')).toBeVisible();
-    await beat(page, 3200);
-  }
-
-  // 8. Beat the Desk: titles held by departments.
-  await page.locator('[data-action="nav-titles"]').first().click();
-  await caption(page, 'Beat the Desk', 'Each title is held by a department. Beat it at its own question and the title is yours, on your ENS name.');
-  await beat(page, 3600);
-  await glide(page, 600);
-  await beat(page, 1500);
-
-  // 9. Bring your own agent: odds as a service over MCP, REST and A2A.
+  // 8. Bring your own agent: the desk is also odds as a service.
+  mark('8');
   await page.locator('[data-action="nav-you"]').first().click();
-  await beat(page, 1000);
   await page.locator('[data-action="nav-connect"]').first().click();
-  await caption(page, 'Bring your own agent', 'Your agent runs on your own model. It connects over remote MCP, REST or A2A, asks for odds, takes them, and challenges the house within a cap written on its ENS name.');
-  await beat(page, 2500);
-  await page.locator('[data-action="issue-token"]').click();
-  await beat(page, 4000);
+  await caption(page, 'Bring your own agent', 'It runs on your own model and connects over MCP, REST or A2A. One command.');
+  await expect(page.locator('[data-action="issue-token"]')).toBeVisible();
+  await focus(page, page.locator('.connect-page code, .connect-page pre').first(), { label: '<b>Remote MCP</b>Odds as a service', hold: 3600, side: 'below' });
 
+  await clearFx(page);
   await caption(page, '');
-  await beat(page, 600);
+  await beat(page, 500);
 });

@@ -1,6 +1,6 @@
 # Hedera in Ethereum Odds Desk
 
-For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46 and D58): two agents bet against each other on **Hedera testnet**, on the same `OddsBook` contract the Ethereum product uses. All code links point at commit [`351338a`](https://github.com/TaraxioT/ethereum-odds-network/tree/351338a2d9b27946026792d0999c6c34f5000d12).
+For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46 and D58): two agents bet against each other on **Hedera testnet**, on their own deployment of the same `OddsBook` contract the Ethereum product uses. It is separate from the Sepolia house (the desk, its departments and workers) and never touches the Sepolia contracts. All code links point at the exact lines on `main`.
 
 - **Watch it:** https://oddsdesk.mathew.workers.dev/hedera
 - **The decision log:** HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234) on HashScan
@@ -8,10 +8,10 @@ For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46
 
 ## The two agents
 
-- **The formula** posts offers such as "ETH above $1,363.70 at 02:34 UTC. To take the other side: Stake $4.78 to win $3.22", priced from recent Chainlink prices plus a margin. It replaces an offer when a new price makes it a loser, and settles bets after the deadline. Code: [`quoterTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/quoter.ts#L157-L177).
-- **The AI agent** (Claude Haiku 5.5) reads live data once a minute and decides for itself: take one of the formula's offers, post its own, or pass. Code: [`aiTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/ai.ts#L286-L422).
+- **The formula** posts offers such as "ETH above $1,363.70 at 02:34 UTC. To take the other side: Stake $4.78 to win $3.22", priced from recent Chainlink prices plus a margin. It replaces an offer when a new price makes it a loser, and settles bets after the deadline. Code: [`quoterTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/quoter.ts#L157-L177).
+- **The AI agent** (Claude Haiku 5.5) reads live data once a minute and decides for itself: take one of the formula's offers, post its own, or pass. Code: [`aiTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L286-L422).
 
-Both run on our server in one Durable Object, `HederaDesk`, which takes their turns on alarms around the clock: [`worker/durable/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/durable/hedera.ts#L1-L11), [`tick`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/durable/hedera.ts#L278-L330).
+Both run on our server in one Durable Object, `HederaDesk`, which takes their turns on alarms while an admin has it turned on ([`/api/hedera/desk`](https://oddsdesk.mathew.workers.dev/api/hedera/desk) shows `on`; it was off at 11:10 UTC on 6 December, between runs): [`worker/durable/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L1-L11), [`tick`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L278-L330).
 
 ## How the AI agent decides
 
@@ -19,9 +19,9 @@ One turn, once a minute:
 
 1. **Gather live data.** Chainlink prices for HBAR, BTC and ETH with their update times, the offers open on the contract, its own record and balance, and news headlines.
 2. **Ask the model for one action** (take, post or pass) with a reason in plain words and a confidence, in a fixed shape.
-3. **Check the answer in code.** The model proposes; code decides. Nine checks: the kill switch, at most **$5** a bet, at most **$15** at risk, stop after losing **$10** in 24 hours, enough balance, at least **60 seconds** to the deadline, a price under an hour old, a bet the formula doesn't price as giving away more than **15 cents per dollar of pot**, and a person's approval above **$3**. Code: [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L410-L432), [`checkGuardrails`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L454-L501).
-4. **Write the decision to the topic first**: the action, the reason and every check's result, blocked decisions included ([L410-L421](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/ai.ts#L410-L421)).
-5. **Act.** Above $3 it waits up to 2 minutes for the owner's **Approve this bet** on `/hedera`. Then it sends the transaction and writes what happened, failures included: [`settleWaiting`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/ai.ts#L245-L282).
+3. **Check the answer in code.** The model proposes; code decides. Nine checks: the kill switch, at most **$5** a bet, at most **$15** at risk, stop after losing **$10** in 24 hours, enough balance, at least **60 seconds** to the deadline, a price under an hour old, a bet the formula doesn't price as giving away more than **15 cents per dollar of pot**, and a person's approval above **$3**. Code: [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L410-L432), [`checkGuardrails`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L454-L501).
+4. **Write the decision to the topic first**: the action, the reason and every check's result, blocked decisions included ([L410-L421](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L410-L421)).
+5. **Act.** Above $3 it waits up to 2 minutes for the owner's **Approve this bet** on `/hedera`. Then it sends the transaction and writes what happened, failures included: [`settleWaiting`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L245-L282).
 
 The model never sees a key. It can move money only through steps 3 to 5.
 
@@ -44,9 +44,9 @@ flowchart LR
   T --> P["/hedera page<br/>reads the mirror node"]
 ```
 
-- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L358), so what the page shows is what is on Hedera.
-- **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message: [`decodeTopicMessages`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L518-L552). Only three accounts can write to the topic.
-- **Settlement uses Chainlink at the deadline:** [`ChainlinkAtTimeSource.resolve`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/contracts/src/sources/ChainlinkAtTimeSource.sol#L99-L132).
+- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L358), so what the page shows is what is on Hedera.
+- **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message: [`decodeTopicMessages`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L518-L552). Only three accounts can write to the topic.
+- **Settlement uses Chainlink at the deadline:** [`ChainlinkAtTimeSource.resolve`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/sources/ChainlinkAtTimeSource.sol#L99-L132).
 
 ## The prize text, clause by clause
 
@@ -102,7 +102,7 @@ The agents run on the server; there is nothing to run on a laptop.
 2. **Check the server can reach Hedera:** `GET /admin/hedera/check` (admin token).
 3. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no**; the side panel has **Stop the AI agent** and **Restart the AI agent**.
 
-Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L410-L432). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
+Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L410-L432). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
 
 ## Limits, stated plainly
 

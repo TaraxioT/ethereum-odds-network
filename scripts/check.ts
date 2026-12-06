@@ -266,6 +266,8 @@ interface TxInfo {
   ok: boolean;
   /** The wallet that acted: the user operation's sender when sponsored, else the tx sender. */
   actor: Hex;
+  /** Every user operation in the transaction: Privy's bundler can put several wallets' operations in one. */
+  ops: Array<{ sender: Hex; ok: boolean }>;
   sponsored: boolean;
   paymaster: Hex | null;
   logs: Log[];
@@ -277,6 +279,7 @@ async function txInfo(hash: Hex): Promise<TxInfo> {
   let sponsored = false;
   let paymaster: Hex | null = null;
   let opOk = true;
+  const ops: Array<{ sender: Hex; ok: boolean }> = [];
   for (const l of r.logs) {
     if (!same(l.address, ENTRYPOINT)) continue;
     try {
@@ -286,11 +289,12 @@ async function txInfo(hash: Hex): Promise<TxInfo> {
       // Privy sponsors through its own bundler: no paymaster, and the account is charged 0 gas.
       sponsored = ev.args.paymaster !== '0x0000000000000000000000000000000000000000' || ev.args.actualGasCost === 0n;
       opOk = ev.args.success;
+      ops.push({ sender: ev.args.sender, ok: ev.args.success });
     } catch {
       /* other EntryPoint events */
     }
   }
-  return { hash, ok: r.status === 'success' && opOk, actor, sponsored, paymaster, logs: r.logs, block: r.blockNumber };
+  return { hash, ok: r.status === 'success' && opOk, actor, ops, sponsored, paymaster, logs: r.logs, block: r.blockNumber };
 }
 function decodeLogs(logs: Log[]): Array<{ address: Hex; name: string; args: Record<string, unknown> }> {
   const out: Array<{ address: Hex; name: string; args: Record<string, unknown> }> = [];
@@ -339,9 +343,16 @@ function describeEvent(e: { address: Hex; name: string; args: Record<string, unk
 }
 async function printTx(label: string, hash: Hex, expectActor?: Hex | null): Promise<TxInfo> {
   const t = await txInfo(hash);
+  // A bundle can carry the expected wallet's operation next to others': judge that wallet's own operation.
+  const own = expectActor ? t.ops.find((o) => same(o.sender, expectActor)) : undefined;
+  if (own) {
+    t.actor = own.sender;
+    t.ok = own.ok;
+  }
   console.log(`  ${label}: ${TX(hash)}`);
   check(t.ok, `succeeded (block ${t.block})`);
   console.log(`       sent by ${nameOf(t.actor)} ${t.sponsored ? '(gas sponsored: the wallet paid 0 ETH, Privy\'s bundler paid)' : '(paid its own gas)'}`);
+  if (t.ops.length > 1) console.log(`       bundled with ${t.ops.length - 1} other wallet operation(s) in one transaction: ${t.ops.filter((o) => !same(o.sender, t.actor)).map((o) => nameOf(o.sender)).join(', ')}`);
   if (expectActor) check(same(t.actor, expectActor), `sent from ${nameOf(expectActor)}'s wallet`);
   return t;
 }

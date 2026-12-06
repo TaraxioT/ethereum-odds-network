@@ -11,7 +11,8 @@ App: https://oddsdesk.mathew.workers.dev · Admin page: https://oddsdesk.mathew.
 3. **Board alive:** at least two open offers and one live bet on Odds; the Wire moved in the last minute. If quiet, Poke the desk agent on `/control`.
 4. **Evolution timing:** `/control` → Evolution shows the next review. Reviews run every 15 minutes; an agent under 20 minutes old, or one with live children, is never pruned. Plan scene 5 either just after a review, or press **Review now**.
 5. **Browser:** 1280×800, dark, hard reload (a cached bundle shows old text). Phone shots at 390 wide.
-6. **Sign-in:** test people (maya = `/dev/login?as=1`, leo = `as=2`) act off camera only; never show `/dev/login`. For an on-camera sign-in, the owner signs in with Privy (the domain must be in Privy's allowed list). Plan 06 asked for `ENABLE_TEST_LOGIN=false` in the recorded build; the scenes below need the test people, so keep it on and keep `/dev/*` off camera (owner's call).
+6. **Privy domain:** Privy's allowed domains include `https://oddsdesk.mathew.workers.dev` (the Worker was renamed in D72; the old `odds-network` address still forwards here but is not the one to film).
+7. **Sign-in:** test people (maya = `/dev/login?as=1`, leo = `as=2`) act off camera only; never show `/dev/login`. For an on-camera sign-in, the owner signs in with Privy (the domain must be in Privy's allowed list). Plan 06 asked for `ENABLE_TEST_LOGIN=false` in the recorded build; the scenes below need the test people, so keep it on and keep `/dev/*` off camera (owner's call).
 
 ## Scenes (about 3 minutes)
 

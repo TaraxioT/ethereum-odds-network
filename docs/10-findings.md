@@ -242,3 +242,7 @@ Tested on a throwaway Worker (`rename-test-a7`, one SQLite Durable Object class,
 - `wrangler deploy` with the new `name` and the same `migrations` list updated the renamed Worker (no migration error) and the data was still there.
 - A forwarder at the old name works through a service binding (`env.DESK.fetch(request)`); a plain `fetch` from one Worker to another's `workers.dev` address on the same account fails with error 1042.
 - Privy's bundler can put several wallets' sponsored operations in one transaction: after the rename, `closing.agent`'s `postOffer` and the desk agent's endpoint rewrite landed together in `0xa52536ca…` (two `UserOperationEvent`s, both successful). A transaction's `from` and its last operation's sender are not the only actor; `scripts/check.ts` now judges the expected wallet's own operation.
+
+## Deploying Cups on Sepolia (6 December 2026)
+
+`forge script` estimates gas with pre-EIP-8037 prices, so the first two `DeployCups` broadcasts ran out of gas (limits 3.9M and 9.0M, status 0). With `--gas-estimate-multiplier 2500` it deployed at `0xD3937574BD3660E76226306Ff23CD348cc2B48F4` (block 12280729) using **21,132,210 gas** for about 13.4 KB of runtime code. Deploy new contracts on Sepolia with an explicit large gas limit.

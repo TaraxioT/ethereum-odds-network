@@ -43,8 +43,8 @@
   },
   "cups": {
     "name": "cup.oddsdesk.eth",
-    "contract": null,
-    "block": null,
+    "contract": "0xD3937574BD3660E76226306Ff23CD348cc2B48F4",
+    "block": 12280729,
     "note": "D79: the Cups contract (contracts/script/DeployCups.s.sol). Fill contract and block after the deploy; the Worker's cup routes and indexer stay off while contract is null. Each cup is a name under cup.oddsdesk.eth with its own resolver, issued by POST /admin/cups/launch."
   },
   "titles": {

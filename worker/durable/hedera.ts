@@ -18,6 +18,7 @@ import type { LessonState, PaymentState } from '../../core/hedera';
 import { aiTurn, buyFor, MODEL, settleWaiting, type BuyFair, type Waiting } from '../hedera/ai';
 import { fairOdds, PUBLIC_ORIGIN } from '../hedera/paid';
 import { buy } from '../hedera/x402';
+import { buildPayment } from '../hedera/x402-sign';
 import { hbarBalance, makeActor, short, TopicReader, type Actor, type AgentRole, type TopicStore } from '../hedera/chain';
 import { publish } from '../hedera/hcs';
 import { emptyQuoterMemory, LOW_FUEL_HBAR, quoterTurn, type QuoterMemory } from '../hedera/quoter';
@@ -283,6 +284,7 @@ export class HederaDesk extends DurableObject<Env> {
     return async (offer) => {
       const { data, settlement } = await buy<FairOdds>(`${PUBLIC_ORIGIN}${X402.path}?offer=${offer}`, a.writer, (req) =>
         fairOdds(req, this.env, (p) => this.ctx.waitUntil(p)),
+        buildPayment,
       );
       if (!settlement.transaction) throw new Error('the payment response named no transaction');
       return { data, tx: settlement.transaction };

@@ -10,11 +10,10 @@
 // facilitator pays the network fee. It is built here with the Hedera SDK the Worker already loads, not with
 // `@x402/hedera`, whose second Hedera SDK would have to go through the Worker build too (D86).
 // Spec: https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_hedera.md
-import { hexToBytes } from 'viem';
 import { HEDERA } from '../../core/hedera';
 import { X402 } from '../../core/hedera-judgment';
 export { mirrorTxId } from '../../core/hedera-judgment';
-import { loadSdk, newClient, type Writer } from './hcs';
+import type { Writer } from './hcs';
 
 /** What the seller asks for: one `accepts` entry of a 402 answer (x402 v2 `PaymentRequirements`). */
 export interface PaymentRequirements {
@@ -113,29 +112,6 @@ export function matchesOurPrice(p: PaymentPayload | null): string | null {
 
 // ---- the buyer's side ---------------------------------------------------------------------------
 
-/**
- * Build and sign the payment: a transfer of `amount` tinybars from the buyer to `payTo`, whose transaction
- * id names the fee payer, so the fee payer's signature is still missing. Returns the transaction as Base64.
- */
-export async function buildPayment(buyer: Writer, req: PaymentRequirements): Promise<string> {
-  if (req.asset !== '0.0.0') throw new Error('only HBAR payments are built here');
-  const { AccountId, Hbar, PrivateKey, TransactionId, TransferTransaction } = await loadSdk();
-  const client = await newClient();
-  try {
-    const amount = Hbar.fromTinybars(req.amount);
-    const tx = new TransferTransaction()
-      .addHbarTransfer(AccountId.fromString(buyer.accountId), amount.negated())
-      .addHbarTransfer(AccountId.fromString(req.payTo), amount)
-      .setTransactionId(TransactionId.generate(AccountId.fromString(req.extra.feePayer)))
-      .setTransactionMemo('x402 fair number')
-      .freezeWith(client);
-    await tx.sign(PrivateKey.fromBytesECDSA(hexToBytes(buyer.key)));
-    return bytesToBase64(tx.toBytes());
-  } finally {
-    client.close();
-  }
-}
-
 export function bytesToBase64(b: Uint8Array): string {
   let s = '';
   for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
@@ -178,13 +154,14 @@ export async function verifyAndSettle(payload: PaymentPayload): Promise<Settleme
 /**
  * The buyer's whole round trip against a paid URL: ask, read the price, pay, ask again. Returns the data
  * and the settlement, or throws with the reason. `fetcher` lets the Worker call its own route directly; `build`
- * signs the payment (tests pass a stand-in: the Node build of @hashgraph/sdk is too large for the workerd test pool).
+ * signs the payment: `buildPayment` (x402-sign.ts) in the Worker, a stand-in in tests, which must never load the
+ * Hedera SDK (importing it alongside the other test files crashes the workerd test pool).
  */
 export async function buy<T>(
   url: string,
   buyer: Writer,
-  fetcher: (req: Request) => Promise<Response> = (req) => fetch(req),
-  build: (buyer: Writer, req: PaymentRequirements) => Promise<string> = buildPayment,
+  fetcher: (req: Request) => Promise<Response>,
+  build: (buyer: Writer, req: PaymentRequirements) => Promise<string>,
 ): Promise<{ data: T; settlement: Settlement }> {
   const first = await fetcher(new Request(url));
   if (first.status !== 402) throw new Error(`expected 402 Payment Required, got ${first.status}`);

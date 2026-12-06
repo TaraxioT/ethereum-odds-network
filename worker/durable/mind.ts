@@ -203,8 +203,10 @@ export class AgentMind extends DurableObject<Env> {
   // ---- RPC: lifecycle ---------------------------------------------------------------------------
 
   /** Start (or keep) this agent's mind. Idempotent. */
-  async start(a: { label: string; parent: string | null; family: Family; seed: { thesis: string; changeMyMind: string } | null }): Promise<{ started: boolean }> {
+  async start(a: { label: string; parent: string | null; family: Family; seed: { thesis: string; changeMyMind: string } | null; paused?: boolean }): Promise<{ started: boolean }> {
     if (this.meta('started') === null) {
+      // Hired while every mind is paused (POST /admin/minds/pause-all): born paused until resumed.
+      if (a.paused) this.setMeta('paused', '1');
       const name = `${a.label}.${SEPOLIA.ensParent}`;
       const w = parseWorker(a.label);
       const job = jobOfLabel(a.label);

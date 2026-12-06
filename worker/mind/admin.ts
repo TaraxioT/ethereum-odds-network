@@ -97,9 +97,11 @@ export async function adminMindsAll(req: Request, env: Env, action: 'pause' | 'r
   const denied = await authed(req, env);
   if (denied) return denied;
   if (!isLive(env)) return error(409, 'live only');
+  // Stored first: a mind hired after a pause-all starts paused (until resume-all).
+  await agents(env).setMindsPaused(action === 'pause');
   const roster = (await agents(env).mindRoster()).filter((r) => r.status !== 'pruned');
   const res = await Promise.allSettled(roster.map((r) => (action === 'pause' ? env.MINDS.getByName(r.name).pause() : env.MINDS.getByName(r.name).resume())));
-  return json({ ok: true, count: res.filter((r) => r.status === 'fulfilled').length });
+  return json({ ok: true, count: res.filter((r) => r.status === 'fulfilled').length, pausedAll: action === 'pause' });
 }
 
 /** POST /admin/minds/:name/pause | resume | brain | prune */

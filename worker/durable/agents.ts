@@ -1199,6 +1199,16 @@ export class Agents extends DurableObject<Env> {
     }));
   }
 
+  /** POST /admin/minds/pause-all | resume-all: remembered, so a mind hired later starts paused too. */
+  setMindsPaused(on: boolean): { paused: boolean } {
+    this.setMeta('minds:paused', on ? '1' : '0');
+    return { paused: on };
+  }
+
+  mindsPaused(): boolean {
+    return this.meta('minds:paused') === '1';
+  }
+
   /** Arm each ready agent's mind (once), and stop the minds of pruned agents. */
   private async wakeMinds(): Promise<void> {
     for (const r of this.rows()) {
@@ -1208,7 +1218,7 @@ export class Agents extends DurableObject<Env> {
       if (want === null || this.meta(key) === want) continue;
       try {
         const mind = this.env.MINDS.getByName(fullName(r.label));
-        if (want === 'on') await mind.start({ label: r.label, parent: r.parent ? fullName(r.parent) : null, family: parseSettings(r.settings)!.family, seed: this.mindSeed(r.label) });
+        if (want === 'on') await mind.start({ label: r.label, parent: r.parent ? fullName(r.parent) : null, family: parseSettings(r.settings)!.family, seed: this.mindSeed(r.label), paused: this.mindsPaused() });
         else await mind.retire(r.reason ?? 'pruned');
         this.setMeta(key, want);
       } catch (err) {

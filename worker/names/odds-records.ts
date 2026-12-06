@@ -8,7 +8,7 @@
 // keeps the last value it had.
 
 import { decodeFunctionResult, encodeFunctionData, namehash, parseAbi } from 'viem';
-import { dnsEncode, SEPOLIA } from '../../core/chain';
+import { dnsEncode, CHAIN } from '../../core/chain';
 import { parseOddsRecord } from '../../core/odds-record';
 import type { ProfileRecord } from '../../core/types';
 import { publicClient } from '../live/clients';
@@ -41,7 +41,7 @@ export async function oddsRecordTexts(env: Env, names: string[], now = Date.now(
         contracts: stale.map(
           (n) =>
             ({
-              address: SEPOLIA.universalResolver,
+              address: CHAIN.universalResolver,
               abi: urAbi,
               functionName: 'resolve',
               args: [dnsEncode(n), encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(n), 'odds-record'] })],

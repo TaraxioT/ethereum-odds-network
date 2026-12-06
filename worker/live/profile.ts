@@ -6,7 +6,7 @@
 // the ERC-8004 link both ways (worker/live/writers.ts).
 
 import type { EnsRecord, ProfileResponse } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN, CHAIN_LABEL } from '../../core/chain';
 import { readRecord } from '../agents/ens';
 import { NATIVE, preferenceFromRecord } from '../uniswap';
 import type { Hex } from '../../core/types';
@@ -19,9 +19,9 @@ function within<T>(ms: number, p: Promise<T>): Promise<T | null> {
 }
 
 const paidIn = (raw: Hex): string => {
-  const p = preferenceFromRecord(raw, SEPOLIA.chainId, SEPOLIA.usdc);
+  const p = preferenceFromRecord(raw, CHAIN.chainId, CHAIN.usdc);
   if (p.source === 'default') return raw === '0x' ? 'Not set: paid in USDC' : `Paid in USDC (record ${p.reason})`;
-  return p.token.toLowerCase() === NATIVE ? 'Paid in ETH on Sepolia' : p.token.toLowerCase() === SEPOLIA.usdc.toLowerCase() ? 'Paid in USDC on Sepolia' : `Paid in ${p.token} on Sepolia`;
+  return p.token.toLowerCase() === NATIVE ? `Paid in ETH on ${CHAIN_LABEL}` : p.token.toLowerCase() === CHAIN.usdc.toLowerCase() ? `Paid in USDC on ${CHAIN_LABEL}` : `Paid in ${p.token} on ${CHAIN_LABEL}`;
 };
 
 export async function liveRecords(env: Env, name: string, kind: 'person' | 'agent'): Promise<EnsRecord[]> {

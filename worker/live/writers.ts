@@ -14,10 +14,10 @@
 
 import { decodeFunctionResult, encodeFunctionData, keccak256, namehash, parseAbi, toBytes } from 'viem';
 import type { Erc8004Link, RecordWriterAccount } from '../../core/api';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import { isNetworkOrigin } from '../../core/network';
 import type { Hex } from '../../core/types';
-import deployment from '../../deployments/sepolia.json';
+import { deployment } from '../../core/deployment';
 import { agentRegistrationKey } from '../agents/records';
 import { registrationDoc } from '../agents/routes';
 import { publicClient, relayerAccount } from './clients';
@@ -31,7 +31,7 @@ const SET_TEXT = 1n << 4n;
 const SET_DATA = 1n << 24n;
 const ZERO = /^0x0{40}$/i;
 const IDENTITY_REGISTRY = deployment.erc8004.identityRegistry as Hex;
-const PARENT = SEPOLIA.ensParent;
+const PARENT = CHAIN.ensParent;
 
 /** The name one level up, when it is still under the parent (a nested name); else null. */
 export function nameAbove(name: string): string | null {
@@ -46,7 +46,7 @@ async function addrsAndResolvers(env: Env, names: string[]): Promise<Array<{ add
   const res = (await publicClient(env).multicall({
     allowFailure: true,
     contracts: names.map((n) => ({
-      address: SEPOLIA.universalResolver,
+      address: CHAIN.universalResolver,
       abi: urAbi,
       functionName: 'resolve' as const,
       args: [dnsEncode(n), encodeFunctionData({ abi: recordAbi, functionName: 'addr', args: [namehash(n)] })] as const,
@@ -82,7 +82,7 @@ export async function recordWriters(
   } catch {
     // no relayer key in this environment: leave it out
   }
-  candidates.push({ who: 'hook', address: SEPOLIA.ensRecordHook });
+  candidates.push({ who: 'hook', address: CHAIN.ensRecordHook });
   if (own?.addr) candidates.push({ who: 'self', address: own.addr });
   if (up?.addr) candidates.push({ who: 'parent', address: up.addr });
 
@@ -163,10 +163,10 @@ export async function erc8004Link(env: Env, name: string): Promise<Erc8004Link |
   const node = namehash(name);
   const calls = ids.flatMap((id) => [
     {
-      address: SEPOLIA.universalResolver,
+      address: CHAIN.universalResolver,
       abi: urAbi,
       functionName: 'resolve' as const,
-      args: [dnsEncode(name), encodeFunctionData({ abi: recordAbi, functionName: 'text', args: [node, agentRegistrationKey(SEPOLIA.chainId, IDENTITY_REGISTRY, id)] })] as const,
+      args: [dnsEncode(name), encodeFunctionData({ abi: recordAbi, functionName: 'text', args: [node, agentRegistrationKey(CHAIN.chainId, IDENTITY_REGISTRY, id)] })] as const,
     },
     { address: IDENTITY_REGISTRY, abi: identityAbi, functionName: 'tokenURI' as const, args: [BigInt(id)] as const },
   ]);

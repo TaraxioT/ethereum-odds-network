@@ -17,7 +17,7 @@
 
 import { encodeFunctionData, keccak256, parseEventLogs, parseUnits, toBytes } from 'viem';
 import { cupsAbi, erc20Abi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { CupRule } from '../../core/cup';
 import type { Hex } from '../../core/types';
 import { LIVE_LOG_NAME } from '../durable/event-log';
@@ -60,8 +60,8 @@ export interface Step {
 }
 
 function cupsAddress(): Hex {
-  if (!SEPOLIA.cups) throw new Error('Cups is not deployed: set cups.contract in deployments/sepolia.json');
-  return SEPOLIA.cups;
+  if (!CHAIN.cups) throw new Error('Cups is not deployed: set cups.contract in the deployment file');
+  return CHAIN.cups;
 }
 
 async function relayerOwnsCups(env: Env): Promise<void> {
@@ -76,7 +76,7 @@ const relayerSend = async (env: Env, to: Hex, data: Hex, label: string): Promise
 export async function houseAccounts(env: Env): Promise<Hex[]> {
   const r = await env.EVENT_LOG.getByName(LIVE_LOG_NAME).liveAgentNames();
   if (!r.ok) throw new Error(`agent names: ${r.error}`);
-  const desk = `agent.${SEPOLIA.ensParent}`;
+  const desk = `agent.${CHAIN.ensParent}`;
   return r.value.filter((a) => a.name === desk || a.name.endsWith(`.${desk}`)).map((a) => a.address as Hex);
 }
 
@@ -154,7 +154,7 @@ export async function launchCup(env: Env, req: LaunchRequest): Promise<{ cupId: 
   if (!RULES.includes(rule)) throw new Error(`rule: one of ${RULES.join(', ')}`);
   const steps: Step[] = [];
   const from = req.from ?? 'agent';
-  const launcherName = from === 'agent' ? `agent.${SEPOLIA.ensParent}` : fullName(from);
+  const launcherName = from === 'agent' ? `agent.${CHAIN.ensParent}` : fullName(from);
 
   // 1. The house set, so wins against house offers count from the first block.
   steps.push(await syncHouse(env));
@@ -179,7 +179,7 @@ export async function launchCup(env: Env, req: LaunchRequest): Promise<{ cupId: 
     };
     const wallet = await agentWallet(env, from);
     const sent = await sendFrom(env, wallet, [
-      { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [cups, bounty] }), label: 'cups:approve' },
+      { to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [cups, bounty] }), label: 'cups:approve' },
       { to: cups, data: encodeFunctionData({ abi: cupsAbi, functionName: 'launch', args: [terms] }), label: 'cups:launch' },
     ]);
     const hash = sent.at(-1)!.hash;

@@ -16,7 +16,7 @@ import { createPublicClient, createWalletClient, decodeEventLog, encodeFunctionD
 import { mnemonicToAccount, privateKeyToAccount, type Account } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { erc20Abi, ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
-import { AtTimeKind, SEPOLIA, encodeAtTime, encodeProof, price18 } from '../core/chain';
+import { AtTimeKind, CHAIN, encodeAtTime, encodeProof, price18 } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import { readText } from '../worker/keeper/ens';
 import { HermesClient } from '../worker/keeper/hermes';
@@ -42,7 +42,7 @@ const USDC = 1_000_000n;
 const STAKE = USDC / 2n;
 const TITLE = 'sol-sprint';
 const TITLE_ID = keccak256(toBytes(TITLE));
-const TITLE_NAME = `${TITLE}.${SEPOLIA.titleParent}`;
+const TITLE_NAME = `${TITLE}.${CHAIN.titleParent}`;
 const SOL = feedByLabel('SOL')!.id;
 const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
 
@@ -80,14 +80,14 @@ async function send(step: string, account: Account, to: Hex, data: Hex): Promise
 }
 
 async function approve(account: Account) {
-  const allowance = await pub.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, SEPOLIA.oddsBook] });
+  const allowance = await pub.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, CHAIN.oddsBook] });
   if (allowance >= 10n * USDC) return;
-  await send(`approve ${account.address.slice(0, 8)}`, account, SEPOLIA.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [SEPOLIA.oddsBook, 1_000n * USDC] }));
+  await send(`approve ${account.address.slice(0, 8)}`, account, CHAIN.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [CHAIN.oddsBook, 1_000n * USDC] }));
 }
 
 function offerInput(level: bigint, deadline: bigint, expiresAt: bigint, challengeTo: Hex) {
   return {
-    source: SEPOLIA.atTimeSource,
+    source: CHAIN.atTimeSource,
     params: encodeAtTime('SOL', AtTimeKind.Above, level),
     offererStake: STAKE,
     takerStake: STAKE,
@@ -101,7 +101,7 @@ function offerInput(level: bigint, deadline: bigint, expiresAt: bigint, challeng
 async function idFrom(hash: Hex, event: 'OfferPosted' | 'OfferTaken'): Promise<bigint> {
   const r = await pub.getTransactionReceipt({ hash });
   for (const l of r.logs) {
-    if (l.address.toLowerCase() !== SEPOLIA.oddsBook.toLowerCase()) continue;
+    if (l.address.toLowerCase() !== CHAIN.oddsBook.toLowerCase()) continue;
     try {
       const ev = decodeEventLog({ abi: oddsBookAbi, topics: l.topics as [Hex, ...Hex[]], data: l.data });
       if (ev.eventName === event) return event === 'OfferPosted' ? (ev.args as { offerId: bigint }).offerId : (ev.args as { betId: bigint }).betId;
@@ -122,8 +122,8 @@ async function makeBet(step: string, offerer: Account, taker: Account, level: bi
   const data = titleMatch
     ? encodeFunctionData({ abi: oddsBookAbi, functionName: 'postDirectedOffer', args: [offerInput(level, deadline, expiresAt, taker.address), 0n, TITLE_ID] })
     : encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offerInput(level, deadline, expiresAt, '0x0000000000000000000000000000000000000000')] });
-  const offerId = await idFrom(await send(`${step}: post`, offerer, SEPOLIA.oddsBook, data), 'OfferPosted');
-  const betId = await idFrom(await send(`${step}: take`, taker, SEPOLIA.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, STAKE] })), 'OfferTaken');
+  const offerId = await idFrom(await send(`${step}: post`, offerer, CHAIN.oddsBook, data), 'OfferPosted');
+  const betId = await idFrom(await send(`${step}: take`, taker, CHAIN.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'take', args: [offerId, STAKE] })), 'OfferTaken');
   return { betId, deadline: Number(deadline) };
 }
 
@@ -140,7 +140,7 @@ async function settle(step: string, bet: { betId: bigint; deadline: number }) {
     }
   }
   const proof = encodeProof([], update.data);
-  await send(`${step}: settle`, maya, SEPOLIA.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'settle', args: [bet.betId, proof] }));
+  await send(`${step}: settle`, maya, CHAIN.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'settle', args: [bet.betId, proof] }));
 }
 
 async function ensView(label: string) {
@@ -152,8 +152,8 @@ async function ensView(label: string) {
 async function main() {
   // --bets <A>,<B>: resume with bets already made (posted and taken) by an earlier run.
   const resume = process.argv.includes('--bets') ? process.argv[process.argv.indexOf('--bets') + 1]!.split(',').map((x) => BigInt(x)) : [];
-  const known = async (betId: bigint) => ({ betId, deadline: Number((await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] })).deadline) });
-  const status = await pub.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
+  const known = async (betId: bigint) => ({ betId, deadline: Number((await pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] })).deadline) });
+  const status = await pub.readContract({ address: CHAIN.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
   log(`${TITLE_NAME} before: holder ${status[0]}, expiry ${status[1]}, held ${status[2]}`);
   if (status[2] && resume.length === 0) throw new Error(`${TITLE_NAME} is held; wait for it to lapse first`);
   await approve(maya);
@@ -164,31 +164,31 @@ async function main() {
   const b = resume[1] !== undefined ? await known(resume[1]) : await makeBet('B defended', leo, maya, price18(1_000_000), 180, true);
   const c = resume[2] !== undefined ? await known(resume[2]) : await makeBet('C crowned', leo, maya, price18(1_000_000), 210, true);
 
-  if (resume.length < 1 || (await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [a.betId] })).status === 1) await settle('A won', a);
+  if (resume.length < 1 || (await pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [a.betId] })).status === 1) await settle('A won', a);
   log('after A:', await ensView(TITLE_NAME));
   await settle('B defended', b);
   log('after B:', await ensView(TITLE_NAME), 'leo marked-by:', await readText(pub as never, 'leo.oddsdesk.eth', 'marked-by').catch(() => null));
   await settle('C crowned', c);
   log('after C:', await ensView(TITLE_NAME));
 
-  const t = await pub.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'getTitle', args: [TITLE_ID] });
-  const hall = `${TITLE}-${t.champions}.${SEPOLIA.hallParent}`;
+  const t = await pub.readContract({ address: CHAIN.titles, abi: titlesAbi, functionName: 'getTitle', args: [TITLE_ID] });
+  const hall = `${TITLE}-${t.champions}.${CHAIN.hallParent}`;
   log('hall:', hall, {
     holder: await readText(pub as never, hall, 'holder').catch(() => null),
     citation: await readText(pub as never, hall, 'citation').catch(() => null),
   });
 
   if (!skipLapse) {
-    const [, expiry] = await pub.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
+    const [, expiry] = await pub.readContract({ address: CHAIN.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
     log(`waiting for the lease to lapse at ${new Date(Number(expiry) * 1000).toISOString()}`);
     while ((await now()) < Number(expiry)) await sleep(10_000);
     log('after lapse, before vacate:', await ensView(TITLE_NAME));
-    await send('D lapsed: vacate', maya, SEPOLIA.titles, encodeFunctionData({ abi: titlesAbi, functionName: 'vacate', args: [TITLE_ID] }));
-    const s2 = await pub.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
+    await send('D lapsed: vacate', maya, CHAIN.titles, encodeFunctionData({ abi: titlesAbi, functionName: 'vacate', args: [TITLE_ID] }));
+    const s2 = await pub.readContract({ address: CHAIN.titles, abi: titlesAbi, functionName: 'status', args: [TITLE_ID] });
     log(`${TITLE_NAME} after: holder ${s2[0]}, held ${s2[2]}; through the Universal Resolver:`, await ensView(TITLE_NAME));
   }
 
-  const rec = await pub.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [maya.address] });
+  const rec = await pub.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [maya.address] });
   log('maya odds-record (hook):', rec);
   console.log('\nTRANSACTIONS');
   for (const x of txs) console.log(`${x.step}\t${x.hash}\t${x.gasUsed}`);

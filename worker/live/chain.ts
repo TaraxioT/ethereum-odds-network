@@ -1,11 +1,11 @@
 // The indexer's view of the chain: block number, logs, block times and ENS
 // text records through the Universal Resolver. One interface so tests can use
-// a fake chain; `viemChain` is the real one over SEPOLIA_RPC_URL.
+// a fake chain; `viemChain` is the real one over the chain's RPC secret.
 
 import { BaseError, ContractFunctionRevertedError, createPublicClient, decodeFunctionResult, encodeFunctionData, http, namehash, parseAbi, type Hex } from 'viem';
-import { sepolia } from 'viem/chains';
-import { dnsEncode, SEPOLIA } from '../../core/chain';
-import { DEFAULT_SEPOLIA_RPC } from '../health';
+import { dnsEncode, CHAIN } from '../../core/chain';
+import { viemChain as chain } from '../../core/deployment';
+import { DEFAULT_RPC, chainRpc } from '../rpc';
 import { INDEXED_ADDRESSES, type RawLog } from './decode';
 
 export interface ChainReader {
@@ -22,7 +22,7 @@ const universalResolverAbi = parseAbi(['function resolve(bytes name, bytes data)
 const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
 
 export function viemChain(env: Env): ChainReader {
-  const client = createPublicClient({ chain: sepolia, transport: http(env.SEPOLIA_RPC_URL || DEFAULT_SEPOLIA_RPC, { timeout: 10_000, retryCount: 1 }) });
+  const client = createPublicClient({ chain, transport: http(chainRpc(env) || DEFAULT_RPC, { timeout: 10_000, retryCount: 1 }) });
   const times = new Map<bigint, number>();
   return {
     blockNumber: () => client.getBlockNumber({ cacheTime: 0 }),
@@ -46,7 +46,7 @@ export function viemChain(env: Env): ChainReader {
       try {
         const data = encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(name), key] });
         const [result] = await client.readContract({
-          address: SEPOLIA.universalResolver,
+          address: CHAIN.universalResolver,
           abi: universalResolverAbi,
           functionName: 'resolve',
           args: [dnsEncode(name), data],

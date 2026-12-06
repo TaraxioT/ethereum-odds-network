@@ -6,7 +6,7 @@
 
 import { encodeFunctionData, maxUint256, type Account } from 'viem';
 import { erc20Abi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient, walletClient } from './clients';
 
@@ -53,16 +53,16 @@ export async function sendCalls(env: Env, account: Account, calls: Call[]): Prom
 export async function approvalCalls(env: Env, owner: Hex, amount: bigint): Promise<Call[]> {
   if (amount <= 0n) return [];
   const allowance = await publicClient(env).readContract({
-    address: SEPOLIA.usdc,
+    address: CHAIN.usdc,
     abi: erc20Abi,
     functionName: 'allowance',
-    args: [owner, SEPOLIA.oddsBook],
+    args: [owner, CHAIN.oddsBook],
   });
   if (allowance >= amount) return [];
   return [
     {
-      to: SEPOLIA.usdc,
-      data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [SEPOLIA.oddsBook, maxUint256] }),
+      to: CHAIN.usdc,
+      data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [CHAIN.oddsBook, maxUint256] }),
       label: 'approve',
     },
   ];

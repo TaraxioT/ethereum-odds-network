@@ -1,7 +1,7 @@
 // Composer OfferParams -> OddsBook (source, params), plus the request checks for
 // the live write endpoints. Pure functions: tested in test/live-params.test.ts.
 
-import { AtTimeKind, SEPOLIA, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../../core/chain';
+import { AtTimeKind, CHAIN, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../../core/chain';
 import { feedByLabel, isMarketOpen } from '../../core/feeds';
 import { TEMPLATE_IDS, type Hex, type OfferParams } from '../../core/types';
 
@@ -78,28 +78,28 @@ export function checkOfferParams(raw: unknown): OfferParams {
 export function encodeOfferParams(params: OfferParams): { source: Hex; params: Hex } {
   switch (params.template) {
     case 'head-to-head':
-      return { source: SEPOLIA.headToHeadSource, params: encodeHeadToHead(params.a, params.b) };
+      return { source: CHAIN.headToHeadSource, params: encodeHeadToHead(params.a, params.b) };
     case 'touch':
       return {
-        source: SEPOLIA.touchSource,
+        source: CHAIN.touchSource,
         params: encodeTouch(params.feed, params.direction === 'down' ? TouchKind.TouchBelow : TouchKind.TouchAbove, price18(centsToUsd(params.lineCents))),
       };
     case 'big-move':
-      return { source: SEPOLIA.touchSource, params: encodeTouch(params.feed, TouchKind.MoveEitherPct, BigInt(params.moveBps)) };
+      return { source: CHAIN.touchSource, params: encodeTouch(params.feed, TouchKind.MoveEitherPct, BigInt(params.moveBps)) };
     case 'above-below':
       return {
-        source: SEPOLIA.atTimeSource,
+        source: CHAIN.atTimeSource,
         params: encodeAtTime(params.feed, params.side === 'below' ? AtTimeKind.Below : AtTimeKind.Above, price18(centsToUsd(params.lineCents))),
       };
     case 'range':
       return {
-        source: SEPOLIA.atTimeSource,
+        source: CHAIN.atTimeSource,
         params: encodeAtTime(params.feed, AtTimeKind.Between, price18(centsToUsd(params.lowCents)), price18(centsToUsd(params.highCents))),
       };
     case 'moonshot':
       return params.moveBps !== undefined
-        ? { source: SEPOLIA.atTimeSource, params: encodeAtTime(params.feed, AtTimeKind.UpPct, BigInt(params.moveBps)) }
-        : { source: SEPOLIA.atTimeSource, params: encodeAtTime(params.feed, AtTimeKind.Above, price18(centsToUsd(params.lineCents))) };
+        ? { source: CHAIN.atTimeSource, params: encodeAtTime(params.feed, AtTimeKind.UpPct, BigInt(params.moveBps)) }
+        : { source: CHAIN.atTimeSource, params: encodeAtTime(params.feed, AtTimeKind.Above, price18(centsToUsd(params.lineCents))) };
   }
 }
 

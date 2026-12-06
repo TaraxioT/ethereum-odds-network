@@ -9,7 +9,7 @@
 // namespace at agent.oddsdesk.eth); SALT_GENERATION moves them to the next one, so nothing old is reattached.
 
 import { encodeFunctionData, keccak256, parseAbi, toBytes } from 'viem';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls } from '../live/tx';
@@ -39,7 +39,7 @@ export const CHILD_REGISTRY_ROLES = (() => {
 
 /** Names whose first salt is taken by an earlier contract: the generation to use instead (1 = the plain salt). */
 export const SALT_GENERATION: Record<string, number> = {
-  [`agent.${SEPOLIA.ensParent}`]: 2,
+  [`agent.${CHAIN.ensParent}`]: 2,
 };
 
 /** The VerifiableFactory salt for a name's resolver or subregistry. */
@@ -52,8 +52,8 @@ export const labelHash = (label: string): bigint => BigInt(keccak256(toBytes(lab
 
 /** Labels of `name` below the network's parent, outermost first: "kite.kestrel.<parent>" -> ["kestrel", "kite"]. */
 export function labelsBelowParent(name: string): string[] {
-  const suffix = `.${SEPOLIA.ensParent}`;
-  if (!name.endsWith(suffix)) throw new Error(`${name} is not under ${SEPOLIA.ensParent}`);
+  const suffix = `.${CHAIN.ensParent}`;
+  if (!name.endsWith(suffix)) throw new Error(`${name} is not under ${CHAIN.ensParent}`);
   return name.slice(0, -suffix.length).split('.').reverse();
 }
 
@@ -67,7 +67,7 @@ export const depthOf = (label: string): number => label.split('.').length;
 /** The registry `name` is registered in, walking subregistries down from the network's registry. Throws when a level is missing. */
 export async function registryOf(env: Env, name: string): Promise<Hex> {
   const labels = labelsBelowParent(name);
-  let registry: Hex = SEPOLIA.userRegistry;
+  let registry: Hex = CHAIN.userRegistry;
   for (const label of labels.slice(0, -1)) {
     const sub = await publicClient(env).readContract({ address: registry, abi: treeAbi, functionName: 'getSubregistry', args: [label] });
     if (isZero(sub)) throw new Error(`${label} has no subregistry (or its lease lapsed)`);
@@ -79,7 +79,7 @@ export async function registryOf(env: Env, name: string): Promise<Hex> {
 /** The registry a stored label lives in and its leaf, or null when a level above it is missing. */
 export async function placeOn(env: Env, label: string): Promise<{ leaf: string; registry: Hex } | null> {
   try {
-    return { leaf: leafOf(label), registry: await registryOf(env, `${label}.${SEPOLIA.ensParent}`) };
+    return { leaf: leafOf(label), registry: await registryOf(env, `${label}.${CHAIN.ensParent}`) };
   } catch {
     return null;
   }
@@ -99,7 +99,7 @@ export async function expiryOf(env: Env, name: string): Promise<number> {
 /** The subregistry address `parent` should point to (derived from its name). */
 export async function expectedSubregistry(env: Env, parent: string): Promise<Hex> {
   return publicClient(env).readContract({
-    address: SEPOLIA.verifiableFactory,
+    address: CHAIN.verifiableFactory,
     abi: factoryAbi,
     functionName: 'predictProxyAddress',
     args: [relayerAccount(env).address, saltFor(parent, 'registry')],
@@ -131,8 +131,8 @@ export async function ensureSubregistry(env: Env, parent: string): Promise<{ reg
     const init = encodeFunctionData({ abi: treeAbi, functionName: 'initialize', args: [[{ account: relayer.address, roleBitmap: CHILD_REGISTRY_ROLES }]] });
     const sent = await sendCalls(env, relayer, [
       {
-        to: SEPOLIA.verifiableFactory,
-        data: encodeFunctionData({ abi: factoryAbi, functionName: 'deployProxy', args: [SEPOLIA.userRegistryImpl, saltFor(parent, 'registry'), init] }),
+        to: CHAIN.verifiableFactory,
+        data: encodeFunctionData({ abi: factoryAbi, functionName: 'deployProxy', args: [CHAIN.userRegistryImpl, saltFor(parent, 'registry'), init] }),
         label: `${label}:subregistry`,
       },
     ]);

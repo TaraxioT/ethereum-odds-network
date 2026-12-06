@@ -29,7 +29,7 @@
 
 import { encodeFunctionData, keccak256, parseAbi, toBytes, type Hex as ViemHex } from 'viem';
 import { ensRecordHookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
@@ -76,7 +76,7 @@ const YEAR = 365n * 24n * 3600n;
 export const STEPS = ['resolver', 'role', 'register', 'link', 'grants', 'endpoints', 'revoke', 'gas'] as const;
 export type IssueStep = (typeof STEPS)[number];
 
-export const fullName = (label: string, parent: string = SEPOLIA.ensParent): string => `${label}.${parent}`;
+export const fullName = (label: string, parent: string = CHAIN.ensParent): string => `${label}.${parent}`;
 
 /** Text keys the record hook writes on every name: the betting record and the mark left by a callout's winner. */
 export const HOOK_KEYS = ['odds-record', 'marked-by'] as const;
@@ -170,7 +170,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
 
   const resolver =
     s.resolver ??
-    (await pc.readContract({ address: SEPOLIA.verifiableFactory, abi: factoryAbi, functionName: 'predictProxyAddress', args: [relayer.address, resolverSalt(name)] }));
+    (await pc.readContract({ address: CHAIN.verifiableFactory, abi: factoryAbi, functionName: 'predictProxyAddress', args: [relayer.address, resolverSalt(name)] }));
 
   switch (step) {
     case 'resolver': {
@@ -178,11 +178,11 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       if (code && code !== '0x') return { step, txs: [], resolver };
       const txs = await send([
         {
-          to: SEPOLIA.verifiableFactory,
+          to: CHAIN.verifiableFactory,
           data: encodeFunctionData({
             abi: factoryAbi,
             functionName: 'deployProxy',
-            args: [SEPOLIA.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className ?? (s.kind === 'agent' ? 'Agent' : 'Person'), s.texts ?? {}, s.data ?? {})],
+            args: [CHAIN.permissionedResolverImpl, resolverSalt(name), resolverInitData(relayer.address, name, s.address, s.className ?? (s.kind === 'agent' ? 'Agent' : 'Person'), s.texts ?? {}, s.data ?? {})],
           }),
           label: `${s.label}:resolver`,
         },
@@ -194,12 +194,12 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
     case 'role': {
       const txs: Hex[] = [];
       for (const key of HOOK_KEYS) {
-        const roles = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(key))), SEPOLIA.ensRecordHook] });
+        const roles = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes(key))), CHAIN.ensRecordHook] });
         if ((roles & ROLE_SET_TEXT) !== 0n) continue;
         const setter = encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] });
         txs.push(
           ...(await send([
-            { to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [setter, SEPOLIA.ensRecordHook] }), label: `${s.label}:role:${key}` },
+            { to: resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [setter, CHAIN.ensRecordHook] }), label: `${s.label}:role:${key}` },
           ])),
         );
       }
@@ -210,7 +210,7 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       const leaf = leafOf(s.label);
       const up = parentLabelOf(s.label);
       // A nested name lives in its parent's own subregistry, created on first use.
-      let registry: Hex = SEPOLIA.userRegistry;
+      let registry: Hex = CHAIN.userRegistry;
       if (up) {
         const sub = await ensureSubregistry(env, fullName(up));
         registry = sub.registry;
@@ -248,17 +248,17 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
     }
     case 'link': {
       const txs: Hex[] = [];
-      const [linked] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
+      const [linked] = await pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
       if (!same(linked, resolver))
-        txs.push(...(await send([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` }])));
+        txs.push(...(await send([{ to: CHAIN.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` }])));
       // D84: Cups names winners through the hook it was deployed with (Cups.NAMES is fixed), so a new name is linked
       // there too. That hook no longer gets settlements and holds no role on the new resolver; only its name lookup
       // is used. Best effort: a failure here never blocks issuing.
-      if (SEPOLIA.previousHook) {
+      if (CHAIN.previousHook) {
         try {
-          const [prev] = await pc.readContract({ address: SEPOLIA.previousHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
+          const [prev] = await pc.readContract({ address: CHAIN.previousHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
           if (same(prev, ZERO))
-            txs.push(...(await send([{ to: SEPOLIA.previousHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link-previous` }])));
+            txs.push(...(await send([{ to: CHAIN.previousHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link-previous` }])));
         } catch (err) {
           console.error(JSON.stringify({ msg: 'link on the previous hook failed', name, error: String(err).slice(0, 200) }));
         }

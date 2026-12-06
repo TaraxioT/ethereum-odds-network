@@ -37,8 +37,8 @@ import {
 } from 'viem';
 import { sepolia } from 'viem/chains';
 import { ensRecordHookAbi, erc20Abi, oddsBookAbi, titlesAbi } from '../core/abi';
-import { SEPOLIA, bookFor, dnsEncode } from '../core/chain';
-import deployment from '../deployments/sepolia.json';
+import { CHAIN, bookFor, dnsEncode } from '../core/chain';
+import { deployment } from '../core/deployment';
 import { findByExternalId, findWallet } from '../worker/wallets/send';
 import { agentWalletLabel } from '../worker/wallets/labels';
 
@@ -105,7 +105,7 @@ const ZERO_RE = /^0x0{40}$/i;
 
 async function ur(name: string, data: Hex): Promise<Hex | null> {
   try {
-    const [res] = await pc.readContract({ address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
+    const [res] = await pc.readContract({ address: CHAIN.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
     return res;
   } catch {
     return null;
@@ -129,16 +129,16 @@ async function ensData(name: string, key: string): Promise<Hex | null> {
  * (D57, D62: nested names live in their parent's own registry). Null when a level above it is missing.
  */
 async function placeOf(name: string): Promise<{ registry: Hex; leaf: string } | null> {
-  const suffix = `.${SEPOLIA.ensParent}`;
+  const suffix = `.${CHAIN.ensParent}`;
   if (!name.endsWith(suffix)) return null;
   const labels = name.slice(0, -suffix.length).split('.').reverse();
-  let registry: Hex = SEPOLIA.userRegistry;
+  let registry: Hex = CHAIN.userRegistry;
   for (const l of labels.slice(0, -1)) {
     const sub = await pc.readContract({ address: registry, abi: registryAbi, functionName: 'getSubregistry', args: [l] });
     if (ZERO_RE.test(sub)) {
       // Titles and the Hall keep their own registries (D54, D55).
-      if (labels.length === 2 && l === 'title') registry = SEPOLIA.titleRegistry;
-      else if (labels.length === 2 && l === 'hall') registry = SEPOLIA.hallRegistry;
+      if (labels.length === 2 && l === 'title') registry = CHAIN.titleRegistry;
+      else if (labels.length === 2 && l === 'hall') registry = CHAIN.hallRegistry;
       else return null;
     } else registry = sub;
   }
@@ -172,12 +172,12 @@ async function printWriters(name: string, indent = '  '): Promise<void> {
   if (!resolver) return console.log(`${indent}no resolver`);
   const own = await ensAddr(name);
   const parentName = name.slice(name.indexOf('.') + 1);
-  const parentAddr = parentName.includes('.') && parentName !== SEPOLIA.ensParent ? await ensAddr(parentName) : null;
+  const parentAddr = parentName.includes('.') && parentName !== CHAIN.ensParent ? await ensAddr(parentName) : null;
   const who: Array<{ who: string; addr: Hex }> = [
     { who: 'relayer', addr: RELAYER },
-    { who: 'hook', addr: SEPOLIA.ensRecordHook },
+    { who: 'hook', addr: CHAIN.ensRecordHook },
     // D84: the hook before it should hold nothing on a moved name.
-    ...(SEPOLIA.previousHook ? [{ who: 'old hook', addr: SEPOLIA.previousHook }] : []),
+    ...(CHAIN.previousHook ? [{ who: 'old hook', addr: CHAIN.previousHook }] : []),
     ...(own ? [{ who: 'own wallet', addr: own }] : []),
     // A person's agent's parent is its person, who writes its challenge-cap (D78).
     ...(parentAddr ? [{ who: name.startsWith('agent.') ? `its person (${parentName})` : `parent (${parentName})`, addr: parentAddr }] : []),
@@ -205,10 +205,10 @@ interface Party {
   privyLabel: string | null;
 }
 const PEOPLE: Party[] = [
-  { name: `maya.${SEPOLIA.ensParent}`, kind: 'person', privyLabel: 'test-1' },
-  { name: `leo.${SEPOLIA.ensParent}`, kind: 'person', privyLabel: 'test-2' },
-  { name: `priya.${SEPOLIA.ensParent}`, kind: 'person', privyLabel: 'test-3' },
-  { name: `noor.${SEPOLIA.ensParent}`, kind: 'person', privyLabel: 'test-4' },
+  { name: `maya.${CHAIN.ensParent}`, kind: 'person', privyLabel: 'test-1' },
+  { name: `leo.${CHAIN.ensParent}`, kind: 'person', privyLabel: 'test-2' },
+  { name: `priya.${CHAIN.ensParent}`, kind: 'person', privyLabel: 'test-3' },
+  { name: `noor.${CHAIN.ensParent}`, kind: 'person', privyLabel: 'test-4' },
 ];
 interface FleetAgent {
   name: string;
@@ -220,7 +220,7 @@ interface FleetAgent {
 async function fleet(): Promise<FleetAgent[]> {
   return (await api<{ agents: FleetAgent[] }>('/api/fleet')).agents;
 }
-const agentLabel = (name: string) => name.replace(`.${SEPOLIA.ensParent}`, '');
+const agentLabel = (name: string) => name.replace(`.${CHAIN.ensParent}`, '');
 
 /** address (lowercase) -> ENS name, for every party we know (fleet agents, test people, deployments file). */
 const NAMES = new Map<string, string>();
@@ -243,13 +243,13 @@ async function loadNames(): Promise<void> {
     if (a) NAMES.set(a.toLowerCase(), n);
   }));
   const extra: Record<string, string> = {
-    [SEPOLIA.oddsBook.toLowerCase()]: 'OddsBook v2',
-    [SEPOLIA.legacy.oddsBook.toLowerCase()]: 'OddsBook v1 (legacy)',
-    [SEPOLIA.ensRecordHook.toLowerCase()]: 'EnsRecordHook',
-    [SEPOLIA.usdc.toLowerCase()]: 'USDC',
-    [SEPOLIA.titles.toLowerCase()]: 'Titles',
-    ...(SEPOLIA.previousHook ? { [SEPOLIA.previousHook.toLowerCase()]: 'EnsRecordHook (before D84, offerers only)' } : {}),
-    ...(SEPOLIA.previousTitles ? { [SEPOLIA.previousTitles.toLowerCase()]: 'Titles (before D84)' } : {}),
+    [CHAIN.oddsBook.toLowerCase()]: 'OddsBook v2',
+    [CHAIN.legacy.oddsBook.toLowerCase()]: 'OddsBook v1 (legacy)',
+    [CHAIN.ensRecordHook.toLowerCase()]: 'EnsRecordHook',
+    [CHAIN.usdc.toLowerCase()]: 'USDC',
+    [CHAIN.titles.toLowerCase()]: 'Titles',
+    ...(CHAIN.previousHook ? { [CHAIN.previousHook.toLowerCase()]: 'EnsRecordHook (before D84, offerers only)' } : {}),
+    ...(CHAIN.previousTitles ? { [CHAIN.previousTitles.toLowerCase()]: 'Titles (before D84)' } : {}),
     ['0x09a6f8c0194246c365bb42122e872626460f8a71']: 'sepolia-relayer (keeper, names)',
     ['0xb2b6b516df4b159c0e4eb1d6d7d65a5f2f04c30e']: 'treasury (sepolia-deployer)',
     [ENTRYPOINT.toLowerCase()]: 'EntryPoint (sponsored)',
@@ -321,7 +321,7 @@ function describeEvent(e: { address: Hex; name: string; args: Record<string, unk
   const s = (k: string) => String(a[k]);
   switch (e.name) {
     case 'Transfer':
-      return same(e.address, SEPOLIA.usdc) ? `USDC ${usd(a.value as bigint)} ${nameOf(s('from'))} -> ${nameOf(s('to'))}` : `${e.name}`;
+      return same(e.address, CHAIN.usdc) ? `USDC ${usd(a.value as bigint)} ${nameOf(s('from'))} -> ${nameOf(s('to'))}` : `${e.name}`;
     case 'Approval':
       return `USDC approve ${nameOf(s('owner'))} -> ${nameOf(s('spender'))}`;
     case 'OfferPosted':
@@ -385,7 +385,7 @@ async function cmdAccounts(): Promise<void> {
   const listed = await fleet();
   for (const a of listed) parties.push({ name: a.name, kind: 'agent', privyLabel: agentWalletLabel(agentLabel(a.name)) });
   const active = new Set(listed.filter((a) => a.status !== 'pruned').map((a) => a.name));
-  console.log(`Accounts on Sepolia. USDC ${ADDR(SEPOLIA.usdc)}, OddsBook ${ADDR(SEPOLIA.oddsBook)}\n`);
+  console.log(`Accounts on Sepolia. USDC ${ADDR(CHAIN.usdc)}, OddsBook ${ADDR(CHAIN.oddsBook)}\n`);
   for (const p of parties) {
     const [addr, exp] = await Promise.all([ensAddr(p.name), expiryOf(p.name)]);
     const w = privyCreds && p.privyLabel ? await findByExternalId(privyCreds, p.privyLabel).catch(() => null) : null;
@@ -399,9 +399,9 @@ async function cmdAccounts(): Promise<void> {
     console.log(`  address ${addr}  ${ADDR(addr)}`);
     if (privyCreds) check(!!w && same(w.address, addr), `ENS addr matches Privy wallet "${p.privyLabel}"${w ? ` (${w.id}, policy ${w.policy_ids?.join(',') || 'none'})` : ' (not found in Privy)'}`);
     const [usdc, eth, allowance] = await Promise.all([
-      pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] }),
+      pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] }),
       pc.getBalance({ address: addr }),
-      pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'allowance', args: [addr, SEPOLIA.oddsBook] }),
+      pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'allowance', args: [addr, CHAIN.oddsBook] }),
     ]);
     console.log(`  USDC ${usd(usdc)}   ETH ${Number(formatEther(eth)).toFixed(4)} (not needed: gas is sponsored)   approved to OddsBook ${allowance > 10n ** 12n ? 'unlimited' : usd(allowance)}`);
     if (exp !== null) {
@@ -418,7 +418,7 @@ async function cmdBet(arg?: string): Promise<void> {
   await loadNames();
   let id = arg && arg !== 'latest' ? arg.replace(/^b-/, '') : null;
   if (!id) {
-    const ev = await logs(SEPOLIA.oddsBook, parseAbiItem('event OfferTaken(uint256 indexed offerId, uint256 indexed betId, address indexed taker, uint256 takerAmount, uint256 offererAmount, uint64 startAt, uint64 deadline, uint64 sideCloseAt)'), {}, FROM_V2).catch(() => []);
+    const ev = await logs(CHAIN.oddsBook, parseAbiItem('event OfferTaken(uint256 indexed offerId, uint256 indexed betId, address indexed taker, uint256 takerAmount, uint256 offererAmount, uint64 startAt, uint64 deadline, uint64 sideCloseAt)'), {}, FROM_V2).catch(() => []);
     const last = ev.at(-1) as (Log & { args?: { betId?: bigint } }) | undefined;
     if (!last?.args?.betId) throw new Error('no bets on OddsBook v2 yet; pass an id');
     id = last.args.betId.toString();
@@ -428,14 +428,14 @@ async function cmdBet(arg?: string): Promise<void> {
     offerer: Hex; taker: Hex; offererStake: bigint; takerStake: bigint; status: number; outcome: number; offerId: bigint; deadline: bigint; feeBps: number; sideYes: bigint; sideNo: bigint; sideLeft: bigint;
   };
   const status = ['none', 'live', 'settled', 'refunded'][b.status] ?? String(b.status);
-  console.log(`Bet #${id} on ${same(book, SEPOLIA.oddsBook) ? 'OddsBook v2' : 'OddsBook v1 (legacy)'} ${ADDR(book)}`);
+  console.log(`Bet #${id} on ${same(book, CHAIN.oddsBook) ? 'OddsBook v2' : 'OddsBook v1 (legacy)'} ${ADDR(book)}`);
   console.log(`  page ${PAGE(`/bet/b-${id}`)}`);
   console.log(`  offerer ${nameOf(b.offerer)} stakes ${usd(b.offererStake)};  taker ${nameOf(b.taker)} stakes ${usd(b.takerStake)};  pot ${usd(b.offererStake + b.takerStake)}`);
   console.log(`  deadline ${when(Number(b.deadline))};  status ${status};  fee ${b.feeBps / 100}%`);
   console.log(`  side pool: ${usd(b.sideYes)} backing the offerer, ${usd(b.sideNo)} backing the taker, ${usd(b.sideLeft)} still held`);
 
   // Every transaction that touched this bet, in order.
-  const topicsOf = async (sig: string, idArg: Record<string, unknown>) => logs(book, parseAbiItem(sig), idArg, same(book, SEPOLIA.oddsBook) ? FROM_V2 : FROM_V1);
+  const topicsOf = async (sig: string, idArg: Record<string, unknown>) => logs(book, parseAbiItem(sig), idArg, same(book, CHAIN.oddsBook) ? FROM_V2 : FROM_V1);
   const [posted, taken, sides, settled, refunded] = await Promise.all([
     topicsOf('event OfferPosted(uint256 indexed offerId, address indexed offerer, address indexed source, bytes params, uint256 offererStake, uint256 takerStake, uint64 expiresAt, uint64 deadline, uint64 duration, address challengeTo)', { offerId: b.offerId }).catch(() => []),
     topicsOf('event OfferTaken(uint256 indexed offerId, uint256 indexed betId, address indexed taker, uint256 takerAmount, uint256 offererAmount, uint64 startAt, uint64 deadline, uint64 sideCloseAt)', { betId: BigInt(id) }).catch(() => []),
@@ -510,7 +510,7 @@ interface Mind {
 async function cmdAgent(label?: string): Promise<void> {
   if (!label) throw new Error('usage: check.ts agent <label>, e.g. targets.agent');
   await loadNames();
-  const name = label.endsWith('.eth') ? label : `${label}.${SEPOLIA.ensParent}`;
+  const name = label.endsWith('.eth') ? label : `${label}.${CHAIN.ensParent}`;
   const addr = await ensAddr(name);
   console.log(`${name}  ${ENSAPP(name)}  page ${PAGE(`/${name}`)}`);
   if (!addr) return console.log('  does not resolve (pruned or lapsed)');
@@ -518,7 +518,7 @@ async function cmdAgent(label?: string): Promise<void> {
   const exp = await expiryOf(name);
   if (exp !== null) check(exp * 1000 - Date.now() > 6 * 3_600_000, `lease ends ${when(exp)}`);
   // A person's agent (agent.<person>.<parent>) has a Privy wallet labelled user-agent-<n>; fleet agents have agent-<leaf>.
-  const personsAgent = name.startsWith('agent.') && name !== `agent.${SEPOLIA.ensParent}`;
+  const personsAgent = name.startsWith('agent.') && name !== `agent.${CHAIN.ensParent}`;
   if (privyCreds && personsAgent) {
     const w = await findWallet(privyCreds, (x) => same(x.address, addr)).catch(() => null);
     check(!!w && /^user-agent-\d+$/.test(w.external_id ?? ''), `ENS addr = Privy wallet ${w?.external_id ?? 'user-agent-<n> (not found)'}${w ? ` (${w.id})` : ''}`);
@@ -535,7 +535,7 @@ async function cmdAgent(label?: string): Promise<void> {
     console.log(`  ${key.padEnd(20)} ${v ? JSON.stringify(v.length > 110 ? `${v.slice(0, 110)}…` : v) : '(empty)'}`);
   }
   const pref = await ensData(name, 'payment-preference');
-  console.log(`  ${'payment-preference'.padEnd(20)} ${pref && pref !== '0x' ? (pref.toLowerCase().includes(SEPOLIA.usdc.slice(2).toLowerCase()) ? 'USDC on Sepolia' : pref) : '(empty)'}`);
+  console.log(`  ${'payment-preference'.padEnd(20)} ${pref && pref !== '0x' ? (pref.toLowerCase().includes(CHAIN.usdc.slice(2).toLowerCase()) ? 'USDC on Sepolia' : pref) : '(empty)'}`);
   // ENSIP-28 (data records): the account list, and a consent record signed by that account.
   const accts = await ensData(name, 'accounts[11155111]');
   const consent = await ensData(name, `accounts[11155111][${addr.toLowerCase()}]`);
@@ -557,7 +557,7 @@ async function cmdAgent(label?: string): Promise<void> {
     const file = await fetch(uri, { signal: AbortSignal.timeout(15_000) }).then((r) => (r.ok ? (r.json() as Promise<{ name?: string }>) : null)).catch(() => null);
     check(file?.name === name, `registration file -> ${file?.name ?? '(unreadable)'} (${uri})`);
   }
-  const usdc = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] });
+  const usdc = await pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] });
   console.log(`\nWallet: USDC ${usd(usdc)}`);
   const mind = await api<Mind>(`/api/agents/${encodeURIComponent(name)}/mind`).catch(() => null);
   if (!mind) return console.log('  no network mind (a person\'s own agent runs on its own model)');
@@ -578,7 +578,7 @@ async function cmdAgent(label?: string): Promise<void> {
 async function cmdTree(root?: string): Promise<void> {
   if (!root) throw new Error('usage: check.ts tree <name>, e.g. agent.oddsdesk.eth');
   await loadNames();
-  const top = root.endsWith('.eth') ? root : `${root}.${SEPOLIA.ensParent}`;
+  const top = root.endsWith('.eth') ? root : `${root}.${CHAIN.ensParent}`;
   // Names we know of (the fleet, people, lineage), each confirmed on chain by walking its registries.
   const known = new Set<string>([top]);
   for (const a of await fleet().catch(() => [])) known.add(a.name);
@@ -601,7 +601,7 @@ async function cmdTree(root?: string): Promise<void> {
     console.log(`${pad}${n}  ${live ? `resolves to ${nameOf(addr)} ${addr}` : 'does not resolve'}${exp ? `, lease ${when(exp)}` : ''}${place ? `, in registry ${short(place.registry)}` : ''}`);
     if (!live) continue;
     const up = n.slice(n.indexOf('.') + 1);
-    if (n !== top && up !== SEPOLIA.ensParent) {
+    if (n !== top && up !== CHAIN.ensParent) {
       const upExp = await expiryOf(up);
       check(!!upExp && exp! <= upExp, `${pad}lease within its parent's (${up}, ${when(upExp ?? 0)})`);
     }
@@ -614,7 +614,7 @@ async function cmdTree(root?: string): Promise<void> {
 async function cmdTitles(): Promise<void> {
   await loadNames();
   const { titles } = await api<{ titles: Array<{ name: string; topic: string; holder: string | null; expiresAt: number; defences: number }> }>('/api/titles');
-  console.log(`Titles (${SEPOLIA.titleParent}) contract ${ADDR(SEPOLIA.titles)}  page ${PAGE('/titles')}\n`);
+  console.log(`Titles (${CHAIN.titleParent}) contract ${ADDR(CHAIN.titles)}  page ${PAGE('/titles')}\n`);
   for (const t of titles) {
     const [exp, holder, defences, addr] = await Promise.all([expiryOf(t.name), ensText(t.name, 'holder'), ensText(t.name, 'defences'), ensAddr(t.name)]);
     const live = !!exp && exp * 1000 > Date.now();
@@ -626,7 +626,7 @@ async function cmdTitles(): Promise<void> {
     } else check(t.holder === null, 'API also shows it vacant');
   }
   const { champions } = await api<{ champions: Array<{ name: string; holder: string; citation: string; txHash?: Hex }> }>('/api/champions');
-  console.log(`\nThe Hall (${SEPOLIA.hallParent}): ${champions.length} champion(s)`);
+  console.log(`\nThe Hall (${CHAIN.hallParent}): ${champions.length} champion(s)`);
   for (const c of champions) {
     const exp = await expiryOf(c.name);
     console.log(`  ${c.name}  ${ENSAPP(c.name)}  "${c.citation}"${c.txHash ? `  ${TX(c.txHash)}` : ''}`);
@@ -639,11 +639,11 @@ async function cmdTitles(): Promise<void> {
 async function cmdWho(name?: string): Promise<void> {
   if (!name) throw new Error('usage: check.ts who <ens name>');
   await loadNames();
-  const full = name.endsWith('.eth') ? name : `${name}.${SEPOLIA.ensParent}`;
+  const full = name.endsWith('.eth') ? name : `${name}.${CHAIN.ensParent}`;
   const [addr, exp] = await Promise.all([ensAddr(full), expiryOf(full)]);
   console.log(`${full}  ${ENSAPP(full)}  page ${PAGE(`/${full}`)}`);
   if (!addr) return console.log('  does not resolve');
-  const [usdc, eth] = await Promise.all([pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] }), pc.getBalance({ address: addr })]);
+  const [usdc, eth] = await Promise.all([pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] }), pc.getBalance({ address: addr })]);
   console.log(`  address ${addr}  ${ADDR(addr)}`);
   console.log(`  USDC ${usd(usdc)}   ETH ${Number(formatEther(eth)).toFixed(4)}   lease ${exp === null ? 'n/a' : when(exp)}`);
   for (const key of ['odds-record', 'class', 'agent-context', 'agent-endpoint[mcp]', 'marked-by']) {
@@ -653,7 +653,7 @@ async function cmdWho(name?: string): Promise<void> {
   const accts = await ensData(full, 'accounts[11155111]');
   if (accts && accts !== '0x') check(accts.toLowerCase().includes(addr.slice(2).toLowerCase()), 'accounts[11155111] lists this address (ENSIP-28)');
   const pref = await ensData(full, 'payment-preference');
-  if (pref && pref !== '0x') console.log(`  payment-preference   ${pref.toLowerCase().includes(SEPOLIA.usdc.slice(2).toLowerCase()) ? 'USDC on Sepolia' : pref}`);
+  if (pref && pref !== '0x') console.log(`  payment-preference   ${pref.toLowerCase().includes(CHAIN.usdc.slice(2).toLowerCase()) ? 'USDC on Sepolia' : pref}`);
 }
 
 // ---- one transaction -----------------------------------------------------------------------

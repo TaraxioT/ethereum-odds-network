@@ -3,7 +3,7 @@
 import { encodeFunctionData, hexToBytes, parseAbi, decodeFunctionResult, type Hex, type PublicClient } from 'viem';
 import { namehash } from 'viem/ens';
 import { ensRecordHookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 
 const urAbi = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes, address)']);
 const textAbi = parseAbi(['function text(bytes32 node, string key) view returns (string)']);
@@ -31,7 +31,7 @@ export async function readText(
   const data = encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(name), key] });
   try {
     const [res] = await client.readContract({
-      address: SEPOLIA.universalResolver,
+      address: CHAIN.universalResolver,
       abi: urAbi,
       functionName: 'resolve',
       args: [dnsEncode(name), data],
@@ -47,7 +47,7 @@ export async function readText(
 /** The ENS name the record hook writes `account`'s record to, or null if unlinked. */
 export async function linkedName(client: PublicClient, account: Hex): Promise<string | null> {
   const [resolver, dns] = await client.readContract({
-    address: SEPOLIA.ensRecordHook,
+    address: CHAIN.ensRecordHook,
     abi: ensRecordHookAbi,
     functionName: 'linkOf',
     args: [account],

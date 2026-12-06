@@ -20,9 +20,15 @@ export interface EvolutionSettings {
   fleetSize: number;
 }
 
-/** 15-minute reviews at the demo pace (60 otherwise); nobody younger than 20 minutes (demo) or 2 hours is pruned; one worker per job (D74). */
-export function defaultEvolution(demo: boolean): EvolutionSettings {
-  return { on: false, intervalMin: demo ? 15 : 60, minAgeMin: demo ? 20 : 120, fleetSize: JOBS.length };
+/** Minutes between reviews on mainnet (D92): every 2 hours. */
+export const MAINNET_REVIEW_MIN = 120;
+
+/**
+ * 15-minute reviews at the demo pace, 2-hour reviews on mainnet (D92), 60 otherwise; nobody younger than 20 minutes
+ * (demo) or 2 hours is pruned; one worker per job (D74).
+ */
+export function defaultEvolution(demo: boolean, mainnet = false): EvolutionSettings {
+  return { on: false, intervalMin: demo ? 15 : mainnet ? MAINNET_REVIEW_MIN : 60, minAgeMin: demo ? 20 : 120, fleetSize: JOBS.length };
 }
 
 /** Validate an admin patch; returns the merged settings or the first problem in words. */

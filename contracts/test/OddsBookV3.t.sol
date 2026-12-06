@@ -606,3 +606,29 @@ contract OddsBookV3Test is Test {
         assertEq(usdc.balanceOf(address(book)), uint256(oStake) + tStake);
     }
 }
+
+/// @notice A fixed offer, domain and hash that test/signed-offer.test.ts recomputes in TypeScript.
+contract OddsBookV3HashVector is Test {
+    function test_hashVector() public {
+        vm.chainId(1);
+        OddsBookV3 book = new OddsBookV3(IERC20(address(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48)), address(1), address(1), 200, 2e6, 20e6, 350_000, 0);
+        IOddsBookV3.SignedOffer memory o = IOddsBookV3.SignedOffer({
+            offerer: address(0x1111111111111111111111111111111111111111),
+            funder: address(0x2222222222222222222222222222222222222222),
+            source: address(0x3333333333333333333333333333333333333333),
+            params: hex"ff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace00",
+            offererStake: 8e6,
+            takerStake: 2e6,
+            expiresAt: 1_790_000_300,
+            deadline: 0,
+            duration: 3600,
+            challengeTo: address(0),
+            exclusiveUntil: 0,
+            title: bytes32(0),
+            nonce: 7
+        });
+        emit log_named_address("book", address(book));
+        assertEq(address(book), 0x5615dEB798BB3E4dFa0139dFa1b3D433Cc23b72f);
+        assertEq(book.hashOffer(o), 0x225fd29ecf44f0b09d6d678acf7d755407e902ef54efacb9a648b81dc97b6a4a);
+    }
+}

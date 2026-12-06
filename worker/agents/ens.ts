@@ -39,9 +39,9 @@ import {
   type Hex as ViemHex,
 } from 'viem';
 import { ensRecordHookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
-import deployment from '../../deployments/sepolia.json';
+import { deployment } from '../../core/deployment';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
 import { agentWallet, allowWorkerRecords, sendFrom, signTypedData, type ServerWallet } from '../wallets';
@@ -70,7 +70,7 @@ export const isPermanent = (label: string): boolean => {
 };
 
 export const IDENTITY_REGISTRY = deployment.erc8004.identityRegistry as Hex;
-export const CHAIN_ID = 11155111;
+export const CHAIN_ID = CHAIN.chainId;
 
 export const resolverAbi = [
   ...issueResolverAbi,
@@ -165,7 +165,7 @@ export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresA
     ...(consent ? { consent } : {}),
     ...(s.model ? { model: s.model } : {}),
     ...(s.job ? { job: s.job } : {}),
-    usdc: { chainId: CHAIN_ID, token: SEPOLIA.usdc },
+    usdc: { chainId: CHAIN_ID, token: CHAIN.usdc },
   };
 }
 
@@ -183,7 +183,7 @@ export async function signConsent(env: Env, wallet: ServerWallet, s: ProvisionSt
 
 async function urCall(env: Env, name: string, data: ViemHex): Promise<ViemHex | null> {
   try {
-    const [res] = await publicClient(env).readContract({ address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
+    const [res] = await publicClient(env).readContract({ address: CHAIN.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
     return res;
   } catch {
     return null; // not resolvable (no resolver, unregistered)
@@ -301,11 +301,11 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       return { txs: [] }; // sponsored by Privy (D50)
     case 'fund': {
       if (isHouse) return { txs: [] };
-      const bal = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [agent.address] });
+      const bal = await pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [agent.address] });
       if (bal >= SPAWN_FUNDING / 2n) return { txs: [] };
       const house = await agentWallet(env, HOUSE_LABEL);
       const txs = (
-        await sendFrom(env, house, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [agent.address, SPAWN_FUNDING] }), label: `${s.label}:fund` }])
+        await sendFrom(env, house, [{ to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [agent.address, SPAWN_FUNDING] }), label: `${s.label}:fund` }])
       ).map((t) => t.hash);
       return { txs };
     }
@@ -414,7 +414,7 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
     case 'sync': {
       const rec = await readRecord(env, name, { kind: 'text', key: 'odds-record' });
       if (rec) return { txs: [] };
-      return { txs: await relay([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [agent.address] }), label: `${s.label}:sync` }]) };
+      return { txs: await relay([{ to: CHAIN.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [agent.address] }), label: `${s.label}:sync` }]) };
     }
     case 'revoke': {
       // D63, always: issuing ends with the relayer holding no role on the name's resolver (xrp-levels.closing was
@@ -503,8 +503,8 @@ export async function verifyAgent(env: Env, s: ProvisionState, wallet?: ServerWa
     { who: 'agent', from: agent, key: 'odds-record', expected: false },
     { who: 'agent', from: agent, key: 'settings', expected: false },
     { who: 'agent', from: agent, key: 'class', expected: false },
-    { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'odds-record', expected: true },
-    { who: 'hook', from: SEPOLIA.ensRecordHook, key: 'agent-context', expected: false },
+    { who: 'hook', from: CHAIN.ensRecordHook, key: 'odds-record', expected: true },
+    { who: 'hook', from: CHAIN.ensRecordHook, key: 'agent-context', expected: false },
   ];
   if (s.label !== HOUSE_LABEL) {
     const holder = (await agentWallet(env, s.parent ?? HOUSE_LABEL)).address;

@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import type { PaymentPreferenceResponse, PayoutResponse, SignStep } from '../../core/api';
 import { etherscanTx } from '../../core/explorer';
+import { CHAIN } from '../../core/chain';
 import { formatUsd } from '../../core/money';
 import type { Hex } from '../../core/types';
 import { announce } from '../components/Announcer';
@@ -52,7 +53,7 @@ export function ClaimPayout({ betId, name, paid, held }: { betId: string; name: 
       let r = await postJson<PayoutResponse>(`/api/bets/${betId}/payout`, {});
       if (r.steps && r.steps.length > 0) {
         if (!api) throw new Error('your wallet is not ready yet');
-        const hashes: Hex[] = await api.sendSteps(config?.chainId ?? 11155111, r.steps, tx.onProgress);
+        const hashes: Hex[] = await api.sendSteps(config?.chainId ?? CHAIN.chainId, r.steps, tx.onProgress);
         r = await postJson<PayoutResponse>(`/api/bets/${betId}/payout`, { hashes, ...(r.ethOut ? { ethOut: r.ethOut } : {}) });
       }
       const last = r.txHashes.at(-1);
@@ -201,7 +202,7 @@ export function PaidIn({ name }: { name: string }) {
       // D63: the network no longer holds record rights on your name; your own wallet writes it (sponsored, no pop-up).
       if (r.steps?.length) {
         if (!api) throw new Error('your wallet is not ready yet');
-        hash = (await api.sendSteps(config?.chainId ?? 11155111, r.steps)).at(-1);
+        hash = (await api.sendSteps(config?.chainId ?? CHAIN.chainId, r.steps)).at(-1);
       }
       setPref({ ...pref, token, ...(r.source ? { source: r.source } : {}), ...(r.raw ? { raw: r.raw } : {}) });
       announce(`${name} now asks to be paid in ${token}: payment-preference written to ENS${hash ? ` (${hash.slice(0, 10)}…)` : ''}. Stakes and winnings follow it.`);

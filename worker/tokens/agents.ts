@@ -17,7 +17,7 @@
 import { encodeFunctionData } from 'viem';
 import type { AgentResponse, ConnectResponse, NameCheckResponse, OwnAgent } from '../../core/api';
 import { erc20Abi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import { A2A_CARD_URL, AGENT_TOOLS, codexMcpCommands, oauthClaudeCommand } from '../../core/network';
 import type { Hex } from '../../core/types';
 import { readSession } from '../auth/cookie';
@@ -37,7 +37,7 @@ const PER_BET_CAP = '100000000';
 
 const names = (env: Env) => env.NAMES.getByName(NAMES_NAME);
 
-const CHAIN_ID = SEPOLIA.chainId;
+const CHAIN_ID = CHAIN.chainId;
 
 /**
  * ENSIP-26 records written on a person's agent name when its resolver is deployed: its context. Its endpoints
@@ -62,13 +62,13 @@ export async function agentData(env: Env, wallet: string, address: Hex, name: st
   return {
     [accountsKey(CHAIN_ID)]: accountsValue([address]),
     [consentKey(CHAIN_ID, address)]: consentValue(expiresAt, signature),
-    'payment-preference': paymentPreference([{ chainId: CHAIN_ID, token: SEPOLIA.usdc }]),
+    'payment-preference': paymentPreference([{ chainId: CHAIN_ID, token: CHAIN.usdc }]),
   };
 }
 
 /** A person's own label below the parent ("leo" for leo.oddsdesk.eth), or null for any other name. */
 export function personLabelOf(ensName: string): string | null {
-  const suffix = `.${SEPOLIA.ensParent}`;
+  const suffix = `.${CHAIN.ensParent}`;
   if (!ensName.endsWith(suffix)) return null;
   const label = ensName.slice(0, -suffix.length);
   return label && !label.includes('.') ? label : null;
@@ -85,7 +85,7 @@ export async function checkAgentName(request: Request, env: Env): Promise<Respon
   const user = sessionUser(request, env);
   const person = user ? personLabelOf(user.ensName) : null;
   if (!person) {
-    const body: NameCheckResponse = { label: AGENT_LEAF, name: `${AGENT_LEAF}.<your name>.${SEPOLIA.ensParent}`, available: false, reason: 'sign in with a name first: your agent is named under it' };
+    const body: NameCheckResponse = { label: AGENT_LEAF, name: `${AGENT_LEAF}.<your name>.${CHAIN.ensParent}`, available: false, reason: 'sign in with a name first: your agent is named under it' };
     return json(body, { headers: { 'cache-control': 'no-store' } });
   }
   const stored = personAgentLabel(person);
@@ -101,7 +101,7 @@ const AGENT_LEAF = 'agent';
 async function balances(env: Env, address: Hex): Promise<{ usdc: bigint; eth: bigint }> {
   const pc = publicClient(env);
   const [usdc, eth] = await Promise.all([
-    pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
+    pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
     pc.getBalance({ address }),
   ]);
   return { usdc, eth };
@@ -139,7 +139,7 @@ export async function liveGetConnect(request: Request, env: Env): Promise<Respon
     ...(person ? { agentParent: fullName(person), agentName: fullName(personAgentLabel(person)) } : {}),
     commands: { claude: oauthClaudeCommand(mcpUrl), codex: codexMcpCommands(mcpUrl) },
     a2aUrl: A2A_CARD_URL,
-    parent: SEPOLIA.ensParent,
+    parent: CHAIN.ensParent,
     tools: [...AGENT_TOOLS],
     perBetCap: PER_BET_CAP,
     agent: row ? await ownAgent(env, row) : null,
@@ -201,11 +201,11 @@ export async function liveFundAgent(request: Request, env: Env, name: string): P
   if (session.k !== 'test') {
     return error(409, `send ${Number(amount) / 1e6} USDC from your wallet to ${row.address}; its balance updates when it lands (gas is covered by the network)`);
   }
-  const mine = await publicClient(env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
+  const mine = await publicClient(env).readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
   if (mine < amount) return error(409, `not enough USDC: you have ${Number(mine) / 1e6}`);
   try {
     await sendFrom(env, testUserLabel(session.n), [
-      { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [row.address, amount] }), label: 'fund-agent' },
+      { to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [row.address, amount] }), label: 'fund-agent' },
     ]);
   } catch (err) {
     return error(502, `the transfer did not go through: ${String(err).slice(0, 200)}`);

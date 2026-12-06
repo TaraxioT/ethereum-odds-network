@@ -4,7 +4,7 @@
 
 import { formatEther, formatUnits, type Hex } from 'viem';
 import { erc20Abi } from '../core/abi';
-import { SEPOLIA } from '../core/chain';
+import { CHAIN } from '../core/chain';
 import { AGENTS_NAME } from './durable/agents';
 import { KEEPER_NAME, type KeeperStatus, type PartyActivity } from './durable/keeper';
 import { errorReason, publicClientFor } from './keeper/chain';
@@ -36,7 +36,7 @@ async function balances(env: Env, addresses: Hex[]): Promise<Array<{ eth: string
     Promise.all(addresses.map((address) => pub.getBalance({ address }).then(formatEther, () => null))),
     pub
       .multicall({
-        contracts: addresses.map((a) => ({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] }) as const),
+        contracts: addresses.map((a) => ({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] }) as const),
       })
       .then((rs) => rs.map((r) => (r.status === 'success' ? formatUnits(r.result as bigint, 6) : null)))
       .catch(() => addresses.map(() => null)),

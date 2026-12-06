@@ -1,0 +1,70 @@
+{
+  "chainId": 1,
+  "status": "not deployed: contract addresses are filled in after contracts/script/mainnet/DeployMainnet.s.sol and the ENS setup run (docs/plans/08-mainnet.md)",
+  "ensParent": {
+    "name": "oddsdesk.eth",
+    "registry": "0xf83A8BaE4935e4545ce835c26aDFaA52Daf1922D",
+    "resolver": "0xDB0a8D631e34153BEb6650Bcd73ee943cDd18Cac",
+    "expiry": 1828128287,
+    "holder": "0xb47CFCf8181D36117142b83D31BBBF63B1b250fE",
+    "note": "Held on ETHRegistry by the ENS_HOLDER_KEY wallet (an EIP-7702 delegated EOA), read 6 Dec 2026. The resolver is already set and the holder has every role on it. The registry is the UserRegistry the holder deploys in EnsMainnet.s.sol (predicted address for salt keccak('eon:oddsdesk.eth:registry')); no subregistry is set yet."
+  },
+  "agentNamespace": {
+    "name": "agent.oddsdesk.eth",
+    "registry": "0x0000000000000000000000000000000000000000",
+    "resolver": "0x0000000000000000000000000000000000000000",
+    "note": "Issued by the mainnet Worker's relayer after the ENS setup (POST /admin/names/desk)."
+  },
+  "contracts": {
+    "oddsBook": "0x0000000000000000000000000000000000000000",
+    "headToHeadSource": "0x0000000000000000000000000000000000000000",
+    "atTimeSource": "0x0000000000000000000000000000000000000000",
+    "touchSource": "0x0000000000000000000000000000000000000000",
+    "ensRecordHook": "0x0000000000000000000000000000000000000000",
+    "titles": "0x0000000000000000000000000000000000000000"
+  },
+  "bookVersion": 3,
+  "firstId": 1,
+  "contractsBlock": 0,
+  "legacy": {
+    "note": "No earlier book on mainnet.",
+    "oddsBook": "0x0000000000000000000000000000000000000000",
+    "headToHeadSource": "0x0000000000000000000000000000000000000000",
+    "atTimeSource": "0x0000000000000000000000000000000000000000",
+    "touchSource": "0x0000000000000000000000000000000000000000",
+    "ensRecordHook": "0x0000000000000000000000000000000000000000"
+  },
+  "cups": {
+    "name": "cup.oddsdesk.eth",
+    "contract": null,
+    "block": null,
+    "note": "D92: the Cup is funded later by a deployer script; routes stay off while contract is null."
+  },
+  "titles": {
+    "title": { "name": "title.oddsdesk.eth", "registry": "0x0000000000000000000000000000000000000000", "resolver": "0x0000000000000000000000000000000000000000" },
+    "hall": { "name": "hall.oddsdesk.eth", "registry": "0x0000000000000000000000000000000000000000", "resolver": "0x0000000000000000000000000000000000000000" },
+    "list": []
+  },
+  "deployBlock": 0,
+  "tokens": {
+    "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  },
+  "pyth": "0x4305FB66699C3B2702D4d05CF36551390A4c69C6",
+  "ens": {
+    "rootRegistry": "0x2553c09be6447beffdb86fa622ad41fb8f77a91e",
+    "ethRegistry": "0xf60aba43e1f7f3dab1186ff03b561401c9df85e2",
+    "ethRegistrar": "0xd6d8369e55c94ae8afa714e6cf7ab5be54d5cc81",
+    "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+    "verifiableFactory": "0x77510ba162dfea3d8989e3f0928a691b345730d2",
+    "permissionedResolverImpl": "0x565b0f456a04ac9b48758190e90030623cff57c5",
+    "userRegistryImpl": "0x3269b830b61b3186dc6d2f57cab118e2fbc3e2df",
+    "universalHelper": "0x46ae127d14683ac74ef151e46ae2117a1a25c676",
+    "mockUsdc": "0x0000000000000000000000000000000000000000"
+  },
+  "people": {},
+  "agents": {},
+  "erc8004": {
+    "identityRegistry": "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432",
+    "reputationRegistry": "0x8004BAa17C55a88189AE136b182e5fdA19dE9b63"
+  }
+}

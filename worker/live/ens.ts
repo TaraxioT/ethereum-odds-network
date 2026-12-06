@@ -1,7 +1,7 @@
 // ENS reads, only through the Universal Resolver: resolve(dnsName, calldata) -> (bytes, resolver).
 
 import { decodeFunctionResult, encodeFunctionData, namehash, parseAbi } from 'viem';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient } from './clients';
 
@@ -13,7 +13,7 @@ const recordAbi = parseAbi([
 
 async function resolve(env: Env, name: string, data: Hex): Promise<{ result: Hex; resolver: Hex }> {
   const [result, resolver] = await publicClient(env).readContract({
-    address: SEPOLIA.universalResolver,
+    address: CHAIN.universalResolver,
     abi: urAbi,
     functionName: 'resolve',
     args: [dnsEncode(name), data],

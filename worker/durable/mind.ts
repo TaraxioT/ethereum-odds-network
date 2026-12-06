@@ -12,7 +12,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import type { BoardResponse } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import { describeClaim, describeOtherSide, shortName } from '../../core/describe';
 import type { EventEnvelope, EventPayloads } from '../../core/events';
 import type { Callout, JournalEntry } from '../../core/grid';
@@ -85,7 +85,7 @@ type RivalRow = { name: string; won: number; lost: number; net: string; said: st
 type QueueRow = { key: string; trigger: string; detail: string; priority: number; at: number };
 
 const now = () => Date.now();
-const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
+const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${CHAIN.ensParent}`);
 const push = (json: string, item: string, max = 8) => JSON.stringify([item, ...(JSON.parse(json) as string[])].slice(0, max));
 
 export class AgentMind extends DurableObject<Env> {
@@ -207,7 +207,7 @@ export class AgentMind extends DurableObject<Env> {
     if (this.meta('started') === null) {
       // Hired while every mind is paused (POST /admin/minds/pause-all): born paused until resumed.
       if (a.paused) this.setMeta('paused', '1');
-      const name = `${a.label}.${SEPOLIA.ensParent}`;
+      const name = `${a.label}.${CHAIN.ensParent}`;
       const w = parseWorker(a.label);
       const job = jobOfLabel(a.label);
       const persona =

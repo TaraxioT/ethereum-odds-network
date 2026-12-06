@@ -8,7 +8,8 @@
 import { encodeFunctionData } from 'viem';
 import type { BoardResponse, OfferResponse, ProfileResponse } from '../../core/api';
 import { erc20Abi, oddsBookAbi } from '../../core/abi';
-import { bookFor, SEPOLIA } from '../../core/chain';
+import { bookFor, CHAIN } from '../../core/chain';
+import { ETHERSCAN } from '../../core/explorer';
 import { describeQuestion } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
 import { buildFixtureMinds, fixtureParty } from '../../core/fixtures';
@@ -39,7 +40,7 @@ import { CHALLENGE_CAP_KEY } from '../names/issue';
 const MINUTE = 60_000;
 /** The contract refuses side bets on bets that can end early. */
 const NO_SIDE_BETS = new Set(['touch', 'big-move']);
-const EXPLORER = 'https://sepolia.etherscan.io/tx/';
+const EXPLORER = `${ETHERSCAN}/tx/`;
 
 /** A refusal with an HTTP status (REST) that MCP turns into an isError result. */
 
@@ -51,9 +52,9 @@ const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 export function completeName(raw: string): string {
   const n = raw.trim().toLowerCase().replace(/\.$/, '');
   if (n.endsWith('.eth')) return n;
-  if ((DEPARTMENTS as readonly string[]).includes(n)) return `${n}.agent.${SEPOLIA.ensParent}`;
-  if (n === 'desk') return `agent.${SEPOLIA.ensParent}`;
-  return `${n}.${SEPOLIA.ensParent}`;
+  if ((DEPARTMENTS as readonly string[]).includes(n)) return `${n}.agent.${CHAIN.ensParent}`;
+  if (n === 'desk') return `agent.${CHAIN.ensParent}`;
+  return `${n}.${CHAIN.ensParent}`;
 }
 
 export class ServiceError extends Error {
@@ -432,7 +433,7 @@ export async function myAgent(env: Env, caller: Caller): Promise<MyAgent> {
   if (isLive(env)) {
     const pc = publicClient(env);
     const [u, e] = await Promise.all([
-      pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a.party.address] }),
+      pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a.party.address] }),
       pc.getBalance({ address: a.party.address }),
     ]);
     usdc = u;
@@ -477,7 +478,7 @@ async function liveSend(env: Env, agent: ActingAgent, call: Call, spend: bigint,
   const pc = publicClient(env);
   const from = agent.party.address;
   if (spend > 0n) {
-    const balance = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [from] });
+    const balance = await pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [from] });
     if (balance < spend) throw new ServiceError(409, `not enough USDC: your agent has ${formatUsd(balance)}, this needs ${formatUsd(spend)}. Fund ${from}`);
   }
   const approve = await approvalCalls(env, from, spend);
@@ -503,8 +504,8 @@ async function fixturesCall(handler: (r: Request) => Promise<Response>, agent: A
   return json;
 }
 
-/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D53), or to v2. */
-const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? SEPOLIA.oddsBook : bookFor(id), data, label });
+/** A call to the book that holds `id` (OddsBook v2 from CHAIN.firstId, the legacy book below; D53), or to v2. */
+const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? CHAIN.oddsBook : bookFor(id), data, label });
 
 export interface PostInput {
   template: string;
@@ -548,7 +549,7 @@ export async function postOffer(env: Env, caller: Caller, input: PostInput): Pro
   }
   let to: Hex | undefined;
   if (challengeTo) {
-    if (!challengeTo.endsWith(`.${SEPOLIA.ensParent}`)) throw new ServiceError(400, `challenge a name under ${SEPOLIA.ensParent}`);
+    if (!challengeTo.endsWith(`.${CHAIN.ensParent}`)) throw new ServiceError(400, `challenge a name under ${CHAIN.ensParent}`);
     to = (await ensAddress(env, challengeTo)) ?? undefined;
     if (!to) throw new ServiceError(400, `${challengeTo} does not resolve to an address`);
     if (to.toLowerCase() === agent.party.address.toLowerCase()) throw new ServiceError(400, "you can't challenge yourself");
@@ -689,7 +690,7 @@ export async function agentJournal(env: Env, _caller: Caller, input: { name: str
     if (!roster.some((a) => a.name === name)) throw new ServiceError(404, `${name} is not one of the network's agents`);
     entries = await env.MINDS.getByName(name).journalEntries(limit);
   } else {
-    entries = (buildFixtureMinds(Date.now()).journals[name.slice(0, -(SEPOLIA.ensParent.length + 1))] ?? []).slice(0, limit);
+    entries = (buildFixtureMinds(Date.now()).journals[name.slice(0, -(CHAIN.ensParent.length + 1))] ?? []).slice(0, limit);
   }
   return { agent: name, entries, summary: `${entries.length} journal entries from ${name}` };
 }

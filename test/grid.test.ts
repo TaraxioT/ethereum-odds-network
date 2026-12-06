@@ -4,7 +4,7 @@
 import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toBytes, toHex, type Abi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
-import { bookFor, dnsEncode, SEPOLIA, sourceKind } from '../core/chain';
+import { bookFor, dnsEncode, CHAIN, sourceKind } from '../core/chain';
 import { decodeLog, type RawLog } from '../worker/live/decode';
 
 
@@ -21,14 +21,14 @@ function mkLog(abi: Abi, address: Hex, eventName: string, args: Record<string, u
   return { address, topics, data, blockNumber: BigInt(block), transactionHash: keccak256(toHex(tx)), logIndex };
 }
 
-const hook = (n: string, a: Record<string, unknown>, b: number, tx: string, i = 0) => mkLog(ensRecordHookAbi as Abi, SEPOLIA.ensRecordHook, n, a, b, tx, i);
-const titles = (n: string, a: Record<string, unknown>, b: number, tx: string, i = 0) => mkLog(titlesAbi as Abi, SEPOLIA.titles, n, a, b, tx, i);
+const hook = (n: string, a: Record<string, unknown>, b: number, tx: string, i = 0) => mkLog(ensRecordHookAbi as Abi, CHAIN.ensRecordHook, n, a, b, tx, i);
+const titles = (n: string, a: Record<string, unknown>, b: number, tx: string, i = 0) => mkLog(titlesAbi as Abi, CHAIN.titles, n, a, b, tx, i);
 
 function logs(): RawLog[] {
   return [
     hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya'),
     hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.oddsdesk.eth') }, 100, 'link-leo', 1),
-    titles('TitleCreated', { id: TITLE, label: 'sol-sprint', topic: 'Best on where SOL closes', source: SEPOLIA.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
+    titles('TitleCreated', { id: TITLE, label: 'sol-sprint', topic: 'Best on where SOL closes', source: CHAIN.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
     titles('TitleWon', { id: TITLE, betId: 1_000_000n, holder: MAYA, from: '0x0000000000000000000000000000000000000000', expiry: BigInt(T0 + 600) }, 102, 'won'),
     hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.oddsdesk.eth', written: true }, 103, 'defend', 0),
     titles('TitleDefended', { id: TITLE, betId: 1_000_001n, holder: MAYA, defences: 2, expiry: BigInt(T0 + 900) }, 103, 'defend', 1),
@@ -39,18 +39,18 @@ function logs(): RawLog[] {
 
 describe('book routing (D53)', () => {
   it('sends ids from firstId to OddsBook v2 and lower ids to the legacy book', () => {
-    expect(bookFor(SEPOLIA.firstId)).toBe(SEPOLIA.oddsBook);
-    expect(bookFor(SEPOLIA.firstId - 1n)).toBe(SEPOLIA.legacy.oddsBook);
-    expect(bookFor(7)).toBe(SEPOLIA.legacy.oddsBook);
-    expect(sourceKind(SEPOLIA.legacy.touchSource)).toBe('touch');
-    expect(sourceKind(SEPOLIA.atTimeSource)).toBe('atTime');
+    expect(bookFor(CHAIN.firstId)).toBe(CHAIN.oddsBook);
+    expect(bookFor(CHAIN.firstId - 1n)).toBe(CHAIN.legacy.oddsBook);
+    expect(bookFor(7)).toBe(CHAIN.legacy.oddsBook);
+    expect(sourceKind(CHAIN.legacy.touchSource)).toBe('touch');
+    expect(sourceKind(CHAIN.atTimeSource)).toBe('atTime');
   });
 
   it('decodes logs from the legacy book and the v2 contracts, and nothing else', () => {
-    const legacy = { ...mkLog(oddsBookAbi as Abi, SEPOLIA.legacy.oddsBook, 'BetRefunded', { betId: 3n }, 100, 'r') };
+    const legacy = { ...mkLog(oddsBookAbi as Abi, CHAIN.legacy.oddsBook, 'BetRefunded', { betId: 3n }, 100, 'r') };
     expect(decodeLog(legacy)?.name).toBe('BetRefunded');
     expect(decodeLog(logs()[3]!)?.name).toBe('TitleWon');
     expect(decodeLog(logs()[4]!)?.name).toBe('MarkWritten');
-    expect(decodeLog({ ...logs()[3]!, address: SEPOLIA.usdc })).toBeNull();
+    expect(decodeLog({ ...logs()[3]!, address: CHAIN.usdc })).toBeNull();
   });
 });

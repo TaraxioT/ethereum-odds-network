@@ -10,7 +10,8 @@
 // check the EntryPoint's UserOperationEvent for this wallet.
 
 import { createPublicClient, decodeErrorResult, http, numberToHex, type Abi, type Hex as ViemHex, type PublicClient } from 'viem';
-import { sepolia } from 'viem/chains';
+import { viemChain as chain } from '../../core/deployment';
+import { RPC_SECRET, chainRpc, type RpcEnv } from '../rpc';
 import { erc20Abi, ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
 import type { TxProgress } from '../../core/grid';
 import type { Hex } from '../../core/types';
@@ -42,17 +43,18 @@ const SEND_TIMEOUT_MS = 180_000;
 const KNOWN_ABIS: Abi[] = [oddsBookAbi as Abi, erc20Abi as Abi, ensRecordHookAbi as Abi];
 
 /** What a send needs: the Privy secrets and an RPC for receipts (the Worker's Env has both). */
-export type SendEnv = PrivyCreds & { SEPOLIA_RPC_URL: string };
+export type SendEnv = PrivyCreds & RpcEnv;
 
 export function credsOf(env: PrivyCreds): PrivyCreds {
   return { PRIVY_APP_ID: env.PRIVY_APP_ID, PRIVY_APP_SECRET: env.PRIVY_APP_SECRET, PRIVY_AUTHORIZATION_KEY: env.PRIVY_AUTHORIZATION_KEY };
 }
 
 let clientCache: { url: string; client: PublicClient } | null = null;
-function publicClient(env: { SEPOLIA_RPC_URL: string }): PublicClient {
-  if (!env.SEPOLIA_RPC_URL) throw new Error('SEPOLIA_RPC_URL is not set');
-  if (clientCache?.url !== env.SEPOLIA_RPC_URL) {
-    clientCache = { url: env.SEPOLIA_RPC_URL, client: createPublicClient({ chain: sepolia, transport: http(env.SEPOLIA_RPC_URL, { retryCount: 2, timeout: 15_000 }) }) as PublicClient };
+function publicClient(env: RpcEnv): PublicClient {
+  const url = chainRpc(env);
+  if (!url) throw new Error(`${RPC_SECRET} is not set`);
+  if (clientCache?.url !== url) {
+    clientCache = { url, client: createPublicClient({ chain, transport: http(url, { retryCount: 2, timeout: 15_000 }) }) as PublicClient };
   }
   return clientCache.client;
 }

@@ -13,7 +13,7 @@
 
 import { decodeFunctionResult, encodeFunctionData, hexToBytes, namehash, parseAbi, parseEventLogs } from 'viem';
 import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { HOUSE_LABEL } from '../agents/roster';
 import { AGENTS_NAME } from '../durable/agents';
@@ -87,7 +87,7 @@ export async function collectTargets(env: Env): Promise<MigrationTarget[]> {
 export async function adminMigrateResolvers(req: Request, env: Env): Promise<Response> {
   if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
   if (env.DATA !== 'live') return error(409, 'live only');
-  if (!SEPOLIA.previousHook) return error(409, 'deployments/sepolia.json has no takerRecords contracts yet (D84): deploy them and fill takerRecords first');
+  if (!CHAIN.previousHook) return error(409, 'deployments/sepolia.json has no takerRecords contracts yet (D84): deploy them and fill takerRecords first');
   const body = (await req.json().catch(() => ({}))) as { names?: unknown; limit?: unknown; dryRun?: unknown; verify?: unknown };
   if (body.names !== undefined && !(Array.isArray(body.names) && body.names.every((n) => typeof n === 'string'))) return error(400, 'names must be a list of names');
   const limit = typeof body.limit === 'number' && body.limit > 0 ? Math.floor(body.limit) : 2;
@@ -113,8 +113,8 @@ export async function adminMigrateResolvers(req: Request, env: Env): Promise<Res
   }
   const failed = reports.filter((r) => r.status === 'failed' || (r.verify && !r.verify.ok)).map((r) => r.name);
   return json({
-    hook: SEPOLIA.ensRecordHook,
-    previousHook: SEPOLIA.previousHook,
+    hook: CHAIN.ensRecordHook,
+    previousHook: CHAIN.previousHook,
     dryRun,
     summary: Object.fromEntries(['migrated', 'already', 'skipped', 'planned', 'failed'].map((s) => [s, reports.filter((r) => r.status === s).map((r) => r.name)])),
     failed,
@@ -136,24 +136,24 @@ const SYNC_GAS = 1_000_000n;
 export async function adminBackfillTakers(req: Request, env: Env): Promise<Response> {
   if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
   if (env.DATA !== 'live') return error(409, 'live only');
-  if (!SEPOLIA.previousHook) return error(409, 'deployments/sepolia.json has no takerRecords contracts yet (D84)');
+  if (!CHAIN.previousHook) return error(409, 'deployments/sepolia.json has no takerRecords contracts yet (D84)');
   const body = (await req.json().catch(() => ({}))) as { batch?: unknown; dryRun?: unknown };
   const batch = typeof body.batch === 'number' && body.batch > 0 ? Math.min(40, Math.floor(body.batch)) : 10;
   const pc = publicClient(env);
   const head = await pc.getBlockNumber();
   const ids = new Set<bigint>();
-  for (let from = SEPOLIA.contractsBlock; from <= head; from += 10_000n) {
+  for (let from = CHAIN.contractsBlock; from <= head; from += 10_000n) {
     const to = from + 9_999n < head ? from + 9_999n : head;
-    const logs = parseEventLogs({ abi: oddsBookAbi, logs: await pc.getLogs({ address: SEPOLIA.oddsBook, fromBlock: from, toBlock: to }) });
+    const logs = parseEventLogs({ abi: oddsBookAbi, logs: await pc.getLogs({ address: CHAIN.oddsBook, fromBlock: from, toBlock: to }) });
     for (const l of logs) if (l.eventName === 'BetSettled' || l.eventName === 'BetRefunded') ids.add((l.args as { betId: bigint }).betId);
   }
   const all = [...ids].sort((a, b) => (a < b ? -1 : 1));
   const counted = await pc.multicall({
-    contracts: all.map((id) => ({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'takerCounted', args: [id] }) as const),
+    contracts: all.map((id) => ({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'takerCounted', args: [id] }) as const),
     allowFailure: false,
   });
   const todo = all.filter((_, i) => !counted[i]);
-  const bets = await pc.multicall({ contracts: todo.map((id) => ({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] }) as const), allowFailure: false });
+  const bets = await pc.multicall({ contracts: todo.map((id) => ({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] }) as const), allowFailure: false });
   const takers = [...new Map(bets.map((b) => [(b as { taker: Hex }).taker.toLowerCase(), (b as { taker: Hex }).taker])).values()];
   if (body.dryRun === true) return json({ settled: all.length, toBackfill: todo.map(String), takers });
 
@@ -163,7 +163,7 @@ export async function adminBackfillTakers(req: Request, env: Env): Promise<Respo
     const part = todo.slice(i, i + batch);
     const sent = await sendCalls(env, relayer, [
       {
-        to: SEPOLIA.ensRecordHook,
+        to: CHAIN.ensRecordHook,
         data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'backfillTakers', args: [part] }),
         label: `backfill-takers(${part.length})`,
         minGas: (BACKFILL_GAS_PER_BET * BigInt(part.length) + 300_000n).toString(),
@@ -176,19 +176,19 @@ export async function adminBackfillTakers(req: Request, env: Env): Promise<Respo
   const synced: Array<{ account: Hex; tx: Hex }> = [];
   const unlinked: Hex[] = [];
   for (const account of takers) {
-    const [resolver, dns] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [account] });
+    const [resolver, dns] = await pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [account] });
     if (zeroAddress(resolver)) {
       unlinked.push(account);
       continue;
     }
     const name = dnsDecode(dns);
     const [want, have] = await Promise.all([
-      pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [account] }),
+      pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [account] }),
       readOddsRecord(env, name),
     ]);
     if (want === have) continue;
     const [tx] = await sendCalls(env, relayer, [
-      { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [account] }), label: `sync:${name}`, minGas: SYNC_GAS.toString() },
+      { to: CHAIN.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [account] }), label: `sync:${name}`, minGas: SYNC_GAS.toString() },
     ]);
     synced.push({ account, tx: tx!.hash });
   }
@@ -207,7 +207,7 @@ async function readOddsRecord(env: Env, name: string): Promise<string | null> {
   const urAbi = parseAbi(['function resolve(bytes name, bytes data) view returns (bytes, address)']);
   try {
     const [raw] = await publicClient(env).readContract({
-      address: SEPOLIA.universalResolver,
+      address: CHAIN.universalResolver,
       abi: urAbi,
       functionName: 'resolve',
       args: [dnsEncode(name), encodeFunctionData({ abi: textAbi, functionName: 'text', args: [namehash(name), 'odds-record'] })],

@@ -45,6 +45,11 @@ export function scoreWords(o: Pick<Obituary, 'fitness'>): string {
   return `edge ${formatUsd(o.fitness.edgeCaptured)} minus thinking ${formatUsd(o.fitness.thinkingSpent)} = ${signedMoney(o.fitness.score)}`;
 }
 
+/** The cause of death with its money part rebuilt from the fitness, so the sum always adds up (older obituaries showed a negative edge as $0). */
+export function causeWords(o: Pick<Obituary, 'fitness' | 'cause'>): string {
+  return o.cause.replace(/^edge [^=]+= [^,;]+/i, scoreWords(o));
+}
+
 /** "6 h", "2 d 4 h", "35 min": how long an agent lived. */
 export function lifespan(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));

@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import type { FleetResponse, ObituariesResponse } from '../../core/api';
 import { brainLabel, type Birth, type Obituary } from '../../core/genome';
 import { useLive } from '../lib/api';
-import { birthLine, scoreWords } from '../lib/lives';
+import { birthLine, causeWords, scoreWords } from '../lib/lives';
 import { useNow } from '../lib/time';
 import { Card, CardAct, CardWho, Quote, Stamp, lightOf } from './Card';
 import { EnsName } from './EnsName';
@@ -27,7 +27,7 @@ export function ObituaryCard({ obituary: o, now, as = 'li' }: { obituary: Obitua
         <Stamp tone="hostile">Pruned</Stamp>
         <span className="num">{scoreWords(o)}</span>
       </p>
-      <p className="life-cause">{o.cause}</p>
+      <p className="life-cause">{causeWords(o)}</p>
       <Quote by={o.agent}>{o.lastWords}</Quote>
       <CardAct
         line={

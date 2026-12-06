@@ -45,6 +45,8 @@ describe('fitness', () => {
     const line = causeLine({ edge: cents(40), thinking: cents(91) }, { rank: 1, of: 6 }, NOW);
     expect(line).toBe('edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review');
     expect(line).not.toMatch(/%/);
+    // A negative edge keeps its sign, so the sum adds up on screen (live: −$0.69 − $0.07 = −$0.76).
+    expect(causeLine({ edge: -cents(69), thinking: cents(7) }, { rank: 1, of: 4 }, NOW)).toBe('edge −$0.69 minus thinking $0.07 = −$0.76, lowest of 4 at the 14:45 review');
   });
 });
 

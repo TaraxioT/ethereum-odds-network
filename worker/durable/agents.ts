@@ -1724,7 +1724,8 @@ export class Agents extends DurableObject<Env> {
 
   /** Its last words: one line in its own voice (one small model call, charged to the desk agent). */
   private async lastWords(label: string, f: { edge: bigint; thinking: bigint }): Promise<string> {
-    const draft = `I captured ${formatUsd(f.edge > 0n ? f.edge : 0n)} of edge and spent ${formatUsd(f.thinking)} thinking. Fair cut. The board will miss my prices.`;
+    const edge = f.edge < 0n ? `gave away ${formatUsd(-f.edge)} of edge` : `captured ${formatUsd(f.edge)} of edge`;
+    const draft = `I ${edge} and spent ${formatUsd(f.thinking)} thinking. Fair cut. The board will miss my prices.`;
     try {
       const r = await this.env.MINDS.getByName(fullName(label)).lastWords(draft);
       if (BigInt(r.cost) > 0n) await this.env.MINDS.getByName(HOUSE_NAME).chargeExternal(r.cost, r.model, `last words for ${fullName(label)}`).catch(() => undefined);
@@ -1807,7 +1808,7 @@ export class Agents extends DurableObject<Env> {
       const f = fit.get(m.label)!;
       const cause = causeLine({ edge: f.edge, thinking: f.thinking }, plan.prune, t);
       const obit = await this.obituaryFor(m, f, cause, child ? fullName(child.label) : undefined);
-      await this.prune(m.label, `Lowest score at the ${hhmm(t)} review: ${cause}.`, m, obit);
+      await this.prune(m.label, `Lowest score: ${cause}.`, m, obit);
       pruned = fullName(m.label);
     }
     let born: string | undefined;

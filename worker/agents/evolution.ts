@@ -292,9 +292,9 @@ export function birthLabel(focus: string, usedLeaves: ReadonlySet<string>, liveL
   return `${nextGeneration(`${parts.assets[0]}-${parts.words[0]}`, usedLeaves)}.${parent}`;
 }
 
-/** The plain cause of death: "edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review". */
+/** The plain cause of death: "edge $0.40 minus thinking $0.91 = −$0.51, lowest of 6 at the 14:45 review" (the edge keeps its sign). */
 export function causeLine(f: { edge: bigint; thinking: bigint }, rank: { rank: number; of: number } | null, at: number, admin?: string): string {
-  const money = `edge ${formatUsd(f.edge < 0n ? 0n : f.edge)} minus thinking ${formatUsd(f.thinking)} = ${signedMoney(f.edge - f.thinking)}`;
+  const money = `edge ${signedMoney(f.edge)} minus thinking ${formatUsd(f.thinking)} = ${signedMoney(f.edge - f.thinking)}`;
   const hhmm = new Date(at).toISOString().slice(11, 16);
   if (admin) return `${money}; pruned by the desk's team at ${hhmm} UTC: ${admin}`;
   return `${money}, ${rank && rank.rank === 1 ? 'lowest' : `number ${rank?.rank ?? '?'} from the bottom`} of ${rank?.of ?? '?'} at the ${hhmm} review`;

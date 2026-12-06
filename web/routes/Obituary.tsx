@@ -12,7 +12,7 @@ import { ExplorerLink, TxLink } from '../components/ChainLinks';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { useLive } from '../lib/api';
-import { lifespan, scoreWords, signedMoney, utcWords } from '../lib/lives';
+import { causeWords, lifespan, scoreWords, signedMoney, utcWords } from '../lib/lives';
 import { nameText } from '../lib/names';
 import { formatAgo, useNow } from '../lib/time';
 
@@ -152,7 +152,7 @@ export function ObituaryPage() {
 
         <section className="obit-sec" aria-label="Cause of death">
           <h3 className="obit-h">Cause</h3>
-          <p>{o.cause}</p>
+          <p>{causeWords(o)}</p>
         </section>
 
         <section className="obit-sec" aria-label="Last words">

@@ -1,15 +1,15 @@
 // Colour as character, v5 (D81). A house agent wears its department's colour
-// (closing orange, targets pink, versus violet, markets lime), the desk is
-// white, titles and the Hall are gold, and people and their own agents are
-// cyan, as in prototypes/v5. The colour sits on the disc ring and the first
-// word of the name only (web/lib/house.ts identityVar). The OKLCH hues below
-// are kept for the design page and older callers.
+// (closing orange, targets magenta, versus violet, markets blue), the desk is
+// white, titles and the Hall are gold. People and their own agents are white,
+// except the signed-in person, who is cyan: cyan is the viewer only. The colour
+// sits on the disc ring and the first word of the name only (web/lib/house.ts
+// identityVar). The OKLCH hues below are kept for the design page and older callers.
 
 import type { PartyKind } from '../../core/types';
-import { identityVar } from './house';
+import { identityTone, identityVar } from './house';
 import { nameParts } from './names';
 
-/** People: the viewer's cyan. */
+/** The viewer's cyan (other people are white). */
 export const USER_LIGHT = 'var(--you)';
 /** Failures and a title under a minute. */
 export const HOSTILE = 'var(--loss)';
@@ -48,13 +48,20 @@ export function circuitColor(name: string, kind: AnyKind): string {
 }
 
 /**
- * The two sides of a bet. If both would share a light (two people, or two
- * agents on the same hue), the taker goes plain white so the sides stay apart.
+ * The two sides of a bet. If both would share a light (two people, a person and
+ * the desk, or two agents of one department), the taker goes grey so the sides
+ * stay apart. The viewer's side is cyan either way.
  */
 export function pairColors(a: { name: string; kind: AnyKind }, b: { name: string; kind: AnyKind }): [string, string] {
-  const ca = circuitColor(a.name, a.kind);
-  const cb = circuitColor(b.name, b.kind);
-  return [ca, ca === cb ? '#ffffff' : cb];
+  const ka = isPerson(a.kind) ? 'person' : 'agent';
+  const kb = isPerson(b.kind) ? 'person' : 'agent';
+  const ca = identityVar(a.name, ka);
+  const cb = identityVar(b.name, kb);
+  const white = (t: string) => t === 'desk' || t === 'person';
+  const ta = identityTone(a.name, ka);
+  const tb = identityTone(b.name, kb);
+  if (white(ta) && white(tb)) return [ca, tb === 'person' ? identityVar(b.name, kb, 'var(--ink-3)') : 'var(--ink-3)'];
+  return [ca, ca === cb ? 'var(--ink-3)' : cb];
 }
 
 /** Style props that set `--c` (and optionally `--c2`) for a component. */

@@ -20,11 +20,20 @@ export function Track({ model, viewerSide, words, frozen, asset }: { model: Trac
       aria-label={`${asset} is at ${model.label}.${model.offererAhead === null ? '' : ` At this price ${viewerAhead ? 'you' : 'the other side'} would win.`}`}
     >
       <div className="track-bar">
-        {model.zones.map((z, i) => (
-          <span key={i} className={`zone ${z.side === viewerSide ? 'zone-you' : 'zone-house'}`} style={{ flex: `${Math.max(0.0001, z.w)} 0 0` }}>
-            {z.w > 0.14 ? words[z.side] : ''}
-          </span>
-        ))}
+        {model.zones.map((z, i) => {
+          // Where the price marker sits inside this zone (0 its left edge, 1 its right); the word steps aside from it (v5.css).
+          const from = model.zones.slice(0, i).reduce((sum, p) => sum + p.w, 0);
+          const m = model.x === null || z.w <= 0 ? null : (model.x - from) / z.w;
+          return (
+            <span key={i} className={`zone ${z.side === viewerSide ? 'zone-you' : 'zone-house'}`} style={{ flex: `${Math.max(0.0001, z.w)} 0 0` }}>
+              {z.w > 0.14 && (
+                <span className="zone-word" data-marker={m === null ? undefined : m >= 0.5 ? 'right' : 'left'} style={m === null ? undefined : ({ ['--m' as string]: m.toFixed(3) } as CSSProperties)}>
+                  {words[z.side]}
+                </span>
+              )}
+            </span>
+          );
+        })}
       </div>
       {model.walls.map((w) => (
         <span key={w.text} className="wall" style={{ ['--x' as string]: `${(w.x * 100).toFixed(1)}%` } as CSSProperties}>

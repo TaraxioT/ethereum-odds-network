@@ -52,15 +52,44 @@ export function houseOf(name: string, house?: HouseIdentity | null, kind?: Party
   return { role, department, generation, job: house?.job ?? null, stats: house?.stats ?? null };
 }
 
-/** The CSS colour token for a name: a department's colour, white for the desk, gold for titles and the Hall, cyan for people. */
-export function identityVar(name: string, kind?: PartyKind): string {
-  const own = nameParts(name).own;
-  if (/(^|\.)(title|hall)$/.test(own)) return 'var(--gold)';
+/**
+ * The CSS custom property that is cyan for the signed-in person and unset for everyone else
+ * ("--p-maya_oddsdesk_eth"). The session sets it on the page root (web/lib/session.tsx), so a
+ * name turns cyan when its owner signs in without any component having to draw again.
+ */
+export function viewerProp(person: string): string {
+  return `--p-${person.toLowerCase().replace(/[^a-z0-9-]/g, '_')}`;
+}
+
+/** The person a name belongs to: a person is their own, "agent.maya.oddsdesk.eth" is maya's. */
+function personOf(name: string): string {
+  return name.startsWith('agent.') ? name.slice('agent.'.length) : name;
+}
+
+/** Which family of colour a name draws in. `desk` and `person` are both white. */
+export type IdentityTone = 'gold' | 'desk' | 'department' | 'agent' | 'person';
+
+export function identityTone(name: string, kind?: PartyKind): IdentityTone {
+  if (/(^|\.)(title|hall)$/.test(nameParts(name).own)) return 'gold';
   const h = houseOf(name, null, kind);
-  if (h.role === 'desk') return '#ffffff';
-  if (h.department) return `var(--${h.department})`;
-  if (h.role === 'agent') return 'var(--ink-2)';
-  return 'var(--you)';
+  if (h.role === 'desk') return 'desk';
+  if (h.department) return 'department';
+  return h.role === 'agent' ? 'agent' : 'person';
+}
+
+/**
+ * The CSS colour for a name: a department's colour, white for the desk, gold for titles and the
+ * Hall, grey for other agents. A person, or a person's own agent, is white; cyan is the viewer
+ * only (D81), so it is cyan only when that person is the one signed in. `other` is what a person
+ * who is not the viewer gets (a bet's second side passes a grey so two people stay apart).
+ */
+export function identityVar(name: string, kind?: PartyKind, other = 'var(--ink)'): string {
+  const tone = identityTone(name, kind);
+  if (tone === 'gold') return 'var(--gold)';
+  if (tone === 'desk') return '#ffffff';
+  if (tone === 'department') return `var(--${houseOf(name, null, kind).department})`;
+  if (tone === 'agent') return 'var(--ink-2)';
+  return `var(${viewerProp(personOf(name))}, ${other})`;
 }
 
 /** The letter or number inside a disc: a worker's generation, a department's initial, a person's initial. */

@@ -172,7 +172,7 @@ function JournalCard({ entry, now, color }: { entry: JournalEntry; now: number; 
             cells={[
               { label: 'Fair stake', value: formatUsd(d.fairStake), tone: 'plain' },
               { label: 'Its stake', value: formatUsd(d.myStake) },
-              { label: diff < 0n ? 'Below fair by' : diff > 0n ? 'Above fair by' : 'Difference', value: formatUsd(diff < 0n ? -diff : diff), tone: 'cta' },
+              { label: diff < 0n ? 'Below fair by' : diff > 0n ? 'Above fair by' : 'Difference', value: formatUsd(diff < 0n ? -diff : diff) },
             ]}
           />
           <p className="jc-why">{d.why}</p>

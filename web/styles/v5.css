@@ -516,9 +516,14 @@ time {
     top: 0;
     align-self: start;
     max-height: 100vh;
-    overflow-y: auto;
-    scrollbar-width: thin;
+    overflow: hidden auto;
+    /* it scrolls with the wheel or a swipe; a drawn scrollbar narrowed it and cut its right edge off */
+    scrollbar-width: none;
     padding: 0 0 48px;
+  }
+
+  .rail::-webkit-scrollbar {
+    display: none;
   }
 
   .rail-page > .box {
@@ -1137,12 +1142,29 @@ a.lnk {
   place-items: center;
   min-width: 0;
   overflow: hidden;
+  container-type: inline-size;
   font: 500 11.5px/1 var(--f-text);
   white-space: nowrap;
   border-radius: 3px;
   transition:
     background 0.4s,
     box-shadow 0.4s;
+}
+
+/* The word steps aside when the price marker would cross it. `--m` is the marker's place in this
+   zone (0 at its left edge, 1 at its right); the word keeps 8px clear of the marker and 6px inside
+   the zone, and sits centred again once the marker has left. */
+.zone-word {
+  display: inline-block;
+  transition: transform 0.95s linear;
+}
+
+.zone-word[data-marker='right'] {
+  transform: translateX(clamp(-50cqw + 50% + 6px, (var(--m) - 0.5) * 100cqw - 50% - 8px, 0px));
+}
+
+.zone-word[data-marker='left'] {
+  transform: translateX(clamp(0px, (var(--m) - 0.5) * 100cqw + 50% + 8px, 50cqw - 50% - 6px));
 }
 
 .zone:first-child {
@@ -1195,6 +1217,7 @@ a.lnk {
   height: 30px;
   background: #fff;
   border-radius: 1px;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--void) 75%, transparent);
 }
 
 .track[data-frozen] .track-now i {
@@ -1528,6 +1551,10 @@ a.lnk {
   position: relative;
 }
 
+.payout[data-you='lost'] > b {
+  color: var(--loss);
+}
+
 .payout > span {
   font-size: 14px;
   color: var(--ink-3);
@@ -1798,7 +1825,9 @@ a.lnk {
   font-weight: 600;
 }
 
-.liverow[data-state='b'] .side-b .ens-label {
+/* cyan only for the viewer: their own name, on whichever side they are */
+.liverow[data-you='a'] .side-a .ens-label,
+.liverow[data-you='b'] .side-b .ens-label {
   color: var(--you);
 }
 
@@ -1923,7 +1952,7 @@ a.lnk {
 .mkt .st {
   font: 500 12px var(--f-text);
   text-align: right;
-  color: #6f9d8a;
+  color: var(--ink-3);
 }
 
 .mkt[data-state='closed'] .sym,
@@ -1980,13 +2009,14 @@ a.lnk {
   --k: var(--loss);
 }
 
-#announcer li[data-tone='keeper'],
+/* gold is titles only; a settlement or a refund keeps the plain dot */
 #announcer li[data-tone='title'] {
   --k: var(--gold);
 }
 
+/* an ENS record write: a white dot (cyan is the viewer only) */
 #announcer li[data-tone='ens'] {
-  --k: var(--you);
+  --k: var(--ink);
 }
 
 #announcer li .wire-name {
@@ -2035,6 +2065,17 @@ a.lnk {
 }
 
 /* ---------- Live ---------- */
+/* "Recently settled" and the births and deaths keep the column's side padding, like every other heading */
+.sec-settled > .sec-title {
+  font: 700 17px/1.2 var(--f-display);
+  letter-spacing: 0.02em;
+  padding: 22px var(--pad) 2px;
+}
+
+.live-page .lives {
+  padding: 22px var(--pad) 0;
+}
+
 .livelist {
   padding: 0;
   margin: 0;
@@ -2086,7 +2127,8 @@ a.lnk {
   font-weight: 600;
 }
 
-.arena-tug[data-state='b'] .tug-names .side-b {
+.arena-tug[data-you='a'] .tug-names .side-a,
+.arena-tug[data-you='b'] .tug-names .side-b {
   color: var(--you);
 }
 
@@ -2332,7 +2374,7 @@ a.lnk {
 }
 
 .check[data-state='done'] svg {
-  color: var(--win);
+  color: var(--you);
 }
 
 .check > div > b {
@@ -2634,7 +2676,7 @@ a.lnk {
 }
 
 .gen[data-state='newborn'] .open b {
-  color: var(--win);
+  color: var(--ink);
   font: 700 11px/1.6 var(--f-display);
   letter-spacing: 0.08em;
   text-transform: uppercase;

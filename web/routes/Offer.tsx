@@ -93,7 +93,7 @@ export function OfferPage() {
   const taken = BigInt(offer.takenStake ?? '0');
   const facts: FactCell[] = [
     { label: 'You stake', value: formatUsd(quote.stake), id: 'stake' },
-    { label: 'You win', value: formatUsd(quote.win), id: 'win' },
+    { label: 'You win', value: formatUsd(quote.win), tone: 'cta', id: 'win' },
     { label: 'Settles in', value: <Countdown deadline={offer.deadline} label="Settles in" />, tone: 'plain', id: 'settles' },
     taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: 'Pot', value: formatUsd(payoutFor(offer.offererStake, offer.takerStake)), id: 'pot' },
   ];

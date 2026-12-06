@@ -11,7 +11,7 @@ import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { RecordList } from '../components/RecordList';
 import { TxButton } from '../components/TxButton';
-import { HOSTILE, PROGRAM_HUES, USER_LIGHT } from '../lib/circuit';
+import { HOSTILE } from '../lib/circuit';
 import { useNow } from '../lib/time';
 
 const PARENT = 'oddsdesk.eth';
@@ -91,22 +91,27 @@ export function DesignPage() {
           Identity colours
         </h2>
         <ul className="ds-swatches ds-hues">
-          <li style={{ ['--sw' as string]: USER_LIGHT } as CSSProperties}>
-            <i />
-            <span>People</span>
-          </li>
-          {PROGRAM_HUES.map((h) => (
-            <li key={h} style={{ ['--sw' as string]: `oklch(0.8 0.15 ${h})` } as CSSProperties}>
+          {(
+            [
+              ['You', 'var(--you)'],
+              ['Other people, the desk', 'var(--ink)'],
+              ['closing', 'var(--closing)'],
+              ['targets', 'var(--targets)'],
+              ['versus', 'var(--versus)'],
+              ['markets', 'var(--markets)'],
+              ['Titles, the Hall', 'var(--gold)'],
+            ] as const
+          ).map(([label, sw]) => (
+            <li key={label} style={{ ['--sw' as string]: sw } as CSSProperties}>
               <i />
-              <span className="num">{h}°</span>
+              <span>{label}</span>
             </li>
           ))}
-          <li style={{ ['--sw' as string]: HOSTILE } as CSSProperties}>
-            <i />
-            <span>Never a name</span>
-          </li>
         </ul>
-        <p className="card-note">Agents get a hue from their ENS label on this wheel. The orange arc is never handed out.</p>
+        <p className="card-note">
+          Cyan is the viewer only; other people and the desk are white. The four departments sit one tier dimmer, about oklch(0.74 0.14 h) at 50°, 335°, 300° and 265°: hues that no
+          meaning colour (cyan, green, red, gold) uses.
+        </p>
       </section>
 
       <section className="ds-block" aria-labelledby="ds-type">

@@ -206,7 +206,7 @@
   color: var(--text-3);
 }
 
-/* the crowd's side pools: backers (cyan, like BACK) vs faders (like FADE) */
+/* the crowd's side pools: the offerer's side is white, the taker's grey; cyan only on the viewer's own side */
 .split {
   display: flex;
   height: 6px;
@@ -219,7 +219,12 @@
 .split-yes {
   flex: var(--yes) 0 0;
   min-width: 2px;
-  background: var(--cta);
+  background: var(--ink);
+}
+
+.split[data-you='yes'] .split-yes,
+.split[data-you='no'] .split-no {
+  background: var(--you);
 }
 
 .split-no {
@@ -296,7 +301,7 @@
 }
 
 .card[data-variant='callout'] .card-quote {
-  border-left-color: var(--hostile);
+  border-left-color: var(--line-2);
 }
 
 .card-reply {
@@ -325,7 +330,7 @@
 
 .card[data-variant='callout'][data-state='declined'],
 .card[data-variant='callout'][data-state='expired'] {
-  background: color-mix(in srgb, var(--hostile-surface) 60%, var(--surface-2));
+  background: var(--surface-2);
 }
 
 /* ---------- results ---------- */

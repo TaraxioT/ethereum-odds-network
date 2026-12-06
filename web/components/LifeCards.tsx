@@ -59,7 +59,7 @@ export function BirthCard({ agent, birth: b, at, now, as = 'li' }: { agent: stri
         {...(at !== null ? { at, now } : {})}
       />
       <p className="life-head">
-        <Stamp tone="win">Born</Stamp>
+        <Stamp tone="plain">Born</Stamp>
         <span>{birthLine(agent, b)}</span>
       </p>
       {b.replaces && (

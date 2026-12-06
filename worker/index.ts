@@ -53,7 +53,7 @@ import { getCupMe, postCupJoin } from './cups/join';
 
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
-import { adminCheck, adminDesk, getDesk, postOwner } from './hedera/routes';
+import { adminCheck, adminDesk, adminNames, getDesk, getIdentity, getRegistration, postOwner } from './hedera/routes';
 export { Agents } from './durable/agents';
 export { AgentMind } from './durable/mind';
 export { EventLog } from './durable/event-log';
@@ -209,6 +209,9 @@ const routes: Route[] = [
   route('POST', '/api/hedera/owner/:action', (req, env, _ctx, p) => postOwner(req, env, p.action!)),
   route('POST', '/admin/hedera/desk', (req, env) => adminDesk(req, env)),
   route('GET', '/admin/hedera/check', (req, env) => adminCheck(req, env)),
+  route('GET', '/api/hedera/agents/:leaf/registration.json', (_req, _env, _ctx, p) => getRegistration(decodeURIComponent(p.leaf!))),
+  route('GET', '/api/hedera/identity', () => getIdentity()),
+  route('POST', '/admin/hedera/names', (req, env) => adminNames(req, env)),
   route('GET', '/ws', async (req, env) => {
     if (req.headers.get('upgrade')?.toLowerCase() !== 'websocket') {
       return error(426, 'expected a WebSocket upgrade');

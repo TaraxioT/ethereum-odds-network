@@ -27,6 +27,7 @@ import {
   type OfferState,
   type Role,
 } from '../../core/hedera';
+import { HEDERA_AGENTS, hashscanContract, hederaEnsExplorer, hederaRegistrationUrl, registeredOf } from '../../core/hedera-identity';
 import { formatUsd } from '../../core/money';
 import { announce } from '../components/Announcer';
 import { formatAgo, formatLeft, useNow } from '../lib/time';
@@ -339,6 +340,7 @@ function AgentCard({ role, s, now }: { role: 'quoter' | 'aiAgent'; s: HederaStat
           ? 'No AI. It prices every bet with one formula and keeps an offer open on each asset.'
           : 'Asks an AI model what to do each minute. Code checks the answer against the limits before any money moves.'}
       </p>
+      <Identity role={role} />
       <p className="hd-result num" data-state={tone}>
         {signed(all.result)}
       </p>
@@ -361,6 +363,52 @@ function AgentCard({ role, s, now }: { role: 'quoter' | 'aiAgent'; s: HederaStat
         </div>
       </dl>
     </article>
+  );
+}
+
+/** D87: who the agent is on chain: its ENS name, its ERC-8004 entry on Hedera, its HCS-14 id. */
+function Identity({ role }: { role: 'quoter' | 'aiAgent' }) {
+  const a = HEDERA_AGENTS[role];
+  const reg = registeredOf(role);
+  return (
+    <dl className="hd-id" data-state={reg ? 'registered' : 'unregistered'} aria-label={`${NAME[role]}'s on-chain identity`}>
+      <div>
+        <dt>ENS</dt>
+        <dd>
+          <a className="hd-out hd-ens" href={hederaEnsExplorer(a.name)} target="_blank" rel="noreferrer" aria-label={`${a.name} on the ENS explorer`}>
+            {a.name} <span aria-hidden="true">↗</span>
+          </a>
+        </dd>
+      </div>
+      <div>
+        <dt>ERC-8004</dt>
+        <dd>
+          {reg ? (
+            <>
+              <Out href={hashscanTx(reg.tx)} label={`${NAME[role]} registered as agent number ${reg.agentId} in the ERC-8004 registry on Hedera`}>
+                <span className="num">Agent #{reg.agentId}</span>
+              </Out>{' '}
+              <a className="hd-out" href={hederaRegistrationUrl(a.leaf)} target="_blank" rel="noreferrer" aria-label={`${NAME[role]}'s ERC-8004 registration file`}>
+                file
+              </a>{' '}
+              <Out href={hashscanContract()} label="The ERC-8004 identity registry on Hedera testnet">
+                registry
+              </Out>
+            </>
+          ) : (
+            'not registered yet'
+          )}
+        </dd>
+      </div>
+      {reg && (
+        <div>
+          <dt>HCS-14</dt>
+          <dd className="hd-uaid num" title={reg.uaid} data-uaid={reg.uaid}>
+            {reg.uaid}
+          </dd>
+        </div>
+      )}
+    </dl>
   );
 }
 

@@ -50,5 +50,21 @@
   "desk": {
     "address": "0xB0042BE634677a7048CC7C98930fD66E2eBC2b91",
     "accountId": "0.0.11750379"
+  },
+  "identity": {
+    "registry": "0x8004A818BFB912233c491871b3d84c89A494BD9e",
+    "chainId": 296,
+    "agents": {
+      "quoter": {
+        "agentId": 618,
+        "tx": "0xf3e362902cfa3007200aa9ffea30ee1b36d0dc1f6decf122ee2fcc5e4f652ea5",
+        "uaid": "uaid:aid:6QcdABigEAZQyyg6EvrwH3JnZBDSABozZusEvFouke5yySL2SCZupGNwAXFZuC93kX;uid=618;registry=erc-8004;nativeId=hedera:testnet:0.0.11747061"
+      },
+      "aiAgent": {
+        "agentId": 619,
+        "tx": "0x7b9992c115d6d0691673d4c5e7963d2b6b62be37a0b18c77030af30772b82c95",
+        "uaid": "uaid:aid:5EsEKNNn8VRjuoaTW9XVc29sMtCFoq3p7P2mpBAsHzzEui7B4BCZ5Cgx3Leyp2zKyP;uid=619;registry=erc-8004;nativeId=hedera:testnet:0.0.11747066"
+      }
+    }
   }
 }

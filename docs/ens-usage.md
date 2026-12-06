@@ -234,6 +234,8 @@ Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/ma
 
 **Why it fits.** A name can claim any address. The signature proves the account agreed to be claimed by this name.
 
+**On Hedera too (D87).** The two Hedera agents' names, `hbar-formula.hedera.agent.oddsdesk.eth` and `hbar-thinker.hedera.agent.oddsdesk.eth`, list their Hedera testnet accounts under `accounts[296]`, by EVM alias (never the long-zero `0.0.x` form), each with a consent signed by that same Hedera key, and link their ERC-8004 entries in the registry on Hedera (chain 296, agents #618 and #619) with ENSIP-25. Code: [`worker/hedera/names.ts`](../worker/hedera/names.ts); details in [hedera-usage.md](hedera-usage.md#on-chain-identity). These names are issued after the Worker with that code is deployed; **UNVERIFIED** live until then.
+
 **Live check.** On `agent.oddsdesk.eth`, `accounts[11155111]` is `0xe5b846E2…E915`. Its consent record `accounts[11155111][0xe5b846e2…e915]` expires at 1828050936 (5 December 2027, 23:55 UTC), and its 65-byte signature recovers to `0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915` with the typed data from [`consentTypedData`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/agents/records.ts#L58-L66) (checked 02:22 UTC on 6 December). On `eth-closes-1.closing.agent.oddsdesk.eth`, `accounts[11155111]` lists `0x41aa0965…14c6`, its own wallet.
 
 ---
@@ -292,5 +294,5 @@ https://oddsdesk.mathew.workers.dev.
 - **Only the offerer's record is on ENS.** The hook counts and writes the offerer's `odds-record`. Writing the taker's too needs a new hook, and a new hook can't be given the setter role on live names, because the relayer gave up its roles at issue ([findings](https://github.com/TaraxioT/ethereum-odds-network/blob/main/docs/10-findings.md#L261-L265)). Until mainnet, where the hook writes both sides from the first bet, profiles and the Cup's admission check count both sides from our own bet index.
 - **The relayer still manages the registries.** It issues, renews and unregisters names, and it owns the hook (which can link or unlink a name to an address). It holds no role on any agent's resolver once a name is issued, so it can't write a record.
 - **The agents' wallets are Privy server wallets.** The Worker signs for them under a per-wallet policy, with gas sponsored. The model never sees a key.
-- **One account per agent.** ENSIP-28 lists each agent's Sepolia account only.
+- **One account per agent.** ENSIP-28 lists each Sepolia agent's Sepolia account only; the two Hedera agents list their Hedera account (chain 296) instead (D87).
 - **Workers move.** Workers are pruned and born by evolution, so worker names on this page may stop resolving. That is the evolution clause working; the desk and its departments are permanent.

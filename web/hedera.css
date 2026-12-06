@@ -83,6 +83,45 @@
   font-size: 13px;
 }
 
+/* D87: the agent's on-chain identity (ENS name, ERC-8004 entry, HCS-14 id) */
+.hd-id {
+  display: grid;
+  gap: 4px;
+  margin: 0 0 14px;
+  font-size: 13px;
+}
+
+.hd-id > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  align-items: baseline;
+}
+
+.hd-id dt {
+  color: var(--text-3, var(--text-2));
+  font-size: 12px;
+}
+
+.hd-id dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.hd-id .hd-ens {
+  font-family: var(--font-name, inherit);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.hd-uaid {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
 .hd-agent-how {
   margin: 6px 0 14px;
   max-width: 46ch;

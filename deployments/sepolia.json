@@ -41,6 +41,12 @@
       "note": "The first test parent (D44), retired 6 Dec 2026 (D60). Its names keep their records; nothing new is issued under it."
     }
   },
+  "cups": {
+    "name": "cup.oddsdesk.eth",
+    "contract": null,
+    "block": null,
+    "note": "D79: the Cups contract (contracts/script/DeployCups.s.sol). Fill contract and block after the deploy; the Worker's cup routes and indexer stay off while contract is null. Each cup is a name under cup.oddsdesk.eth with its own resolver, issued by POST /admin/cups/launch."
+  },
   "titles": {
     "title": {
       "name": "title.oddsdesk.eth",

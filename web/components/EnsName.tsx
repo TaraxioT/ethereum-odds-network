@@ -47,9 +47,11 @@ export function EnsName({
       {/* a break opportunity: the parent may drop to its own line, the name is never cut */}
       <wbr />
       {parent && <span className="ens-parent">.{parent}</span>}
+      {/* the desk agent is never the bare "agent" (D70): where the parent is hidden, it reads "Desk agent" */}
+      {own === 'agent' && parent && <span className="ens-desk">Desk agent</span>}
     </>
   );
-  const desk = nameParts(name).own === 'agent' ? 'true' : undefined;
+  const desk = own === 'agent' ? 'true' : undefined;
   const shown = !link ? (
     <span className="ens" title={name} style={style} data-desk={desk}>
       {body}

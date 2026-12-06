@@ -56,9 +56,9 @@ function Side({ party, side, color, says, stake, wins, people, mark }: { party: 
       </div>
       <div className="side-info">
         <EnsName name={party.ensName} kind={party.kind} />
-        <ModelTag name={party.ensName} />
         <span className="side-rec num" data-state={people ? 'ready' : 'loading'}>
           {people ? recordWords(p?.record) : 'Reading the record…'}
+          {party.kind === 'agent' && <ModelTag name={party.ensName} />}
         </span>
         <p className="side-says">
           Says <b>{says}</b>.

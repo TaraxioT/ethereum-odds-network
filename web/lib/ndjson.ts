@@ -3,34 +3,11 @@
 // { error, status } last. Old-style plain JSON answers (fixtures mode, or a
 // Worker that doesn't stream) are read as before.
 
-import type { TxStreamEnd, TxStreamLine } from '../../core/api';
 import type { TxProgress } from '../../core/grid';
+import { NDJSON, isEnd, isProgress, jsonLines, readTxStream } from '../../core/ndjson';
 import { ApiError } from './api';
 
-export const NDJSON = 'application/x-ndjson';
-
-export const isProgress = (l: TxStreamLine): l is TxProgress => typeof (l as TxProgress).phase === 'string';
-export const isEnd = (l: TxStreamLine): l is TxStreamEnd => 'status' in l && ('result' in l || 'error' in l);
-
-/** Split a text chunk stream into JSON lines (a line may arrive in pieces). */
-export async function* jsonLines(body: ReadableStream<Uint8Array>): AsyncGenerator<unknown> {
-  const reader = body.getReader();
-  const dec = new TextDecoder();
-  let buf = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    buf += done ? dec.decode() : dec.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buf.indexOf('\n')) >= 0) {
-      const line = buf.slice(0, nl).trim();
-      buf = buf.slice(nl + 1);
-      if (line) yield JSON.parse(line) as unknown;
-    }
-    if (done) break;
-  }
-  const rest = buf.trim();
-  if (rest) yield JSON.parse(rest) as unknown;
-}
+export { NDJSON, isEnd, isProgress, jsonLines };
 
 /**
  * The answer of a POST that may stream: progress lines go to `onProgress`, and the
@@ -43,15 +20,9 @@ export async function readTxAnswer<T>(res: Response, onProgress?: (p: TxProgress
     if (!res.ok) throw new ApiError(res.status, body?.error ?? `${res.status} ${res.statusText}`);
     return body as T;
   }
-  for await (const raw of jsonLines(res.body)) {
-    const line = raw as TxStreamLine;
-    if (isEnd(line)) {
-      if ('error' in line) throw new ApiError(line.status, line.error);
-      return line.result as T;
-    }
-    if (isProgress(line)) onProgress?.(line);
-  }
-  throw new ApiError(502, 'the answer ended before the result');
+  const end = await readTxStream(res.body, onProgress);
+  if ('error' in end) throw new ApiError(end.status, end.error);
+  return end.result as T;
 }
 
 /** POST JSON, asking for the streamed answer. */

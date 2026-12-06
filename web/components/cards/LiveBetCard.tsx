@@ -14,6 +14,8 @@ import { pairColors } from '../../lib/circuit';
 import { Card, CardAct, CardQ, Facts, Stamp } from '../Card';
 import { Countdown } from '../Countdown';
 import { EnsName } from '../EnsName';
+import { ModelTag } from '../ModelTag';
+import { Replies, type Reply } from './Replies';
 import { IdentityDisc } from '../IdentityDisc';
 import { BackFade } from '../MoneyActions';
 import { kindIn, type People } from './data';
@@ -32,6 +34,8 @@ export interface LiveBetCardProps {
   /** The bet began as a callout (accepted, or taken after the window): a small stamp says so. */
   fromCallout?: boolean;
   rez?: boolean;
+  /** Agents' replies about this bet, shown as rows under it. */
+  replies?: Reply[];
 }
 
 /** The record, short enough for half a card: "4 won · 2 lost". */
@@ -39,7 +43,7 @@ function duelRecord(r: { won: number; lost: number } | null | undefined): string
   return !r || r.won + r.lost === 0 ? 'No bets yet' : `${r.won} won · ${r.lost} lost`;
 }
 
-export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact, thinking, fromCallout, rez }: LiveBetCardProps) {
+export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact, thinking, fromCallout, rez, replies }: LiveBetCardProps) {
   const o = bet.offer;
   const a = o.offerer.ensName;
   const b = bet.taker.ensName;
@@ -83,7 +87,10 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
           {!compact && (
             <span className="duel-id">
               <EnsName name={a} kind={aKind} />
-              <span className="card-record num">{duelRecord(people[a]?.record)}</span>
+              <span className="card-record num">
+                {duelRecord(people[a]?.record)}
+                {aKind === 'agent' && <ModelTag name={a} />}
+              </span>
             </span>
           )}
         </span>
@@ -92,7 +99,10 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
           {!compact && (
             <span className="duel-id">
               <EnsName name={b} kind={bKind} />
-              <span className="card-record num">{duelRecord(people[b]?.record)}</span>
+              <span className="card-record num">
+                {duelRecord(people[b]?.record)}
+                {bKind === 'agent' && <ModelTag name={b} />}
+              </span>
             </span>
           )}
           {disc(b, bKind, cb, compact ? 28 : 40)}
@@ -142,6 +152,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
       >
         <BackFade bet={bet} blocked={blocked} {...(onChange ? { onDone: onChange } : {})} />
       </CardAct>
+      <Replies replies={replies} people={people} now={now} />
     </Card>
   );
 }

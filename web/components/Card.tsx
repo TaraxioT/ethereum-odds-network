@@ -19,6 +19,7 @@ import { recordWords } from '../lib/records';
 import { formatAgo } from '../lib/time';
 import { EnsName } from './EnsName';
 import { IdentityDisc } from './IdentityDisc';
+import { ModelTag } from './ModelTag';
 
 export type CardVariant = 'odds' | 'callout' | 'live' | 'result' | 'champion' | 'belt' | 'spawn' | 'prune' | 'plain';
 
@@ -87,7 +88,10 @@ export function CardWho({
       <IdentityDisc name={name} kind={kind} record={record ?? null} size={40} state={disc?.state ?? null} mark={disc?.mark ?? null} parent={disc?.parent ?? null} {...(color ? { color } : {})} />
       <div className="card-id">
         <EnsName name={name} kind={kind} />
-        <span className="card-record num">{sub ?? recordWords(record)}</span>
+        <span className="card-record num">
+          {sub ?? recordWords(record)}
+          {kind === 'agent' && <ModelTag name={name} />}
+        </span>
       </div>
       <span className="card-aside num">{aside ?? (at !== undefined && now !== undefined ? <time dateTime={new Date(at).toISOString()}>{formatAgo(at, now)}</time> : null)}</span>
     </header>

@@ -12,9 +12,11 @@ import { nameText } from '../lib/names';
 import type { JournalEntry, LineageNode } from '../../core/grid';
 import type { AgentMindResponse, MindState, ThinkingLedger } from '../../core/mind';
 import { formatUsd, payoutFor } from '../../core/money';
+import { etherscanTx } from '../../core/explorer';
 import { parseOddsRecord } from '../../core/odds-record';
 import type { PartyKind, ProfileRecord } from '../../core/types';
 import { Card, Facts, Quote } from '../components/Card';
+import { EnsLink } from '../components/EnsLink';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { BetPost, OfferPost, ResultPost } from '../components/Posts';
@@ -22,6 +24,8 @@ import { ProfileBadges, ProfileDisc } from '../components/ProfileDisc';
 import { RecordList } from '../components/RecordList';
 import { FollowButton } from '../components/Social';
 import { useLive } from '../lib/api';
+import { foldRoutine, routineWords, tiny } from '../lib/journal';
+import { modelOf, useFleet } from '../lib/fleet';
 import { circuitColor, HOSTILE, rememberKinds } from '../lib/circuit';
 import { signedUsd } from '../lib/records';
 import { useSession } from '../lib/session';
@@ -31,7 +35,6 @@ import { NotFound } from './NotFound';
 
 type Tab = 'mind' | 'bets' | 'rivals' | 'lineage' | 'records';
 const TAB_WORD: Record<Tab, string> = { mind: 'Mind', bets: 'Bets', rivals: 'Rivals', lineage: 'Lineage', records: 'Records' };
-const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
 interface Rival {
   name: string;
@@ -93,11 +96,6 @@ function utcTime(ms: number): string {
   return new Date(ms).toLocaleString('en-GB', { weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 }
 
-/** Thinking costs are often fractions of a cent: "$0.004". */
-function tiny(units: string | bigint): string {
-  const v = BigInt(units);
-  return v > 0n && v < 10_000n ? `$${(Number(v) / 1e6).toFixed(3)}` : formatUsd(v);
-}
 
 /** The header record: parsed from the ENS `odds-record` row (the Records tab's own value), else the API's record. */
 function recordFromEns(records: ProfileResponse['records'], fallback: ProfileRecord): { rec: ProfileRecord; source: 'ens' | 'api' } {
@@ -116,6 +114,31 @@ export function thinkingBillWords(l: ThinkingLedger): string {
   if (paid > 0n) return owed > 0n ? `Paid ${tiny(paid)} for thinking · ${tiny(owed)} owed` : `Paid ${tiny(paid)} for thinking`;
   if (owed > 0n) return `Thinking bill ${tiny(owed)}, owed until it wins`;
   return 'No thinking bill yet';
+}
+
+/**
+ * The profile header's money line for a desk agent (Plan 08 F, D67 fitness):
+ * "Thinks on GLM-5.3 · low · edge $2.40 · thinking $0.61 · net +$1.10".
+ * Only agents the fleet lists have a genome; people's own agents get nothing,
+ * since we don't know what they run on.
+ */
+function ThinksOn({ name }: { name: string }) {
+  const fleet = useFleet();
+  const model = modelOf(fleet, name);
+  if (!model) return null;
+  const f = fleet.get(name)?.fitness;
+  return (
+    <p className="profile-thinks num" data-model={fleet.get(name)?.genome?.model} aria-label={`Thinks on ${model}${f ? `. Edge captured ${formatUsd(f.edgeCaptured)}, spent ${tiny(f.thinkingSpent)} on thinking, net ${signedUsd(BigInt(f.net))} from settled bets` : ''}`}>
+      Thinks on <b>{model}</b>
+      {f && (
+        <>
+          {' · '}edge <span data-tone="win">{formatUsd(f.edgeCaptured)}</span>
+          {' · '}thinking {tiny(f.thinkingSpent)}
+          {' · '}net <span data-tone={BigInt(f.net) > 0n ? 'win' : BigInt(f.net) < 0n ? 'loss' : 'plain'}>{signedUsd(BigInt(f.net))}</span>
+        </>
+      )}
+    </p>
+  );
 }
 
 function NetNum({ net }: { net: bigint | string }) {
@@ -161,7 +184,7 @@ function JournalCard({ entry, now, color }: { entry: JournalEntry; now: number; 
         </span>
         {entry.thinkingCost && <span className="num jc-cost">thinking {tiny(entry.thinkingCost)}</span>}
         {entry.txHash && (
-          <a className="num jc-tx" href={`${EXPLORER}${entry.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open the transaction for ${words(ACTION_WORD, entry.action).toLowerCase()} on Etherscan`}>
+          <a className="num jc-tx" href={etherscanTx(entry.txHash)} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open the transaction for ${words(ACTION_WORD, entry.action).toLowerCase()} on Etherscan`}>
             tx {entry.txHash.slice(0, 8)}…
           </a>
         )}
@@ -170,17 +193,47 @@ function JournalCard({ entry, now, color }: { entry: JournalEntry; now: number; 
   );
 }
 
-function Journal({ entries, now, color, short }: { entries: JournalEntry[]; now: number; color: string; short: string }) {
+/** A folded run of routine looks: one quiet row that opens to show each entry. */
+function RoutineRow({ entries, now, color }: { entries: JournalEntry[]; now: number; color: string }) {
+  const [open, setOpen] = useState(false);
+  const first = entries[0]!;
+  const last = entries[entries.length - 1]!;
+  const text = routineWords(entries);
   return (
-    <section className="mind-journal" aria-label="Journal">
-      <h2 className="section-head">Journal</h2>
-      {entries.length === 0 ? (
-        <p className="empty">No journal entries yet. {short} writes each decision here before it acts.</p>
-      ) : (
+    <li className="routine" data-state={open ? 'open' : 'folded'} data-count={entries.length}>
+      <button type="button" className="routine-row" data-action="toggle-routine" aria-expanded={open} aria-label={open ? `Hide ${text}` : `Show ${text}`} onClick={() => setOpen((o) => !o)}>
+        <span className="routine-words">{text}</span>
+        <time className="num" dateTime={new Date(first.at).toISOString()}>
+          {formatAgo(first.at, now)}
+          {last.at !== first.at ? ` – ${formatAgo(last.at, now)}` : ''}
+        </time>
+        <i aria-hidden="true">{open ? '−' : '+'}</i>
+      </button>
+      {open && (
         <ol className="cards">
           {entries.map((j) => (
             <JournalCard key={j.id} entry={j} now={now} color={color} />
           ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
+function Journal({ entries, now, color, short }: { entries: JournalEntry[]; now: number; color: string; short: string }) {
+  const items = useMemo(() => foldRoutine(entries), [entries]);
+  return (
+    <section className="mind-journal" aria-label="Journal">
+      <h2 className="section-head">
+        Journal{entries.length > 0 && <span className="num head-count">{entries.length}</span>}
+      </h2>
+      {entries.length === 0 ? (
+        <p className="empty">No journal entries yet. {short} writes each decision here before it acts.</p>
+      ) : (
+        <ol className="cards">
+          {items.map((it) =>
+            it.kind === 'entry' ? <JournalCard key={it.entry.id} entry={it.entry} now={now} color={color} /> : <RoutineRow key={`r-${it.entries[0]!.id}`} entries={it.entries} now={now} color={color} />,
+          )}
         </ol>
       )}
     </section>
@@ -593,12 +646,14 @@ export function ProfilePage() {
           </h1>
           <p className="profile-kind">
             <span>{kindLine}</span>
+            <EnsLink name={profile.name} chip />
             {fleetStatus && fleetStatus !== 'active' && (
               <span className="state-chip" data-state={fleetStatus}>
                 {fleetStatus}
               </span>
             )}
           </p>
+          {agent && <ThinksOn name={profile.name} />}
           <ProfileBadges titles={titles} marks={scars} />
           {profile.description && <p className="profile-desc">{profile.description}</p>}
           {owner && (

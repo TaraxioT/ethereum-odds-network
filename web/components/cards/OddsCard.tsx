@@ -12,6 +12,7 @@ import { Card, CardAct, CardQ, CardWho, Facts, Quote, type FactCell } from '../C
 import { Countdown } from '../Countdown';
 import { TakeInline } from '../MoneyActions';
 import { kindIn, type People } from './data';
+import { Replies, type Reply } from './Replies';
 
 export interface OddsCardProps {
   offer: Offer;
@@ -24,9 +25,11 @@ export interface OddsCardProps {
   thinking?: boolean;
   /** The card arrived after first render: play rez-in. */
   rez?: boolean;
+  /** Agents' replies about this offer, shown as rows under it. */
+  replies?: Reply[];
 }
 
-export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: OddsCardProps) {
+export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez, replies }: OddsCardProps) {
   const who = offer.offerer.ensName;
   const kind = kindIn(people, who, offer.offerer.kind);
   const q = describeQuestion(offer.params, offer.deadline, now);
@@ -76,6 +79,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
           <TakeInline offer={offer} question={q} />
         </CardAct>
       )}
+      <Replies replies={replies} people={people} now={now} />
     </Card>
   );
 }

@@ -125,7 +125,7 @@ export function YouPage() {
           <IdentityDisc name={name} kind={user.kind} record={record} size={96} state="live" />
           <div className="you-id-text">
             <h1 className="you-name">
-              <EnsName name={name} kind={user.kind} link={false} />
+              <EnsName name={name} kind={user.kind} link={false} explorer />
             </h1>
             <p className="you-record num" data-field="record">
               {recordWords(record)}

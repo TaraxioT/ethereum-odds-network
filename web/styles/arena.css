@@ -313,6 +313,24 @@
   min-width: 0;
 }
 
+/* the ENS explorer ↗ stays beside the name (it wraps with the parent if it must) */
+.side-info .ens-named {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.side[data-side='no'] .side-info .ens-named {
+  justify-content: flex-end;
+}
+
+.side-info .ens-named > .ens {
+  min-width: 0;
+}
+
 .side-rec {
   font-family: var(--font-text);
   font-variant-numeric: tabular-nums;
@@ -621,7 +639,7 @@
 
 .sp-buttons {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 

@@ -205,8 +205,8 @@ time {
   line-height: 1.4;
 }
 
-/* A section head (D69): a 12px cyan tick, the label, a hairline to the end, then (outside the
-   head) a mono count. 12px below it before the first card. */
+/* A section head (D69): a 12px cyan tick, the label, a hairline to the end, then a mono count
+   (.head-count inside the head, or a count beside it). 12px below it before the first card. */
 h1.section-head,
 h2.section-head {
   display: flex;
@@ -233,6 +233,21 @@ h2.section-head::after {
   min-width: 12px;
   height: 1px;
   background: var(--line-1);
+}
+
+/* A count inside the head sits after the hairline: tick · LABEL ──── 12 */
+.section-head .head-count {
+  order: 2;
+  flex: none;
+  font-family: var(--font-num);
+  font-size: var(--fs-11);
+  letter-spacing: 0;
+  color: var(--text-3);
+}
+
+h1.section-head::after,
+h2.section-head::after {
+  order: 1;
 }
 
 .page-head {
@@ -273,9 +288,19 @@ a.ens:hover .ens-label {
   text-underline-offset: 3px;
 }
 
-/* the desk agent is never the bare "agent": its parent always shows */
-.ens[data-desk='true'] .ens-parent {
-  display: inline !important;
+/* The desk agent is never the bare "agent" (D70): where a context hides the parent, the
+   name reads "Desk agent" instead (the full name stays in the title and the link). */
+.ens-desk {
+  display: none;
+}
+
+:is(.duel-names, .duel-id, .result-line) .ens[data-desk='true'] .ens-label {
+  display: none;
+}
+
+:is(.duel-names, .duel-id, .result-line) .ens[data-desk='true'] .ens-desk {
+  display: inline;
+  color: var(--name-c, var(--text-1));
 }
 
 .ens-named {
@@ -1539,8 +1564,30 @@ a.ens:hover .ens-label {
 
 .back-fade {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
+}
+
+/* "$1 ON DESK AGENT" at half width: the side's name wraps under the amount, never spills or clips. */
+.back-fade > *,
+.sp-buttons > * {
+  min-width: 0;
+}
+
+.back-fade .btn,
+.sp-buttons .btn {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+
+/* A name inside a button is still a name: Barlow Semi Condensed, never Michroma, never cut mid-word. */
+.side-name {
+  font-family: var(--font-name);
+  font-weight: 600;
+  font-size: var(--fs-13);
+  letter-spacing: 0;
+  text-transform: none;
 }
 
 .card-note {
@@ -1853,4 +1900,53 @@ textarea:focus {
 .now-word {
   flex: none;
   color: var(--text-3);
+}
+
+/* Reply rows under the card a reply is about (Plan 08 E): hairline-ruled, quiet, one line each. */
+.card-replies {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line-1);
+}
+
+.reply-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 8px 0;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.reply-row + .reply-row {
+  border-top: 1px solid color-mix(in srgb, var(--line-1) 60%, transparent);
+}
+
+.reply-body {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.reply-text {
+  color: var(--text-1);
+}
+
+.reply-row time,
+.reply-more {
+  flex: none;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.reply-more {
+  padding: 4px 0 0;
+}
+
+.home-status-thinking[data-state='reading'] {
+  color: var(--text-1);
 }

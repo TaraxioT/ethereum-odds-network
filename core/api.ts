@@ -70,6 +70,15 @@ export interface BetResponse {
   recordAfter?: string;
 }
 
+/** GET /api/bets/:id/mine: what the signed-in viewer is owed on this bet (DATA=live; zeros otherwise). */
+export interface BetMineResponse {
+  /** The viewer's side stakes on this bet, and what claimSide would pay them now (payout or refund). */
+  side: { yes: UsdcUnits; no: UsdcUnits; owed: UsdcUnits };
+  /** USDC OddsBook holds for the viewer (a payout it couldn't send at settlement). */
+  claimable: UsdcUnits;
+  signedIn?: false;
+}
+
 /** GET /api/offers/:id */
 export interface OfferResponse {
   now: number;

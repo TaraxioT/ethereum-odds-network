@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import type { BetResponse, PersonSummary } from '../../core/api';
+import type { BetMineResponse, BetResponse, PersonSummary } from '../../core/api';
 import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
 import { etherscanTx } from '../../core/explorer';
 import { nameText, shortName } from '../lib/names';
@@ -29,7 +29,7 @@ import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
 import type { TxHandle } from '../components/TxButton';
 import { oddsRecordText } from '../components/Wire';
-import { ApiError, useLive } from '../lib/api';
+import { ApiError, getJson, useLive } from '../lib/api';
 import { betState, usdUnits } from '../lib/bets';
 import { pairColors, rememberKinds } from '../lib/circuit';
 import { subscribe } from '../lib/live';
@@ -38,7 +38,7 @@ import { recordWords } from '../lib/records';
 import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 import { useActions } from '../live/actions';
-import { ClaimPayout } from '../live/payout';
+import { ClaimPayout, ClaimSide } from '../live/payout';
 import { Tug } from '../components/v5/Track';
 import { pricesOf, useBoard } from '../lib/board';
 import { startUsd, trackModel } from '../lib/standing';
@@ -123,6 +123,21 @@ export function BetPage() {
   const [poolNow, setPoolNow] = useState<Pool | null>(null);
 
   const ready = res.state === 'ready' ? res.value : null;
+  /** What the signed-in viewer is owed here (side bets, held payouts), read from the chain once the bet is over. */
+  const [mine, setMine] = useState<BetMineResponse | null>(null);
+  const [mineTick, setMineTick] = useState(0);
+  const over = ready ? ready.bet.status !== 'live' : false;
+  const signedInLive = me?.data === 'live' && !!me.user;
+  useEffect(() => {
+    if (!over || !signedInLive) return;
+    let alive = true;
+    void getJson<BetMineResponse>(`/api/bets/${encodeURIComponent(id)}/mine`)
+      .then((m) => alive && setMine(m))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [id, over, signedInLive, mineTick]);
   const bet: Bet | null = ready?.bet ?? (handed && handed.id === id && handed.offer ? handed : null);
 
   useEffect(() => {
@@ -208,7 +223,9 @@ export function BetPage() {
   const people = ready?.people ?? null;
   const sidePool = poolNow ?? ready?.sidePool ?? null;
   const viewer = me?.user?.ensName ?? null;
-  const state = betState(bet, now, viewer);
+  const mySide = mine ? (BigInt(mine.side.yes) > 0n ? 'yes' : BigInt(mine.side.no) > 0n ? 'no' : null) : null;
+  const state = betState(bet, now, viewer, mySide);
+  const sideOwed = mine ? BigInt(mine.side.owed) : 0n;
   const q = describeQuestion(bet.offer.params, bet.deadline, now);
   const pot = payoutFor(bet.offer.offererStake, bet.offer.takerStake);
   const offerer = bet.offer.offerer;
@@ -348,7 +365,8 @@ export function BetPage() {
               </span>
             </p>
           )}
-          {settled && me?.data === 'live' && viewer && viewer === winner?.ensName && <ClaimPayout betId={bet.id} name={viewer} />}
+          {settled && me?.data === 'live' && viewer && viewer === winner?.ensName && <ClaimPayout betId={bet.id} name={viewer} paid={paidOut(pot)} held={mine ? BigInt(mine.claimable) : null} />}
+          {me?.data === 'live' && viewer && !inBet && sideOwed > 0n && <ClaimSide betId={bet.id} owed={sideOwed} refund={refunded || !sidePool || sidePool.yesTotal === '0' || sidePool.noTotal === '0'} onClaimed={() => setMineTick((t) => t + 1)} />}
         </section>
       )}
 

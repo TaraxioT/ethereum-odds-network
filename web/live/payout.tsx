@@ -15,6 +15,7 @@ import { announce } from '../components/Announcer';
 import { ApiError, getJson, postJson } from '../lib/api';
 import { TxStrip, buttonState, isRunning, useTxProgress } from './progress';
 import { useWallet } from './wallet';
+import { useActions } from './actions';
 
 export function paidWords(r: Pick<PayoutResponse, 'payout' | 'token' | 'ethOut' | 'rateLabel' | 'name'>): string {
   return r.token === 'ETH' && r.ethOut
@@ -22,7 +23,11 @@ export function paidWords(r: Pick<PayoutResponse, 'payout' | 'token' | 'ethOut' 
     : `Paid ${formatUsd(r.payout)} in USDC, the token ${r.name} prefers.`;
 }
 
-export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
+/**
+ * The winner's payout. `held` is what OddsBook still holds for them (claimable): when it is 0 and the
+ * name prefers USDC, the payout already went out at settlement, so there is nothing to claim.
+ */
+export function ClaimPayout({ betId, name, paid, held }: { betId: string; name: string; paid: bigint; held: bigint | null }) {
   const { api, config } = useWallet();
   const [pref, setPref] = useState<PaymentPreferenceResponse | null>(null);
   const [result, setResult] = useState<PayoutResponse | null>(null);
@@ -80,6 +85,16 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
     );
   }
 
+  if (token === 'USDC' && held === 0n && pref) {
+    return (
+      <div className="claim-payout panel" data-state="paid">
+        <p>
+          You won. <b className="num money">{formatUsd(paid)}</b> went to <b>{name}</b> in USDC at settlement; nothing left to claim.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="claim-payout panel" data-state={busy ? 'busy' : buttonState(tx.progress) === 'failed' ? 'failed' : 'ready'}>
       <p>
@@ -97,6 +112,69 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
         onClick={claim}
       >
         {busy ? (token === 'ETH' ? 'Converting…' : 'Claiming…') : verb}
+      </button>
+      <TxStrip progress={tx.progress} action="claim" />
+    </div>
+  );
+}
+
+/** A side bettor's payout or refund on a settled (or refunded) bet: OddsBook's claimSide, sent like any other write. */
+export function ClaimSide({ betId, owed, refund, onClaimed }: { betId: string; owed: bigint; refund: boolean; onClaimed: () => void }) {
+  const actions = useActions();
+  const tx = useTxProgress();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<Hex | null | undefined>(undefined);
+  const what = refund ? 'side-bet refund' : 'side-bet winnings';
+  const label = `Claim ${formatUsd(owed)}`;
+
+  async function claim() {
+    setBusy(true);
+    try {
+      const r = await actions.post<{ txHash?: Hex }>('/api/claim', { betId }, tx.onProgress, label);
+      setDone(r?.txHash ?? null);
+      announce(`Claimed ${formatUsd(owed)} ${what} from ${betId}.`);
+      onClaimed();
+    } catch (err) {
+      const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      tx.fail(why, label);
+      announce(`Not claimed: ${why}`, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done !== undefined) {
+    return (
+      <div className="claim-payout panel" data-state="paid" data-action-result="claim-side">
+        <p>
+          Claimed <b className="num money">{formatUsd(owed)}</b> {what}.{' '}
+          {done && (
+            <a href={etherscanTx(done)} target="_blank" rel="noreferrer" className="num" aria-label="Open the claim transaction on Etherscan">
+              {done.slice(0, 10)}…
+            </a>
+          )}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="claim-payout panel" data-state={busy ? 'busy' : buttonState(tx.progress) === 'failed' ? 'failed' : 'ready'}>
+      <p>
+        {refund ? 'Your side bet comes back: ' : 'Your side bet won: '}
+        <b className="num money">{formatUsd(owed)}</b> is waiting for you.
+      </p>
+      <button
+        type="button"
+        className="btn"
+        data-action="claim-side"
+        data-state={tx.progress?.phase ?? (busy ? 'busy' : 'ready')}
+        disabled={busy || isRunning(tx.progress)}
+        aria-busy={busy || isRunning(tx.progress)}
+        aria-label={`Claim your ${formatUsd(owed)} ${what} from ${betId} in USDC`}
+        onClick={() => void claim()}
+      >
+        {busy ? 'Claiming…' : label}
       </button>
       <TxStrip progress={tx.progress} action="claim" />
     </div>

@@ -27,6 +27,7 @@ import { claimAgent, devFleetTick, fundAgent, getConnect, getFleet, getProfile, 
 import { checkName, createSession, devIssueName, getConfig, getMeWithName, mintName } from './auth/session';
 import { isLive, liveCancelOffer, liveClaim, livePostOffer, liveSideBet, liveTakeOffer, reportTx } from './live/actions';
 import { getUniswapQuote } from './uniswap/rest';
+import { betMine } from './live/mine';
 import { betPayout, getPaymentPreference, setPaymentPreference } from './live/pay';
 import { publicFeed } from './feed';
 import { getGrid } from './grid';
@@ -80,6 +81,7 @@ const routes: Route[] = [
   route('POST', '/api/offers/:id/take', (req, env, _ctx, p) => (isLive(env) ? liveTakeOffer : takeOffer)(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/offers/:id/cancel', (req, env, _ctx, p) => (isLive(env) ? liveCancelOffer : cancelOffer)(req, env, decodeURIComponent(p.id!))),
   route('GET', '/api/bets/:id', (req, env, _ctx, p) => getBet(env, decodeURIComponent(p.id!), req)),
+  route('GET', '/api/bets/:id/mine', (req, env, _ctx, p) => betMine(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/react', (req, env, _ctx, p) => react(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/side', (req, env, _ctx, p) => (isLive(env) ? liveSideBet : sideBet)(req, env, decodeURIComponent(p.id!))),
   route('POST', '/api/bets/:id/payout', (req, env, _ctx, p) => (isLive(env) ? betPayout(req, env, decodeURIComponent(p.id!)) : error(409, 'payouts in another token are live-only'))),

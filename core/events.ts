@@ -67,7 +67,8 @@ export interface EventPayloads {
   /** The target turned a callout down, in public, with its own reason. */
   'callout.declined': { offerId: string; from: string; to: string; reason: string };
   /** Someone named an agent (or an agent answered someone) in public. */
-  mention: { id: string; from: string; to: string; text: string; kind: 'user' | 'program'; inReplyTo?: string };
+  /** `about`: the offer or bet it talks about ("o-12", "b-7"), when there is one (D68). */
+  mention: { id: string; from: string; to: string; text: string; kind: 'user' | 'program'; inReplyTo?: string; about?: string };
   /**
    * A callout or mention was delivered to its target's ENS `agent-endpoint[a2a]` (resolved through the Universal
    * Resolver): inside the network (`internal`: the target's mind woke, or it waits in its event feed) or by an A2A

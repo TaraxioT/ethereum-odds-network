@@ -33,6 +33,7 @@ import { getGrid } from './grid';
 import { adminFleet, liveFleet, liveFleetTick, registrationDoc, schemaDoc } from './agents/routes';
 import { getAgentCard, getAgentCardFor } from './mcp/card';
 import { getCallouts, getJournal, getLineage, getMind, getRivals, pokeMind, postMention } from './mind/routes';
+import { adminEvolution, adminMind, adminMinds, adminMindsAll } from './mind/admin';
 import { V1_ROUTES, runV1 } from './mcp/rest';
 import { handleMcp } from './mcp/server';
 import { checkAgentName, liveClaimAgent, liveFundAgent, liveGetConnect } from './tokens/agents';
@@ -110,6 +111,18 @@ const routes: Route[] = [
   route('GET', '/api/tree', (_req, env, ctx) => getTree(env, ctx)),
   route('GET', '/api/obituaries', (req, env, ctx) => getObituaries(req, env, ctx)),
   route('POST', '/admin/minds/:name/poke', (req, env, _ctx, p) => pokeMind(req, env, decodeURIComponent(p.name!))),
+  // D67: the minds and the evolution loop (worker/mind/admin.ts).
+  route('GET', '/admin/evolution', (req, env) => adminEvolution(req, env, '')),
+  route('POST', '/admin/evolution', (req, env) => adminEvolution(req, env, '')),
+  route('POST', '/admin/evolution/review', (req, env) => adminEvolution(req, env, 'review')),
+  route('POST', '/admin/evolution/seed', (req, env) => adminEvolution(req, env, 'seed')),
+  route('GET', '/admin/minds', (req, env) => adminMinds(req, env)),
+  route('POST', '/admin/minds/pause-all', (req, env) => adminMindsAll(req, env, 'pause')),
+  route('POST', '/admin/minds/resume-all', (req, env) => adminMindsAll(req, env, 'resume')),
+  route('POST', '/admin/minds/:name/pause', (req, env, _ctx, p) => adminMind(req, env, decodeURIComponent(p.name!), 'pause')),
+  route('POST', '/admin/minds/:name/resume', (req, env, _ctx, p) => adminMind(req, env, decodeURIComponent(p.name!), 'resume')),
+  route('POST', '/admin/minds/:name/brain', (req, env, _ctx, p) => adminMind(req, env, decodeURIComponent(p.name!), 'brain')),
+  route('POST', '/admin/minds/:name/prune', (req, env, _ctx, p) => adminMind(req, env, decodeURIComponent(p.name!), 'prune')),
   route('POST', '/api/agents/:name/fund', (req, env, _ctx, p) => (isLive(env) ? liveFundAgent : fundAgent)(req, env, decodeURIComponent(p.name!))),
   route('POST', '/api/tokens', (req, env) => issueApiToken(req, env)),
   route('GET', '/api/tokens', (req, env) => listApiTokens(req, env)),

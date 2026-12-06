@@ -48,6 +48,7 @@ import { expiryOf, leafOf, parentLabelOf, placeOn } from '../names/tree';
 import {
   AGENT_DATA_KEYS,
   AGENT_TEXT_KEYS,
+  MODEL_KEY,
   CONSENT_FOR,
   agentRecords,
   consentTypedData,
@@ -119,6 +120,8 @@ export interface ProvisionState {
   thesis?: string;
   /** D63: the relayer gives up its roles on this name's resolver at the end of provisioning. */
   handover?: boolean;
+  /** D67: an agent born at an evolution review carries its model ("glm-5.3 · low") as the `agent-model` record. */
+  model?: string;
 }
 
 export interface ProvisionResult {
@@ -133,12 +136,13 @@ export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresA
   return {
     name: fullName(s.label),
     address,
-    context: agentContext({ label: s.label, settings: s.settings, topic: s.topic, parent: s.parent }),
+    context: agentContext({ label: s.label, settings: s.settings, topic: s.topic, parent: s.parent }) + (s.model ? `\nmodel: ${s.model}` : ''),
     settings: s.settings,
     parent: s.parent ? fullName(s.parent) : null,
     ...(s.thesis ? { thesis: s.thesis } : {}),
     ...(s.agentId ? { registration: { chainId: CHAIN_ID, registry: IDENTITY_REGISTRY, agentId: BigInt(s.agentId) } } : {}),
     ...(consent ? { consent } : {}),
+    ...(s.model ? { model: s.model } : {}),
     usdc: { chainId: CHAIN_ID, token: SEPOLIA.usdc },
   };
 }
@@ -177,7 +181,9 @@ export async function readRecord(env: Env, name: string, r: Pick<RecordSpec, 'ki
   return decodeFunctionResult({ abi: readAbi, functionName: fn, data: raw }) as string;
 }
 
-const matches = (r: RecordSpec, got: string | null) => got !== null && (r.kind === 'text' ? got === r.value : same(got, r.value));
+// agent-context is the agent's own words once written (rewrite_charter, its model line): any text there counts.
+const matches = (r: RecordSpec, got: string | null) =>
+  got !== null && (r.kind === 'text' ? got === r.value || (r.key === 'agent-context' && got.trim() !== '') : same(got, r.value));
 
 function setterCall(dns: Hex, r: RecordSpec): ViemHex {
   if (r.kind === 'text') return encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, r.key, r.value] });
@@ -325,7 +331,7 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
     case 'grants': {
       if (!resolver) throw new Error('no resolver yet');
       const want: Array<{ setter: ViemHex; account: Hex; key: string; bit: bigint }> = [
-        ...AGENT_TEXT_KEYS.map((key) => ({ key, bit: ROLE_SET_TEXT, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] }) })),
+        ...[...AGENT_TEXT_KEYS, ...(s.model ? [MODEL_KEY] : [])].map((key) => ({ key, bit: ROLE_SET_TEXT, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] }) })),
         ...AGENT_DATA_KEYS.map((key) => ({ key, bit: ROLE_SET_DATA, account: agent.address, setter: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, key, '0x'] }) })),
       ];
       if (!isHouse) {

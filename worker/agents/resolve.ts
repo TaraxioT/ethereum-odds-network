@@ -30,6 +30,8 @@ export const RESOLVED_TEXT_KEYS = [
   'thesis',
   'settings',
   'schema',
+  // D67: the model and effort it runs on ("glm-5.3 · low"), on names issued since D67.
+  'agent-model',
 ] as const;
 /** Data records (ENSIP-24) read for every name. */
 export const RESOLVED_DATA_KEYS = ['payment-preference', `accounts[${CHAIN_ID}]`] as const;

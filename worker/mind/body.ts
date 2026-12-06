@@ -5,6 +5,7 @@
 // (worker/wallets) lands, only the body's send path changes.
 
 import type { Hex, OfferParams } from '../../core/types';
+import type { Genome } from '../../core/genome';
 
 /** Minds run the fleet when live, keyed and not switched off (MIND_LOOP=off keeps the scripted loop). */
 export function mindsOn(env: Env): boolean {
@@ -41,6 +42,9 @@ export interface BodySnapshot {
   feeBps: number;
   /** What its parent wrote when it was spawned, if anything. */
   seed: { thesis: string; changeMyMind: string } | null;
+  /** D67: its genome (model, effort, edge, focus, thesis, sleep) and generation. */
+  genome?: Genome;
+  generation?: number;
 }
 
 export interface PriceRow {

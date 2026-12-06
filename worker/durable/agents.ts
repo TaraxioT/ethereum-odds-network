@@ -2284,6 +2284,22 @@ export class Agents extends DurableObject<Env> {
     });
   }
 
+  /** D84, admin: every row with its wallet address, for the move to new resolvers (POST /admin/names/migrate-resolvers). */
+  async migrationRows(): Promise<Array<{ label: string; parent: string | null; status: string; step: string; resolver: string | null; address: Hex | null }>> {
+    const rows = this.rows();
+    await this.loadWallets(rows).catch(() => undefined);
+    return rows.map((r) => ({ label: r.label, parent: r.parent, status: r.status, step: r.step, resolver: r.resolver, address: this.addrs.get(r.label) ?? null }));
+  }
+
+  /** D84, admin: the name moved to a new resolver on chain; later steps (records, charter edits, jobs) use it. */
+  setResolver(label: string, resolver: Hex): boolean {
+    if (!this.row(label)) return false;
+    this.sql.exec('UPDATE agents SET resolver = ? WHERE label = ?', resolver, label);
+    this.nameStateCache = null;
+    this.fleetCache = null;
+    return true;
+  }
+
   /** Provisioning progress and verification reports, per agent (admin). */
   names(): Array<{ label: string; step: string; status: string; error: string | null; agentId: string | null; resolver: string | null; txs: string[]; report: VerifyReport | null }> {
     return this.rows().map((r) => ({

@@ -247,11 +247,22 @@ export async function runStep(env: Env, step: IssueStep, s: IssueState): Promise
       return { step, txs, resolver };
     }
     case 'link': {
+      const txs: Hex[] = [];
       const [linked] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
-      if (same(linked, resolver)) return { step, txs: [], resolver };
-      const txs = await send([
-        { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` },
-      ]);
+      if (!same(linked, resolver))
+        txs.push(...(await send([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link` }])));
+      // D84: Cups names winners through the hook it was deployed with (Cups.NAMES is fixed), so a new name is linked
+      // there too. That hook no longer gets settlements and holds no role on the new resolver; only its name lookup
+      // is used. Best effort: a failure here never blocks issuing.
+      if (SEPOLIA.previousHook) {
+        try {
+          const [prev] = await pc.readContract({ address: SEPOLIA.previousHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [s.address] });
+          if (same(prev, ZERO))
+            txs.push(...(await send([{ to: SEPOLIA.previousHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [s.address, resolver, dns] }), label: `${s.label}:link-previous` }])));
+        } catch (err) {
+          console.error(JSON.stringify({ msg: 'link on the previous hook failed', name, error: String(err).slice(0, 200) }));
+        }
+      }
       return { step, txs, resolver };
     }
     case 'grants': {

@@ -242,6 +242,22 @@ export class Names extends DurableObject<Env> {
     return out;
   }
 
+  /** D84, admin: finished names with what the move to new resolvers needs (POST /admin/names/migrate-resolvers). */
+  async migrationRows(): Promise<Array<{ label: string; address: Hex; kind: string; resolver: string | null; held: boolean; wallet: string | null }>> {
+    const rows = this.ctx.storage.sql.exec<Row>("SELECT * FROM names WHERE status = 'ready' ORDER BY created_at").toArray();
+    const out: Array<{ label: string; address: Hex; kind: string; resolver: string | null; held: boolean; wallet: string | null }> = [];
+    for (const r of rows) out.push({ label: r.label, address: r.address as Hex, kind: r.kind, resolver: r.resolver, held: r.key_index !== null, wallet: await this.walletOf(r).catch(() => null) });
+    return out;
+  }
+
+  /** D84, admin: the name moved to a new resolver on chain. */
+  setResolver(label: string, resolver: Hex): boolean {
+    const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
+    if (!r) return false;
+    this.ctx.storage.sql.exec('UPDATE names SET resolver = ?, updated_at = ? WHERE address = ?', resolver, Date.now(), r.address);
+    return true;
+  }
+
   byLabel(label: string): NameInfo | null {
     const r = this.ctx.storage.sql.exec<Row>('SELECT * FROM names WHERE label = ?', label).toArray()[0];
     return r ? info(r) : null;

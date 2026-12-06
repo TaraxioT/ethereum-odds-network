@@ -137,6 +137,8 @@ export class Indexer {
     this.backfillFrom('v2_block', SEPOLIA.contractsBlock);
     // D79: Cups is deployed after the indexer has passed its block; read it from its start once.
     if (this.cups && this.cups === SEPOLIA.cups) this.backfillFrom('cups_block', SEPOLIA.cupsBlock);
+    // D84: the hook that writes both sides and the new Titles start working before this Worker indexes them.
+    this.backfillFrom('taker_records_block', SEPOLIA.takerRecordsBlock);
   }
 
   /** Once per `key` and block: rewind the cursor to `at` if it is already past it. */

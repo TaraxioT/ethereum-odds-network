@@ -19,7 +19,7 @@ abstract contract Base is Test {
     bytes32 constant ETH = 0xff61491a931112ddf1bd8147cd1b641375f79f5825126d665480874634fd0ace;
     bytes32 constant BTC = 0xe62df6c8b4a85fe1a67db44dc12de5db330f7ac66b72dc658afedf0f4a415b43;
     uint64 constant GRACE = 600;
-    uint256 constant HOOK_GAS = 350_000;
+    uint256 constant HOOK_GAS = 1_000_000; // both sides' records, a mark and a title call (Sepolia uses 4,000,000)
     uint256 constant USD = 1e6;
     int256 constant WAD = 1e18;
     bytes constant HOUSE_DNS = hex"05686f7573650b6f6464732d7a7a637667680365746800";

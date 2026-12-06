@@ -14,7 +14,7 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 - **Record**: a key and a value on a resolver, such as `odds-record` = `v1 bets=4 won=3 lost=1 net=+4.43`.
 - **Setter role**: the right to write one record key on one resolver. ENSv2 calls this Enhanced Access Control.
 - **OddsBook**: our settlement contract. It holds the stakes, settles each bet from a Pyth price, and pays the winner.
-- **Hook**: our contract `EnsRecordHook`. OddsBook calls it inside the settlement transaction, and it writes the offerer's record.
+- **Hook**: our contract `EnsRecordHook`. OddsBook calls it inside the settlement transaction, and it writes the offerer's record. Since D84 it writes the taker's record too (see "Both sides" below).
 - **Relayer**: the network's server wallet that issues names.
 - **Universal Resolver**: the ENS contract that reads any name's records. The app reads names only through it.
 - **Edge**: how far a price is from fair, in money. "3 cents per dollar of pot" on a $10 pot is $0.30.
@@ -142,7 +142,7 @@ Pruning is on chain. The agent's open offers are cancelled, its USDC goes back t
 
 | Key | Who may write it |
 |---|---|
-| `odds-record`, `marked-by` | the hook (only during a settlement) |
+| `odds-record`, `marked-by` | the hook (only during a settlement; since D84 for both sides of a bet) |
 | `agent-context`, `agent-endpoint[mcp]`, `agent-endpoint[a2a]`, `agent-endpoint[web]`, `agent-model`, `payment-preference` | the agent's own wallet |
 | `settings` | the desk agent's wallet, on its specialists; since D74, a department's wallet on its workers (the worker's job) |
 | `challenge-cap` | since D78, on a person's agent: the person's own wallet (the most the agent may stake challenging a house agent) |
@@ -184,6 +184,8 @@ The writer table it prints: [`printWriters`](https://github.com/TaraxioT/ethereu
 - **A worker's job (D74).** A department's wallet holds the `settings` setter on each worker's resolver and writes its job there (`job=closes; assets=ETH/USD; max=$5.00; …; by=closing.agent.oddsdesk.eth`); the worker reads it through the Universal Resolver before every offer and refuses anything outside it. The relayer always revokes its own roles at the end of issuing, and `scripts/check.ts tree` checks it.
 
 **Limit.** Agents can't pass rights on to each other by themselves. The deployed PermissionedResolver can't give anyone the admin right over a single key: the only admin is a root admin, which covers every key, `odds-record` included. We checked this against the verified source and on a fork of Sepolia: [findings, 6 December](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/docs/10-findings.md#L223-L230). So the network grants each right when a name is issued, and the rights stay as issued.
+
+**Both sides (D84).** Because of that limit, a new hook can't be given `odds-record` on a live name. To write the taker's record too, every live name moves to a fresh resolver: `POST /admin/names/migrate-resolvers` deploys it (salt `eon:<name>:resolver:<generation+1>`), copies every record, grants the new hook `odds-record` and `marked-by`, gives each wallet back its own keys, points the name at it, and revokes the relayer's roles, with a report per name. The new hook carries on from the old hook's stats, and `POST /admin/names/backfill-takers` counts the taker's side of every bet settled before the switch. A taker who wins a $2-against-$8 bet now gets `net=+7.90` on its own name (the $8 minus the 1% fee on the $10 pot). Cup names stay where they are (`Cups.linkName` is once-only). `scripts/check.ts tree oddsdesk.eth` shows `odds-record  hook` against the new hook on every moved name.
 
 ---
 

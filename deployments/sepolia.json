@@ -66,6 +66,16 @@
       "sol-sprint"
     ]
   },
+  "takerRecords": {
+    "note": "D84: the record hook that writes BOTH sides' odds-record, and the Titles whose hook can be handed over. Null until contracts/script/DeployTakerRecords.s.sol runs; fill every field from its output (block = the deploy block), and core/chain.ts switches to them: contracts.ensRecordHook and contracts.titles (and titles.title/hall registries and resolvers) become the previous ones, still indexed. Every live name then moves to a new resolver with POST /admin/names/migrate-resolvers.",
+    "ensRecordHook": null,
+    "titles": null,
+    "titleRegistry": null,
+    "titleResolver": null,
+    "hallRegistry": null,
+    "hallResolver": null,
+    "block": null
+  },
   "deployBlock": 12278022,
   "tokens": {
     "usdc": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238"

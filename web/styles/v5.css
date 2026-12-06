@@ -105,6 +105,21 @@ time {
   height: 18px;
 }
 
+/* On a narrow phone the Cup and Agents links keep their icons only (under 400px, or under 420px when SIGN IN needs the room). */
+@media (max-width: 399px) {
+  .topbar a.mini {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+@media (max-width: 419px) {
+  .topbar:has(.me[data-state='signed-out']) a.mini {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
 .topbar a.mini.active,
 .topbar a.mini[aria-current='page'] {
   color: var(--ink);

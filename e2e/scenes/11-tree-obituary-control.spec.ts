@@ -9,7 +9,7 @@ const node = (page: import('@playwright/test').Page, label: string) => page.loca
 test('the ENS tree: every name, pruned ones greyed, each fact tied to the prize text', async ({ page }) => {
   const errors = watchConsole(page);
   await freshBoard(page);
-  await page.goto('/titles?seg=family');
+  await page.goto('/agents');
   await page.locator('[data-action="open-tree"]').click();
   await expect(page).toHaveURL(/\/tree$/);
 

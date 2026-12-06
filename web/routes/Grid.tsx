@@ -211,7 +211,7 @@ export function GridPage() {
   function pass(id: string) {
     const o = board.state === 'ready' ? board.value.offers.find((x) => x.id === id) : undefined;
     setPassed((s) => new Set(s).add(id));
-    announce(o ? `You passed on ${nameText(o.offerer.ensName)}'s challenge. It opens to everyone when its window ends.` : 'You passed on the challenge.');
+    announce(o ? `You passed on ${o.offerer.ensName}'s challenge. It opens to everyone when its window ends.` : 'You passed on the challenge.');
   }
 
   const items = useMemo(() => {

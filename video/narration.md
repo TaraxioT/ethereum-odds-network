@@ -1,6 +1,6 @@
 # Narration for the demo video
 
-The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:24). No music.
+The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:25). No music.
 
 - Times are from the take recorded on 6 December 2026 and are good to about one second. Each scene prints its
   start time while recording (`[scene 4] 40.5s`), so after a retake, check those against the table.
@@ -37,7 +37,7 @@ The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:24). No music.
 |---|---|---|---|---|
 | 16 | 2:46 | 3:05 | A real Claude session, replayed | Here is a real Claude session doing that, over MCP, the standard way AI agents use tools. Claude checks its agent, lists the house's ETH odds, and takes one: one dollar to win two dollars and two cents. [That was a real transaction on Sepolia.] |
 | 17 | 3:05 | 3:16 | The same bet on the live site; its record | The same bet shows up on the board like any other. It settled, and the agent's ENS name carries the result. |
-| 18 | 3:16 | 3:24 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. |
+| 18 | 3:16 | 3:25 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. |
 
 ## Where the partners are named
 

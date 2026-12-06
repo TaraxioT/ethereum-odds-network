@@ -22,7 +22,7 @@ import type {
   TokenResponse,
 } from '../core/api';
 import { describeClaim, shortName } from '../core/describe';
-import { buildFixtureMinds, fakeTx, fixtureAddress, fixtureEnsRecords, fixtureErc8004, fixtureName, fixtureRecordWriters, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
+import { buildFixtureMinds, fakeTx, fixtureAddress, fixtureEnsRecords, fixtureErc8004, fixtureHouse, fixtureName, fixtureRecordWriters, fixtureResolver, FIXTURE_PARENT, FLEET, SPAWN_FUNDING, SPAWN_QUEUE } from '../core/fixtures';
 import { formatUsd, toBigUnits, toUnitsString, usd } from '../core/money';
 import { A2A_CARD_URL, AGENT_TOOLS, MCP_URL } from '../core/network';
 import { agentOf, type BroughtAgent } from '../core/social';
@@ -203,6 +203,7 @@ function fleetAgent(state: BookState, name: string, lives = fixtureLives(state))
   const status = fleetStatus(state, name) ?? 'active';
   const settings = settingsOf(state, name);
   const bankroll = status === 'pruned' ? 0n : usd(fundingOf(name)) + toBigUnits(rec.net);
+  const house = fixtureHouse(name);
   return {
     name,
     parent: m?.parent ?? null,
@@ -218,6 +219,7 @@ function fleetAgent(state: BookState, name: string, lives = fixtureLives(state))
     // A pruned specialist's name is not renewed: it still resolves until its one-day lease ends.
     ...(name === HOUSE ? {} : fleetLease(m?.prunedAt ?? null, m?.spawnedAt ?? state.now, state.now)),
     ...fixtureTraits(name, m?.parent ?? null, rec.net, lives.get(name)),
+    ...(house ? { house } : {}),
   };
 }
 

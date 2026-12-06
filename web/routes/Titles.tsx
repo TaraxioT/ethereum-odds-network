@@ -6,13 +6,14 @@
 // ?seg=titles|hall|family picks the segment; /fleet opens on Family.
 
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
-import { useNavigate, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import type { ChampionsResponse, GridResponse, PeopleResponse, PersonSummary, TitlesResponse } from '../../core/api';
 import type { Champion, Title } from '../../core/grid';
 import { Belt, leaseLength } from '../components/Belt';
 import { Card, Stamp } from '../components/Card';
 import { EnsName } from '../components/EnsName';
 import { FamilyTree } from '../components/FleetTile';
+import { FleetLives } from '../components/LifeCards';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { useLive } from '../lib/api';
 import { kindOf, rememberKinds } from '../lib/circuit';
@@ -200,7 +201,13 @@ export function TitlesPage({ segment: initial = 'titles' }: { segment?: Segment 
         <Hall people={people} />
       </div>
       <div className="seg-panel" hidden={segment !== 'family'}>
+        <p className="family-tree-link">
+          <Link to="/tree" className="btn btn-small" data-tone="quiet" data-action="open-tree" aria-label="Open the ENS tree: every name under oddsdesk.eth, as ENS holds it">
+            The whole ENS tree
+          </Link>
+        </p>
         <FamilyTree people={people} />
+        <FleetLives />
       </div>
     </article>
   );

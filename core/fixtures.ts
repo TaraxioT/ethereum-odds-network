@@ -9,6 +9,8 @@ import type { Callout, Champion, JournalEntry, LineageNode, Mark, Title } from '
 import type { EnsRecord, Erc8004Link, GridCallout, GridResponse, RecordWriterAccount, TitleMoment } from './api';
 import type { EventEnvelope, NewEvent } from './events';
 import { FEEDS } from './feeds';
+import { FIXTURE_FITNESS, FIXTURE_GENOMES, MOMENTUM_GENOME, lastWordsFor } from './fixtures-evolution';
+import { brainLabel, type Birth, type Obituary } from './genome';
 import { toUnitsString, usd } from './money';
 import { formatOddsRecord } from './odds-record';
 import { NETWORK_ORIGIN, agentCardUrl, agentMcpUrl } from './network';
@@ -50,8 +52,11 @@ export const FIXTURE_PEOPLE = ['maya', 'leo', 'priya', 'noor'] as const;
 /** The Desk agent and its specialists, by the first label of their names. */
 export const FIXTURE_AGENTS = ['agent', 'versus', 'targets', 'long-shots', 'closing'] as const;
 const DESK_AGENT = 'agent';
-/** Children a specialist's mind spawned, and the specialist each sits under. */
-const CHILD_OF: Record<string, string> = { 'eth-wicks': 'targets' };
+/**
+ * Children a specialist's mind spawned (eth-wicks), or the review regrew under the best agent it copied
+ * (sol-steady, D67), and the specialist each sits under.
+ */
+const CHILD_OF: Record<string, string> = { 'eth-wicks': 'targets', 'sol-steady': 'targets' };
 
 export interface Fixtures {
   now: number;
@@ -344,6 +349,46 @@ export function fixtureErc8004(name: string, records: EnsRecord[]): Erc8004Link 
 const roundTo = (v: number, step: number, dir: 'up' | 'down' | 'near' = 'near') =>
   (dir === 'up' ? Math.ceil(v / step) : dir === 'down' ? Math.floor(v / step) : Math.round(v / step)) * step;
 
+/**
+ * The fixture history's one prune with an obituary and one birth (D67): momentum was pruned 3 hours before
+ * `now` at a review that regrew sol-steady under targets, the best scorer, with its model changed.
+ */
+export function fixtureLives(now: number): { momentum: Obituary; solSteady: Birth } {
+  const f = FIXTURE_FITNESS.momentum!;
+  const [won, lost, net] = PRUNED_RECORDS.momentum!;
+  const parent = FIXTURE_GENOMES.targets!;
+  const solSteady: Birth = {
+    generation: 1,
+    genome: { ...parent, model: 'glm-5.3', effort: 'low' },
+    inheritedFrom: fixtureName('targets'),
+    mutation: { trait: 'model', from: brainLabel(parent), to: brainLabel({ model: 'glm-5.3', effort: 'low' }) },
+    replaces: fixtureName('momentum'),
+  };
+  const momentum: Obituary = {
+    agent: fixtureName('momentum'),
+    parent: fixtureName(DESK_AGENT),
+    generation: 1,
+    genome: MOMENTUM_GENOME,
+    bornAt: now - FLEET.momentum.spawnedAgo,
+    diedAt: now - 3 * HOUR,
+    fitness: {
+      edgeCaptured: String(f.edge),
+      thinkingSpent: String(f.thinking),
+      score: String(f.edge - f.thinking),
+      net: toUnitsString(usd(net)),
+      taken: f.taken,
+      wakes: f.wakes,
+    },
+    record: { won, lost },
+    cause: 'Net -$14 over 12 settled bets, below the keep line. Edge $0.21 minus thinking $0.64 = -$0.43, the lowest of 6 at the review.',
+    lastWords: lastWordsFor('momentum', MOMENTUM_GENOME),
+    bestMoment: 'took leo\'s SOL-against-ETH line with 30¢ of edge and won the $6 pot',
+    successor: fixtureName('sol-steady'),
+    txHash: fakeTx('prune:momentum'),
+  };
+  return { momentum, solSteady };
+}
+
 export function buildFixtures(now: number, seed = 7): Fixtures {
   const rand = rng(seed);
   const parent = FIXTURE_PARENT;
@@ -568,7 +613,21 @@ export function buildFixtures(now: number, seed = 7): Fixtures {
     const m = FLEET[label];
     push(now - m.spawnedAgo, { type: 'agent.spawned', data: { agent: fixtureName(label), parent: A.desk.ensName, topic: m.topic, settings: m.settings } });
   }
-  push(now - 3 * HOUR, { type: 'agent.pruned', data: { agent: fixtureName('momentum'), reason: 'Net -$14 over 12 bets; below the keep line.' } });
+  // D67: momentum's review wrote its obituary and regrew sol-steady in its place, a copy of targets with one trait changed.
+  const { momentum, solSteady } = fixtureLives(now);
+  push(now - 3 * HOUR, { type: 'agent.pruned', data: { agent: fixtureName('momentum'), reason: 'Net -$14 over 12 bets; below the keep line.', obituary: momentum } });
+  push(now - 3 * HOUR + 1, {
+    type: 'agent.spawned',
+    data: {
+      agent: fixtureName('sol-steady'),
+      parent: A.targets.ensName,
+      topic: FLEET.targets.topic,
+      settings: FLEET.targets.settings,
+      reason: `Regrown at the review that pruned momentum: a copy of targets, the best score, with one trait changed (model ${solSteady.mutation.from} → ${solSteady.mutation.to}).`,
+      birth: solSteady,
+    },
+  });
+  push(now - 3 * HOUR + 2, { type: 'agent.action', data: { agent: A.desk.ensName, action: `pruned ${fixtureName('momentum')}`, reason: momentum.cause } });
   // Who follows whom. maya doesn't follow versus yet (the follow scene).
   const follows: Array<[string, string, number]> = [
     ['agent', 'versus', 29 * HOUR],

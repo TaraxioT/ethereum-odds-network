@@ -8,16 +8,19 @@ import { WalletProvider } from './live/wallet';
 import { BetPage } from './routes/Bet';
 import { ComposePage } from './routes/Compose';
 import { ConnectPage } from './routes/Connect';
+import { ControlPage } from './routes/Control';
 import { AuthorizePage } from './routes/Authorize';
 import { DesignPage } from './routes/Design';
 import { GridPage } from './routes/Grid';
 import { FleetPage } from './routes/Fleet';
 import { HederaPage } from './routes/Hedera';
 import { NotFound } from './routes/NotFound';
+import { ObituaryPage } from './routes/Obituary';
 import { OfferPage } from './routes/Offer';
 import { ProfilePage } from './routes/Profile';
 import { SignInPage } from './routes/SignIn';
 import { TitlesPage } from './routes/Titles';
+import { TreePage } from './routes/Tree';
 import { LivePage } from './routes/Live';
 import { YouPage } from './routes/You';
 import './theme.css';
@@ -26,6 +29,8 @@ import './styles/arena.css';
 import './styles/profile.css';
 import './styles/titles.css';
 import './styles/you.css';
+import './styles/tree.css';
+import './styles/control.css';
 
 const router = createBrowserRouter([
   {
@@ -45,6 +50,9 @@ const router = createBrowserRouter([
       { path: 'agents/connect', Component: ConnectPage },
       { path: 'hedera', Component: HederaPage },
       { path: 'authorize', Component: AuthorizePage },
+      { path: 'control', Component: ControlPage },
+      { path: 'tree', Component: TreePage },
+      { path: 'obituary/:name', Component: ObituaryPage },
       { path: ':name', Component: ProfilePage },
       { path: '*', Component: NotFound },
     ],

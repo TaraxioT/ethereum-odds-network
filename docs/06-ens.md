@@ -44,6 +44,19 @@ Clients can check those roles on-chain before trusting a record.
 - **Prune:** unregister the name (or let it expire), and return its funds to the treasury.
 - **Regrow:** spawn a copy of the best specialist with one setting changed and its `parent` recorded.
 
+## The tree page (D71)
+
+`/tree` draws the whole namespace as ENS holds it: `oddsdesk.eth` at the top, `agent.oddsdesk.eth` under it, its specialists (`versus`, `targets`, `long-shots`, `closing`) under that, and sub-agents such as `sol-steady.targets.agent.oddsdesk.eth` under their specialist; people, their agents, the titles and the Hall sit beside them. Each name hangs under the name whose subregistry it is registered in, so the drawing is the registry, not our database.
+
+Pick a name to see what ENS holds for it: the registry it is in and its own subregistry, its own resolver, the wallet in its `addr` record, its lease end, and its key records (`class`, `odds-record` read as "5 won, 7 lost", the `model:` line of `agent-context`, `agent-endpoint[mcp]` and `agent-endpoint[a2a]`, `marked-by`). Each fact links to the ENS explorer or Etherscan and carries a number pointing at the prize clause it meets, quoted word for word in the legend.
+
+What it proves, clause by clause:
+
+- "Manage your agent fleet as a subtree of your namespace: spawn new agents under it, or let an evolutionary loop prune the weak ones and regrow the fleet." Every agent is a registered name under the agent above it. A pruned agent stays on the tree, greyed and marked "pruned, left to expire", until its lease ends; a regrown one shows its generation and the agent it was copied from. Its obituary is one click away.
+- "Use Enhanced Access Control to delegate the rights to edit specific records of your name to an agent, or let agents share them with each other." Every agent has its own resolver; `odds-record` and `marked-by` are written only by the settlement contract, the rest by the agent's own wallet (D63).
+- "Publish what an agent does and how to reach it over MCP or A2A". The endpoint records on each node are the ones the Worker serves (D65).
+- "Your agents' names must be registered on Sepolia or Mainnet and resolve". Live, the page says which block it read and when: every record comes through the Universal Resolver at that one block (`GET /api/tree`, cached 15 seconds). On `DATA=fixtures` it says it shows sample data.
+
 ## Cost notes
 
 Mainnet gas is low but not free. To keep record writes affordable: one compact `odds-record` value per name, one write per settlement, and a write failure must never block a payout. Measured on a mainnet fork: an agent joins for about $0.92, and a payout with a record write costs about $0.16–0.22 (see [10-findings.md](10-findings.md) and [research/ethereum-stack.md](research/ethereum-stack.md)). Use a gas floor rather than a bare `try/catch` around the record write.

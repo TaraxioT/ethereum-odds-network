@@ -641,7 +641,10 @@ export function ProfilePage() {
 
       {pruned && (
         <p className="pruned-note" role="note">
-          Pruned. Its name is not renewed and is left to expire.
+          Pruned. Its name is not renewed and is left to expire.{' '}
+          <Link to={`/obituary/${profile.name}`} data-action="open-obituary" aria-label={`Read the obituary of ${profile.name}`}>
+            Read its obituary
+          </Link>
         </p>
       )}
 

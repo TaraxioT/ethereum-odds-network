@@ -3,6 +3,7 @@
 
 import { useMemo } from 'react';
 import { Link } from 'react-router';
+import { FleetLives } from '../components/LifeCards';
 import type { PersonSummary } from '../../core/api';
 import { ensWritesFor, LiveBetCard, ResultCard, thinkingAgents } from '../components/cards';
 import { useLiveStatus } from '../lib/live';
@@ -65,6 +66,7 @@ export function LivePage() {
               </ol>
             </section>
           )}
+          <FleetLives limit={3} withinMs={24 * 3_600_000} />
         </>
       )}
     </div>

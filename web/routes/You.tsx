@@ -123,6 +123,9 @@ export function YouPage() {
           <Link className="btn" data-tone="quiet" to="/agents/connect" data-action="nav-connect" aria-label="Bring your agent">
             Bring your agent
           </Link>
+          <Link className="btn" data-tone="quiet" to="/tree" data-action="open-tree" aria-label="Open the ENS tree: every name under oddsdesk.eth, yours included">
+            ENS tree
+          </Link>
         </div>
       </Card>
 

@@ -1,0 +1,674 @@
+/* D71: the ENS tree (/tree), obituaries (/obituary/:name), birth and obituary cards, and chain links.
+   The tree is an indented outline on phones and up to 1239px; from 1240px it is drawn left to right with the
+   selected name's ENS facts beside it. Pruned names stay on the tree, greyed. */
+
+/* Wide pages (/tree, /control) take the room left of the Wire from 1080px; the tab bar keeps its width. */
+@media (min-width: 1080px) {
+  .shell:has(.wide-page) {
+    --col: min(980px, calc(100vw - var(--rail) - var(--gap-cols) - 2 * var(--gutter) - 24px));
+  }
+
+  .shell:has(.wide-page) .tabs {
+    width: min(460px, 100%);
+  }
+}
+
+/* ---------- chain links (ENS explorer, Etherscan) ---------- */
+.chain-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text-2);
+  font-size: var(--fs-13);
+  overflow-wrap: anywhere;
+}
+
+.chain-link::after {
+  content: '↗';
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+a.chain-link[href^='/']::after {
+  content: '›';
+}
+
+.chain-link:hover {
+  color: var(--text-1);
+}
+
+.chain-link.num,
+.chain-link .num {
+  font-size: var(--fs-13);
+}
+
+.cite {
+  font-size: var(--fs-11);
+  color: var(--cta);
+  vertical-align: super;
+  line-height: 0;
+}
+
+/* ---------- /tree ---------- */
+.tree-page {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tree-page .page-lede b {
+  font-family: var(--font-name);
+  font-weight: 600;
+}
+
+.tree-source,
+.tree-counts {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+.tree-errors {
+  font-size: var(--fs-13);
+  color: var(--hostile);
+}
+
+.tree-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.tree-key li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tree-key b {
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.tree-key i {
+  width: 14px;
+  height: 10px;
+  border: 1px solid var(--line-2);
+  border-left: 3px solid var(--cta);
+  border-radius: 2px;
+  background: var(--surface-2);
+}
+
+.tree-key [data-dim] i {
+  opacity: 0.45;
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: var(--text-3);
+}
+
+.tree-key [data-status='permanent'] i {
+  border-left-color: var(--gold);
+}
+
+.tree-layout {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.tree-draw {
+  min-width: 0;
+}
+
+.tree-draw ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* one name on the tree */
+.tn {
+  --c: var(--line-2);
+  min-width: 0;
+}
+
+.tn-node {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 7px 10px 7px 12px;
+  border: 1px solid var(--line-1);
+  border-left: 3px solid var(--c);
+  border-radius: var(--r-cell);
+  background: var(--surface-2);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease),
+    background 160ms var(--ease);
+}
+
+.tn-node:hover {
+  border-color: var(--line-2);
+  border-left-color: var(--c);
+}
+
+.tn-node[data-state='open'] {
+  background: var(--surface-3);
+  border-color: var(--line-2);
+  border-left-color: var(--c);
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+
+.tn-label {
+  font-family: var(--font-name);
+  font-weight: 600;
+  font-size: var(--fs-15);
+  color: var(--c);
+  overflow-wrap: anywhere;
+}
+
+.tn[data-root] > .tn-node .tn-label,
+.tn[data-kind='namespace'] > .tn-node .tn-label,
+.tn[data-kind='person'] > .tn-node .tn-label {
+  color: var(--text-1);
+}
+
+.tn-meta,
+.tn-gen {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  line-height: 1.35;
+}
+
+.tn-gen {
+  color: var(--text-2);
+}
+
+.tn-meta [data-status='vacant'] {
+  color: var(--text-3);
+}
+
+/* pruned, lapsed or vacant: greyed, never removed */
+.tn[data-dim] > .tn-node {
+  border-style: dashed;
+  border-left-style: solid;
+  border-left-color: var(--text-3);
+  background: transparent;
+}
+
+.tn[data-dim] > .tn-node > * {
+  opacity: 0.55;
+}
+
+.tn[data-dim] > .tn-node .tn-label {
+  color: var(--text-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--text-3);
+}
+
+.tn[data-dim] > .tn-node .tn-meta [data-status] {
+  color: var(--hostile);
+}
+
+.tn[data-status='vacant'] > .tn-node .tn-label {
+  text-decoration: none;
+}
+
+.tn[data-status='vacant'] > .tn-node .tn-meta [data-status] {
+  color: var(--text-3);
+}
+
+.tn-inline {
+  margin: 8px 0 4px;
+}
+
+/* the indented outline (phones and up to 1239px) */
+.tn-top > .tn > .tn-kids,
+.tn-kids .tn-kids {
+  margin-left: 8px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line-1);
+}
+
+.tn-kids > .tn {
+  position: relative;
+  padding-top: 6px;
+}
+
+.tn-kids > .tn::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 28px;
+  width: 12px;
+  border-top: 1px solid var(--line-1);
+}
+
+.tn-kids > .tn[data-dim]::before {
+  border-top-style: dashed;
+}
+
+/* facts for one name */
+.tf {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-1);
+}
+
+.tf[data-status='left to expire'],
+.tf[data-status='lapsed'] {
+  border-style: dashed;
+}
+
+.tf-name {
+  font-size: var(--fs-19);
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.tf-name .ens {
+  font-size: var(--fs-19);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.tf-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.tf-head {
+  font-family: var(--font-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.tf-list,
+.tf-records {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.tf-list > div,
+.tf-records > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tf-list dt,
+.tf-records dt {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.tf-records dt code {
+  color: var(--text-2);
+}
+
+.tf-list dd,
+.tf-records dd {
+  margin: 0;
+  font-size: var(--fs-13);
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+
+.tf-list dd[data-status='left to expire'],
+.tf-list dd[data-status='lapsed'],
+.tf-list dd[data-status='unregistered'] {
+  color: var(--hostile);
+}
+
+.tf-sub {
+  display: block;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.tf-value {
+  overflow-wrap: anywhere;
+}
+
+a.tf-value {
+  color: var(--cta);
+}
+
+.tree-side {
+  display: none;
+}
+
+.tree-hint {
+  padding: 16px;
+  border: 1px dashed var(--line-1);
+  border-radius: var(--r-card);
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+/* the legend: each element tied to the ENS prize text, quoted verbatim */
+.tree-legend {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border: 1px solid var(--line-1);
+  border-radius: var(--r-card);
+  background: var(--surface-2);
+}
+
+.tree-legend ol {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding-left: 22px;
+}
+
+.tree-legend li {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  scroll-margin-top: calc(var(--top-h) + 16px);
+}
+
+.tree-legend li::marker {
+  font-family: var(--font-num);
+  color: var(--cta);
+}
+
+.tree-legend li:target {
+  color: var(--text-1);
+}
+
+.tree-legend q {
+  display: block;
+  color: var(--text-1);
+  font-size: var(--fs-15);
+  margin-bottom: 2px;
+}
+
+.tree-cite-source {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+/* from 1080px the facts sit beside the outline */
+@media (min-width: 1080px) {
+  .tree-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(260px, 320px);
+    align-items: start;
+  }
+
+  .tree-side {
+    display: block;
+    position: sticky;
+    top: calc(var(--top-h) + 12px);
+    max-height: calc(100vh - var(--top-h) - var(--tabs-h) - 40px);
+    overflow-y: auto;
+    min-width: 0;
+  }
+
+  .tn-inline {
+    display: none;
+  }
+}
+
+/* from 1240px: drawn left to right, each level a column, connectors between */
+@media (min-width: 1240px) {
+  .tree-layout {
+    grid-template-columns: minmax(0, auto) minmax(240px, 1fr);
+  }
+
+  .tree-draw {
+    --link: 18px;
+    --node-w: 132px;
+    overflow-x: auto;
+    padding-bottom: 6px;
+  }
+
+  .tree-draw .tn {
+    display: flex;
+    align-items: center;
+    position: relative;
+  }
+
+  .tree-draw .tn-node {
+    flex: 0 0 var(--node-w);
+    width: var(--node-w);
+    padding: 6px 8px 6px 10px;
+  }
+
+  .tree-draw .tn[data-root] > .tn-node {
+    flex-basis: 120px;
+    width: 120px;
+  }
+
+  .tn-top > .tn > .tn-kids,
+  .tree-draw .tn-kids,
+  .tree-draw .tn-kids .tn-kids {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0 0 0 var(--link);
+    border: 0;
+  }
+
+  /* parent → its column of children */
+  .tree-draw .tn-kids::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: var(--link);
+    border-top: 1px solid var(--line-2);
+  }
+
+  .tree-draw .tn-kids > .tn {
+    padding: 3px 0 3px var(--link);
+  }
+
+  /* the column's spine, drawn a piece per child */
+  .tree-draw .tn-kids > .tn::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    border-left: 1px solid var(--line-2);
+  }
+
+  .tree-draw .tn-kids > .tn:first-child::after {
+    top: 50%;
+  }
+
+  .tree-draw .tn-kids > .tn:last-child::after {
+    bottom: 50%;
+  }
+
+  .tree-draw .tn-kids > .tn:only-child::after {
+    display: none;
+  }
+
+  /* spine → one child */
+  .tree-draw .tn-kids > .tn::before {
+    left: 0;
+    top: 50%;
+    width: var(--link);
+    border-top: 1px solid var(--line-2);
+  }
+
+  .tree-draw .tn-kids > .tn[data-dim]::before {
+    border-top: 1px dashed var(--text-3);
+  }
+}
+
+/* ---------- births and deaths (Live tab, Titles' Family) ---------- */
+.lives {
+  display: grid;
+  gap: 10px;
+}
+
+.lives-tree {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.lives-tree:hover {
+  color: var(--text-1);
+}
+
+.life-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  font-size: var(--fs-13);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.life-cause {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.life-cause a {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+
+/* ---------- /obituary/:name ---------- */
+.obit-page {
+  display: grid;
+  gap: 12px;
+}
+
+.obit {
+  display: grid;
+  gap: 14px;
+}
+
+.obit-top {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-width: 0;
+}
+
+.obit-id {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  justify-items: start;
+}
+
+.obit-name {
+  font-size: var(--fs-19);
+  line-height: 1.25;
+  min-width: 0;
+}
+
+.obit-name .ens {
+  font-size: var(--fs-19);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.obit-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.obit-page .empty .obit-links {
+  justify-content: center;
+  margin-top: 10px;
+}
+
+.obit-dates,
+.obit-score {
+  font-size: var(--fs-11);
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+.obit-genome {
+  font-size: var(--fs-13);
+  color: var(--text-2);
+}
+
+.obit-sec {
+  display: grid;
+  gap: 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-1);
+  font-size: var(--fs-15);
+  color: var(--text-1);
+}
+
+.obit-h {
+  font-family: var(--font-display);
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}
+
+.obit-sub {
+  font-size: var(--fs-13);
+  color: var(--text-3);
+}
+
+.obit-sec .chain-link {
+  margin-left: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tn-node {
+    transition: none;
+  }
+}
+
+/* ---------- ways in: the Titles tab's Family, a pruned agent's profile ---------- */
+.family-tree-link {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 12px;
+}
+
+.seg-panel .lives {
+  margin-top: 20px;
+}
+
+.pruned-note a {
+  color: var(--text-1);
+  text-decoration: underline;
+  text-decoration-color: var(--hostile);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.live-page .lives {
+  margin-top: 8px;
+}

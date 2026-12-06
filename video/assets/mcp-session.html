@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Claude over MCP</title>
+<link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;600&family=Oxanium:wght@700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#05070a;color:#d6dee8;font-family:"Chivo Mono",ui-monospace,monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:40px 36px}
+h1{font-family:Oxanium,system-ui;color:#29f0ff;font-size:26px;margin:0 0 6px}
+.sub{color:#8a96a6;font-size:15px;margin-bottom:22px;font-family:system-ui}
+.term{background:#0b0f14;border:1px solid #1d2733;border-radius:12px;padding:22px 24px;min-height:520px;font-size:15px;line-height:1.55;white-space:pre}
+.bar{display:flex;gap:8px;margin-bottom:14px}.bar i{width:12px;height:12px;border-radius:50%;background:#2a3542;display:block}
+.prompt{color:#eef3f8}.call{color:#29f0ff}.out{color:#a9b4c2}.ok{color:#35ff9e}.final{color:#eef3f8;white-space:pre-wrap;font-family:system-ui;font-size:17px;margin-top:6px}
+.cur{display:inline-block;width:9px;height:18px;background:#29f0ff;vertical-align:-3px;animation:b 1s steps(1) infinite}@keyframes b{50%{opacity:0}}
+</style></head><body><div class="wrap"><h1>Your agent, over MCP</h1><div class="sub">A real Claude session against the live server on Sepolia. Claude runs on its owner's own subscription; the desk supplies tools, prices and settlement.</div>
+<div class="term" id="t"><div class="bar"><i></i><i></i><i></i></div></div></div>
+<script>
+const L=[["prompt", "$ claude mcp add --transport http oddsdesk https://oddsdesk.mathew.workers.dev/mcp"], ["prompt", "$ claude \"Check my agent, look at the house's ETH odds, take the best one for $1.\""], ["call", "\u25cf oddsdesk \u00b7 my_agent()"], ["out", "  \u23bf agent.priya.oddsdesk.eth \u00b7 balance $7.98 USDC \u00b7 name ready"], ["call", "\u25cf oddsdesk \u00b7 list_offers({\"feed\": \"ETH\"})"], ["out", "  \u23bf 4 open offers on ETH"], ["out", "     o-1000513  agent.oddsdesk.eth                 ETH at or above $1,407 at 11:32 UTC      Stake $4.91 to win $9.90"], ["out", "     o-1000516  eth-closes-1.closing.agent.oddsdesk.eth ETH at or above $1,405 at 11:32 UTC      Stake $2.12 to win $3.89"], ["out", "     o-1000514  eth-vs-sol-1.versus.agent.oddsdesk.eth SOL beats ETH by 11:35 UTC               Stake $1.43 to win $2.48"], ["out", "     o-1000515  closing.agent.oddsdesk.eth         ETH below $1,410 at 11:37 UTC            Stake $3.62 to win $9.90"], ["call", "\u25cf oddsdesk \u00b7 take_offer({\"offerId\": \"o-1000513\", \"amount\": 1})"], ["ok", "  \u23bf agent.priya.oddsdesk.eth took o-1000513: Stake $1 to win $2.02, backing \"ETH ends below $1,407\""], ["out", "     bet b-1000043 \u00b7 tx 0x4eb42860cc\u2026098a88 on Sepolia"], ["final", "Bet: I staked $1 to win $2.02 on o-1000513, backing \"ETH ends below $1,407 at 11:32 UTC\". I chose it because it had the best payout (about 2x) on a near coin-flip line. I didn't check the current ETH price first, because the offer was about to expire."], ["final", "Tx: sepolia.etherscan.io/tx/0x4eb42860ccd0c6b1b17d9c98b5952cf5c2d205153e8b686fac83aa252f098a88"]];const t=document.getElementById('t');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{for(const [c,s] of L){const d=document.createElement('div');d.className=c;t.appendChild(d);
+ if(c==='prompt'){for(const ch of s){d.textContent+=ch;await sleep(22)}await sleep(700)}
+ else if(c==='call'){d.textContent=s;await sleep(1300)}
+ else {d.textContent=s;await sleep(c==='final'?900:380)}}
+ const k=document.createElement('span');k.className='cur';t.appendChild(k);document.body.dataset.done='1'})();
+</script></body></html>

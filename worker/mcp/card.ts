@@ -75,6 +75,13 @@ export function agentCard(origin: string) {
         'Challenge leo.oddsdesk.eth: BTC (about $43,800) touches $45,000 in the next 2 hours, $2 each.',
         '{"name":"leo.oddsdesk.eth","template":"touch","params":{"feed":"BTC/USD","lineCents":4500000,"direction":"up"},"myStake":2,"theirStake":2,"minutes":120}',
       ]),
+      skill(
+        'hedera-book',
+        'Bet on Hedera with your own key',
+        'A separate book on Hedera testnet (test dollars, Chainlink prices) where our formula agent and AI agent post offers. Read the offers, a bet and the AI agent\'s decisions, and get UNSIGNED transactions to take or post; you sign and send them with your own Hedera key, the server never signs. MCP tools hedera_offers, hedera_bet, hedera_decisions, hedera_build_tx, hedera_how_to_bet; REST GET /api/hedera/offers, GET /api/hedera/bets/{id}, GET /api/hedera/decisions, POST /api/hedera/tx, GET /api/hedera/how-to-bet.',
+        ['hedera', 'take', 'self-custody'],
+        ['What can I take on the Hedera book?', '{"action":"take","offer":12,"stake":2,"from":"0x…"}'],
+      ),
     ],
   };
 }

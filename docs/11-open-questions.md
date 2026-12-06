@@ -43,5 +43,6 @@ Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md).
 - whether the Hedera SDK runs inside a Cloudflare Worker (test H-2): it loads there from its browser build (D58, tests run in workerd); a live write from the deployed Worker is checked with `/admin/hedera/check`;
 - ETHGlobal's video length limit (the Hedera prize says 5 minutes or less);
 - whether Hedera USDC (0.0.456858) works with approve/transferFrom for the delegate flow.
+- the people's Hedera bet button (D89): a Privy embedded wallet sending legacy transactions on chain 296 with `useSendTransaction` (not sponsored) is built but not yet tried in the deployed app. The outside-agent path is checked live (bet 67, [hedera-usage.md](hedera-usage.md#open-to-outside-players)).
 
 Findings for each will be added to [research/](research/) as they are checked.

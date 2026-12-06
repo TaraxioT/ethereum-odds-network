@@ -226,17 +226,25 @@ export class TopicReader {
 
 // ---- shared by both agents --------------------------------------------------------------------
 
+/** How late Hedera's scheduled settle call may be before an agent settles the bet itself (D90). */
+export const SCHEDULE_LATE = 120;
+
 /**
  * Settle every bet whose deadline passed more than `wait` seconds ago, and write the result to the topic.
  * Anyone may settle: the contract reads the Chainlink price itself, so the proof is empty.
+ * A bet with a scheduled settle call (D90) is left to Hedera: it is only read until the call has run, and
+ * settled here only if the call is SCHEDULE_LATE seconds late.
  */
 export async function settleDue(a: Actor, state: HederaState, settledHere: Set<number>, wait = 8) {
   for (const b of state.bets.values()) {
     if (b.outcome || settledHere.has(b.bet) || b.deadline + wait >= now()) continue;
+    const scheduled = b.settlesAt;
+    if (scheduled !== undefined && now() < scheduled + 3) continue;
     try {
       let onchain = await getBet(b.bet);
       let tx = '';
       if (onchain.status === 1) {
+        if (scheduled !== undefined && now() < scheduled + SCHEDULE_LATE) continue;
         tx = (await send(a, { ...book, functionName: 'settle', args: [BigInt(b.bet), '0x'] })).transactionHash;
         onchain = await getBet(b.bet);
       }
@@ -244,7 +252,8 @@ export async function settleDue(a: Actor, state: HederaState, settledHere: Set<n
       if (!outcome) continue;
       const price = (await priceInForce(b.asset, b.deadline)) ?? 0;
       settledHere.add(b.bet);
-      await say(a, { t: 'settled', bet: b.bet, outcome, price, tx });
+      if (scheduled !== undefined && !tx) a.log(`bet ${b.bet} was settled by Hedera's scheduled call, with no server involved`);
+      await say(a, { t: 'settled', bet: b.bet, outcome, price, tx, ...(scheduled !== undefined && !tx ? { via: 'schedule' as const } : {}) });
       a.log(`bet ${b.bet} settled: ${outcome} (Chainlink price at the deadline $${price})`);
     } catch (e) {
       a.log(`bet ${b.bet} can't be settled yet: ${short(e)}`);

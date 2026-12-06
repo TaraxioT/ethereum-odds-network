@@ -38,6 +38,20 @@ export interface WalletApi {
   sendSteps: (chainId: number, steps: SignStep[], onProgress?: OnProgress) => Promise<Hex[]>;
   /** Signing in (Privy done, waiting for the wallet or the Worker session). */
   busy: boolean;
+  /**
+   * Hedera testnet (D89): send these steps from the embedded wallet on chain 296, in order, each waiting for its
+   * receipt. Not sponsored (Hedera has none), so the wallet pays its own gas in HBAR. Returns the hashes.
+   */
+  sendHedera?: (steps: HederaSignStep[], gasPrice: string, onStep?: (n: number, total: number, label: string) => void) => Promise<Hex[]>;
+}
+
+/** One unsigned Hedera transaction, as POST /api/hedera/tx builds it. */
+export interface HederaSignStep {
+  label: string;
+  to: Hex;
+  data: Hex;
+  /** Gas limit (decimal string). */
+  gas: string;
 }
 
 interface WalletState {

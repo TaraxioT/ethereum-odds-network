@@ -4,10 +4,15 @@
 //   POST /api/hedera/owner/:action   approve | deny | halt | resume, for the owner only
 //   POST /admin/hedera/desk          {on: boolean}, admin only
 //   GET  /admin/hedera/check         admin only: can this server reach Hedera and sign?
+//   and the open book's routes, at the end of this file (D89)
+import { erc20Abi } from 'viem';
 import { HEDERA } from '../../core/hedera';
+import { asServiceError } from '../mcp/service';
 import { readSession } from '../auth/cookie';
 import { HEDERA_DESK_NAME, OWNER_ACTIONS, type OwnerAction } from '../durable/hedera';
 import { bearerMatches, error, json } from '../http';
+import { hbarBalance, pub } from './chain';
+import { DRIP_HBAR } from './drip';
 import { checkNetwork } from './hcs';
 import { issueHederaNames } from './names';
 import {
@@ -20,6 +25,7 @@ import {
   hederaRegistrationUrl,
   registeredOf,
 } from '../../core/hedera-identity';
+import { buildHederaTx, hederaBet, hederaDecisions, hederaHowTo, hederaOffers, type BuildInput } from './public';
 
 const desk = (env: Env) => env.HEDERA.getByName(HEDERA_DESK_NAME);
 
@@ -106,4 +112,62 @@ export async function adminNames(req: Request, env: Env): Promise<Response> {
   if (env.DATA !== 'live') return error(409, 'live only');
   const names = await issueHederaNames(env);
   return json({ ok: names.every((n) => n.done), names });
+}
+
+// ---- the open book (D89) ---------------------------------------------------------------------------
+//   GET  /api/hedera/offers?asset=HBAR    open offers, as money for the taker
+//   GET  /api/hedera/bets/:id             one bet
+//   GET  /api/hedera/decisions?limit=10   the AI agent's decisions, newest first
+//   GET  /api/hedera/how-to-bet           network, contracts, ABI fragments, gas
+//   POST /api/hedera/tx                   UNSIGNED steps to take or post an offer; the caller signs and sends them
+//   POST /api/hedera/player               a signed-in person: their balances, and the one-time 2 HBAR for gas
+
+/** Run one open-book read or build, turning a refusal into its status. */
+async function open(fn: () => Promise<unknown> | unknown): Promise<Response> {
+  try {
+    return json(await fn());
+  } catch (err) {
+    const known = asServiceError(err);
+    if (known) return error(known.status, known.message);
+    console.error(JSON.stringify({ msg: 'hedera open book failed', error: String(err).slice(0, 300) }));
+    return error(502, 'Hedera could not be read just now; try again');
+  }
+}
+
+export const getHederaOffers = (req: Request, env: Env) =>
+  open(async () => hederaOffers(await desk(env).book(), { asset: new URL(req.url).searchParams.get('asset') ?? undefined }));
+
+export const getHederaBet = (env: Env, id: string) => open(async () => hederaBet(await desk(env).book(), Number(id)));
+
+export const getHederaDecisions = (req: Request, env: Env) =>
+  open(async () => {
+    const limit = Number(new URL(req.url).searchParams.get('limit') ?? 10);
+    return hederaDecisions(await desk(env).book(), Number.isFinite(limit) ? { limit } : {});
+  });
+
+export const getHederaHowTo = () => open(() => hederaHowTo());
+
+export async function postHederaTx(req: Request, env: Env): Promise<Response> {
+  const body = (await req.json().catch(() => null)) as BuildInput | null;
+  if (!body || typeof body !== 'object' || (body.action !== 'take' && body.action !== 'post')) {
+    return error(400, 'send {"action":"take","offer":12,"stake":2,"from":"0x…"} or {"action":"post","asset":"HBAR","kind":"above","line":0.05,"minutes":20,"stake":3,"want":2,"from":"0x…"}');
+  }
+  return open(async () => buildHederaTx(await desk(env).book(), body));
+}
+
+/** A signed-in person (Privy) about to bet on Hedera from their embedded wallet: top up gas once, report balances. */
+export async function postHederaPlayer(req: Request, env: Env): Promise<Response> {
+  const s = readSession(req, env);
+  if (!s || s.k !== 'privy') return error(401, 'sign in to bet on Hedera from your own wallet');
+  const address = s.a;
+  const drip = await desk(env).drip(s.sub, address);
+  if (!drip.ok) return error(409, drip.error);
+  return open(async () => {
+    const [hbar, usd, allowance] = await Promise.all([
+      hbarBalance(address),
+      pub.readContract({ address: HEDERA.testUsd, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
+      pub.readContract({ address: HEDERA.testUsd, abi: erc20Abi, functionName: 'allowance', args: [address, HEDERA.oddsBook] }),
+    ]);
+    return { address, hbar, usd: Number(usd), allowance: allowance.toString(), drip: drip.sent ? { hbar: DRIP_HBAR, tx: drip.tx } : null };
+  });
 }

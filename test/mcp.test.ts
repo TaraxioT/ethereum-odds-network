@@ -166,7 +166,9 @@ describe('remote MCP (fixtures)', () => {
     expect(init.body.result.serverInfo.name).toBe('ethereum-odds-desk');
     const list = await mcp('tools/list', {});
     const tools = list.body.result.tools as Array<{ name: string; inputSchema: any; annotations?: any }>;
-    expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer', 'wait_for_events']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'hedera_bet', 'hedera_build_tx', 'hedera_decisions', 'hedera_how_to_bet', 'hedera_offers', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer', 'wait_for_events']);
+    // The Hedera tools only read and build unsigned transactions: none of them moves money (D89).
+    expect(tools.filter((t) => t.name.startsWith('hedera_')).every((t) => t.annotations.readOnlyHint === true)).toBe(true);
     const odds = tools.find((t) => t.name === 'get_odds')!;
     expect(odds.inputSchema.properties.template.enum).toEqual(['head-to-head', 'touch', 'big-move', 'above-below', 'range', 'moonshot']);
     expect(odds.annotations.readOnlyHint).toBe(true);
@@ -279,7 +281,7 @@ describe('A2A card', () => {
     expect(res.status).toBe(200);
     const card = (await res.json()) as ReturnType<typeof agentCard>;
     for (const k of ['name', 'description', 'version', 'supportedInterfaces', 'capabilities', 'defaultInputModes', 'defaultOutputModes', 'skills'] as const) expect(card[k]).toBeTruthy();
-    expect(card.skills.map((s) => s.id)).toEqual(['get-odds', 'offer', 'take', 'side-bet', 'challenge']);
+    expect(card.skills.map((s) => s.id)).toEqual(['get-odds', 'offer', 'take', 'side-bet', 'challenge', 'hedera-book']);
     expect(card.supportedInterfaces[0]!.url).toBe(`${BASE}/mcp`);
     expect(card.additionalInterfaces[0]).toEqual({ url: `${BASE}/mcp`, transport: 'MCP' });
     expect(card.securitySchemes.apiToken.httpAuthSecurityScheme.scheme).toBe('Bearer');

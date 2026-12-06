@@ -5,7 +5,8 @@ import { bytesToHex } from 'viem';
 import { mnemonicToAccount } from 'viem/accounts';
 import { HEDERA, HEDERA_KEY_INDEX } from '../../core/hedera';
 import { mirrorTxId } from '../../core/hedera-judgment';
-import { buildPayment, requirements, verifyAndSettle, type PaymentPayload } from '../../worker/hedera/x402';
+import { requirements, verifyAndSettle, type PaymentPayload } from '../../worker/hedera/x402';
+import { buildPayment } from '../../worker/hedera/x402-sign';
 import { need } from './lib';
 
 const key = bytesToHex(mnemonicToAccount(need('AGENT_MNEMONIC'), { addressIndex: HEDERA_KEY_INDEX.aiAgent }).getHdKey().privateKey!);

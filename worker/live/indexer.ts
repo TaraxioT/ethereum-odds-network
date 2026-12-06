@@ -14,6 +14,7 @@ import type { ChainReader } from './chain';
 import { decodeLog, decodeParams, dnsDecode, type DecodedLog } from './decode';
 import { betKey, Directory, offerKey, offerStatus, toBet, toOffer } from './model';
 import { getMeta, setMeta, type BetRow, type OfferRow } from './schema';
+import { cupTitle, RULES } from '../cups/model';
 
 export interface EventSink {
   /** Insert an event row (inside the caller's transaction) and return its envelope. Must not broadcast. */
@@ -65,6 +66,8 @@ export class Indexer {
     private storage: DurableObjectStorage,
     private chain: ChainReader,
     private sink: EventSink,
+    /** The Cups contract to index (D79; tests pass one, the deployment's is the default). */
+    private cups: Hex | null = SEPOLIA.cups,
   ) {
     this.chunk = 2_000;
   }
@@ -89,7 +92,7 @@ export class Indexer {
         if (this.chunk > 10 && /range|limit|too many|exceed/i.test(String(err))) this.chunk = Math.max(10, Math.floor(this.chunk / 4));
         throw err;
       }
-      const decoded = raw.map((l) => decodeLog(l)).filter((d): d is DecodedLog => d !== null);
+      const decoded = raw.map((l) => decodeLog(l, undefined, undefined, undefined, this.cups)).filter((d): d is DecodedLog => d !== null);
       logs += decoded.length;
       events.push(...(await this.apply(decoded)));
       setMeta(this.sql, CURSOR, to.toString());
@@ -131,11 +134,17 @@ export class Indexer {
    * are indexed from their start. Logs already applied (the legacy book's) are skipped by `live_seen`.
    */
   private backfillV2(): void {
-    const at = SEPOLIA.contractsBlock;
-    if (at === 0n || getMeta(this.sql, 'v2_block') === at.toString()) return;
+    this.backfillFrom('v2_block', SEPOLIA.contractsBlock);
+    // D79: Cups is deployed after the indexer has passed its block; read it from its start once.
+    if (this.cups && this.cups === SEPOLIA.cups) this.backfillFrom('cups_block', SEPOLIA.cupsBlock);
+  }
+
+  /** Once per `key` and block: rewind the cursor to `at` if it is already past it. */
+  private backfillFrom(key: string, at: bigint): void {
+    if (at === 0n || getMeta(this.sql, key) === at.toString()) return;
     const v = getMeta(this.sql, CURSOR);
     if (v !== null && BigInt(v) >= at) setMeta(this.sql, CURSOR, (at - 1n).toString());
-    setMeta(this.sql, 'v2_block', at.toString());
+    setMeta(this.sql, key, at.toString());
   }
 
   /** "eth-touch.title.oddsdesk.eth" for a title id (labelhash). */
@@ -375,7 +384,53 @@ export class Indexer {
         const champion = { name: `${a.hallLabel}.${SEPOLIA.hallParent}`, holder: dir.displayName(a.holder), citation: a.citation, at: ts, txHash: tx };
         return [{ ts, type: 'champion.crowned', data: { champion } }];
       }
+      // D79: a cup is announced once it has its ENS name (the name is how everyone refers to it).
+      case 'CupLaunched': {
+        const a = d.args;
+        sql.exec(
+          'INSERT OR REPLACE INTO cups (id, launcher, bounty, rule, wins_needed, starts_at_s, ends_at_s, name) VALUES (?, ?, ?, ?, ?, ?, ?, NULL)',
+          Number(a.cupId), a.launcher.toLowerCase(), a.bounty.toString(), Number(a.rule), Number(a.winsNeeded), Number(a.startsAt), Number(a.endsAt),
+        );
+        return [];
+      }
+      case 'CupNamed': {
+        const name = dnsDecode(d.args.dnsName);
+        sql.exec('UPDATE cups SET name = ? WHERE id = ?', name, Number(d.args.cupId));
+        const row = this.cupRow(Number(d.args.cupId));
+        if (!row) return [];
+        return [
+          {
+            ts,
+            type: 'cup.launched',
+            data: {
+              cup: name,
+              title: cupTitle(name),
+              launcher: dir.displayName(row.launcher),
+              bounty: row.bounty,
+              winsNeeded: row.wins_needed,
+              rule: RULES[row.rule] ?? 'house-offers',
+              startsAt: row.starts_at_s * 1000,
+              endsAt: row.ends_at_s * 1000,
+            },
+          },
+        ];
+      }
+      case 'CupWon': {
+        const a = d.args;
+        const name = this.cupRow(Number(a.cupId))?.name ?? `cup ${a.cupId}`;
+        const betIds = [...a.betIds].map((id) => betKey(id));
+        return [{ ts, type: 'cup.won', data: { cup: name, title: cupTitle(name), winner: dir.displayName(a.winner), bounty: a.bounty.toString(), betIds } }];
+      }
+      case 'CupRefunded': {
+        const a = d.args;
+        const name = this.cupRow(Number(a.cupId))?.name ?? `cup ${a.cupId}`;
+        return [{ ts, type: 'cup.refunded', data: { cup: name, title: cupTitle(name), launcher: dir.displayName(a.launcher), bounty: a.bounty.toString() } }];
+      }
     }
+  }
+
+  private cupRow(id: number): { launcher: string; bounty: string; rule: number; wins_needed: number; starts_at_s: number; ends_at_s: number; name: string | null } | null {
+    return this.sql.exec<{ launcher: string; bounty: string; rule: number; wins_needed: number; starts_at_s: number; ends_at_s: number; name: string | null }>('SELECT * FROM cups WHERE id = ?', id).toArray()[0] ?? null;
   }
 
   /** Offers whose take window passed without an on-chain close: mark expired, once. */

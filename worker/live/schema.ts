@@ -114,6 +114,17 @@ export const LIVE_SCHEMA = [
     at INTEGER NOT NULL,
     tx TEXT NOT NULL
   )`,
+  // D79: cups from the Cups contract (CupLaunched), named by CupNamed.
+  `CREATE TABLE IF NOT EXISTS cups (
+    id INTEGER PRIMARY KEY,
+    launcher TEXT NOT NULL,
+    bounty TEXT NOT NULL,
+    rule INTEGER NOT NULL,
+    wins_needed INTEGER NOT NULL,
+    starts_at_s INTEGER NOT NULL,
+    ends_at_s INTEGER NOT NULL,
+    name TEXT
+  )`,
   // The Hall: permanent names, one per crowning.
   `CREATE TABLE IF NOT EXISTS champions (
     hall_label TEXT PRIMARY KEY,

@@ -231,6 +231,13 @@ export class EventLog extends DurableObject<Env> {
   liveTitleMoments() {
     return this.liveRead((l) => l.titleMoments());
   }
+  /** D79: settled bets in a cup window, for the standings (worker/cups/live.ts). */
+  liveCupBets(fromS: number, toS: number) {
+    return this.liveRead((l) => l.cupBets(fromS, toS));
+  }
+  liveCupClaims() {
+    return this.liveRead((l) => l.cupClaims());
+  }
   liveAgentNames() {
     return this.liveRead((l) => l.agentNames());
   }

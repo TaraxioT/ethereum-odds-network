@@ -7,8 +7,9 @@
 //               the wallet's own ENS resolver (records it may edit); EIP-712 consents to be
 //               listed on its ENS name (ENSIP-28; Privy matches typed data by domain chain only) and
 //               plain message signatures.
-//   house       may also fund agents it spawns (USDC transfer up to SPAWN_CAP) and
-//               register agents on ERC-8004.
+//   house       may also fund agents it spawns (USDC transfer up to SPAWN_CAP),
+//               register agents on ERC-8004, and launch cups (D79: approve and escrow a
+//               bounty up to CUP_BOUNTY_CAP on Cups, once Cups is deployed).
 //   agent       specialists and spawned agents: USDC back to the house or its parent only;
 //               ERC-8004; bankrolls for its own children (up to $10, recipients pinned).
 //   house, agent  a department writes its workers' jobs: calls to each worker's resolver, where it holds only the
@@ -54,6 +55,8 @@ export const STAKE_CAP = 100_000_000n;
 export const SPAWN_CAP = 25_000_000n;
 /** Largest bankroll a parent agent gives a child it spawns ($10, worker/mind/limits.ts bankrollCheck). */
 export const BANKROLL_CAP = 10_000_000n;
+/** Largest cup bounty the desk agent may escrow in one launch (D79; the first cup is $20). */
+export const CUP_BOUNTY_CAP = 50_000_000n;
 /** Largest single payment for thinking ($3, the house's daily thinking budget). */
 export const THINKING_CAP = 3_000_000n;
 
@@ -109,6 +112,13 @@ export function policyRules(kind: PolicyKind, opts: PolicyOptions = {}): Rule[] 
   if (kind === 'house' || kind === 'agent') rules.push(...both('ERC-8004 registration', 'ALLOW', [tx('to', 'eq', IDENTITY_REGISTRY)]));
   if (kind === 'house') {
     rules.push(...both('fund spawned agents', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(TRANSFER_ABI, 'transfer.amount', 'lte', SPAWN_CAP.toString())]));
+    // D79: the desk agent launches cups: it escrows a bounty (up to CUP_BOUNTY_CAP) on the Cups contract.
+    if (SEPOLIA.cups) {
+      rules.push(
+        ...both('approve a cup bounty', 'ALLOW', [tx('to', 'eq', SEPOLIA.usdc), call(APPROVE_ABI, 'approve.spender', 'eq', SEPOLIA.cups), call(APPROVE_ABI, 'approve.amount', 'lte', CUP_BOUNTY_CAP.toString())]),
+        ...both('launch a cup', 'ALLOW', [tx('to', 'eq', SEPOLIA.cups)]),
+      );
+    }
   }
   if (kind === 'agent') {
     const back = [opts.house, opts.parent].filter((a): a is Hex => Boolean(a));

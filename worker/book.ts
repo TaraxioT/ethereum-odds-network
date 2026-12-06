@@ -17,6 +17,7 @@ import { decide, feedsOf, firstTouch, isTouchStyle } from '../core/settle';
 import { EMPTY_RECORD, formatOddsRecord } from '../core/odds-record';
 import { pitchFrom, type Bet, type Offer, type OfferParams, type Party, type ProfileRecord, type UsdcUnits } from '../core/types';
 import { EVENT_LOG_NAME } from './durable/event-log';
+import { fixtureCupEvents } from './cups/fixtures';
 
 const MINUTE = 60_000;
 /** Fixtures older than this are replaced by a fresh set (so the board never goes stale). */
@@ -57,8 +58,14 @@ export async function ensureSeeded(env: Env, now = Date.now(), force = false): P
   const anchor = await log.anchor();
   if (!force && anchor !== null && now - anchor <= FIXTURE_TTL) return anchor;
   const fx = buildFixtures(now);
+  // D79: the fixture cup's launch joins the sample history (in time order), so the Wire shows it.
+  const events = fx.events.map(({ ts, type, data }) => ({ ts, type, data }) as Timed);
+  for (const e of fixtureCupEvents(now)) {
+    const at = events.findIndex((x) => (x.ts ?? 0) > e.ts);
+    events.splice(at === -1 ? events.length : at, 0, e as Timed);
+  }
   return log.reseed(
-    fx.events.map(({ ts, type, data }) => ({ ts, type, data }) as Timed),
+    events,
     now,
     anchor,
   );

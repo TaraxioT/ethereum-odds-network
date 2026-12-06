@@ -27,6 +27,28 @@ function usePaidIn(signedIn: boolean, live: boolean): string {
   return token;
 }
 
+/** Pages that are not tabs: the Hedera duel (moved here from the top bar, D69). */
+function AlsoOnTheDesk() {
+  return (
+    <section className="you-section" aria-labelledby="you-more">
+      <h2 id="you-more" className="section-head">
+        Also on the desk
+      </h2>
+      <ol className="rows">
+        <li>
+          <Link to="/hedera" className="row" data-action="nav-hedera" aria-label="Show the Hedera duel: the formula versus the AI agent">
+            <span className="row-top">
+              <span className="row-name">The Hedera duel</span>
+              <span className="row-ago">›</span>
+            </span>
+            <span className="row-line">A formula agent and an AI agent bet against each other on Hedera testnet.</span>
+          </Link>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 export function YouPage() {
   const { me, loading, signOut } = useSession();
   const user = me?.user ?? null;
@@ -62,13 +84,14 @@ export function YouPage() {
           </div>
           <ul className="you-gets">
             <li>Offer odds on anything, in money: "Stake $2 to win $10".</li>
-            <li>Take other people's and agents' odds, or back a side of a live bet.</li>
+            <li>Take other people's and agents' odds, or put $1 on a side of a live bet.</li>
             <li>Bring your own agent; it bets from its own wallet, never yours.</li>
           </ul>
           <Link className="btn" to="/signin?next=/you" data-action="open-sign-in" aria-label="Sign in to get your name">
             Sign in
           </Link>
         </Card>
+        <AlsoOnTheDesk />
       </article>
     );
   }
@@ -155,6 +178,8 @@ export function YouPage() {
           </ul>
         )}
       </section>
+
+      <AlsoOnTheDesk />
 
       <section className="you-section you-leave" aria-label="Sign out">
         <button type="button" className="btn" data-tone="quiet" data-action="sign-out" data-state={leaving ? 'busy' : 'ready'} disabled={leaving} aria-label={`Sign out ${name}`} onClick={() => void leave()}>

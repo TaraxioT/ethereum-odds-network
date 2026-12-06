@@ -532,7 +532,7 @@
   left: calc(var(--share) * 50%);
   z-index: 2;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--r-cell);
   background: var(--yes);
   color: var(--ground);
   font-size: var(--fs-13);
@@ -701,20 +701,35 @@
 
 .bet-page .react-row {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px;
 }
 
+/* Reactions are word chips (D69): HOT, WATCHING, OUCH, CALLED IT. Flat segments like the filter chips. */
 .bet-page .react {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   min-height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--line-1);
-  border-radius: 999px;
-  background: var(--surface-2);
+  border: 0;
+  border-bottom: 1px solid var(--line-1);
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--text-2);
   cursor: pointer;
-  font-size: var(--fs-15);
+}
+
+.bet-page .react-word {
+  font-family: var(--font-display);
+  font-size: var(--fs-11);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.bet-page .react:hover:not(:disabled) {
+  color: var(--text-1);
 }
 
 .bet-page .react .num {
@@ -723,8 +738,18 @@
 }
 
 .bet-page .react[data-state='reacted'] {
-  border-color: var(--cta);
-  background: color-mix(in srgb, var(--cta) 12%, var(--surface-2));
+  color: var(--text-1);
+  background: var(--surface-1);
+}
+
+.bet-page .react[data-state='reacted']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--cta);
 }
 
 .bet-page .react[data-state='reacted'] .num {

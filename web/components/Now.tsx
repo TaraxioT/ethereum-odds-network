@@ -2,7 +2,7 @@
 // settlement and the agents thinking. Home shows it as one mono line under the
 // chips; from 1080px the rail shows it as a small block above the Wire.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { BoardResponse } from '../../core/api';
 import { nameText } from '../lib/names';
 import { useLive } from '../lib/api';
@@ -46,12 +46,13 @@ function counts(st: DeskStatus, now: number): string {
   return parts.join(' · ');
 }
 
-/** Home: one 13px mono row under the chips. */
-export function StatusLine({ status: st, now }: { status: DeskStatus; now: number }) {
+/** Home: one 13px mono row under the chips. `lead` goes first (the live-updates dot). */
+export function StatusLine({ status: st, now, lead }: { status: DeskStatus; now: number; lead?: ReactNode }) {
   const thinking = thinkingText(st.thinking);
   const empty = st.open === 0;
   return (
     <p className="home-status num" data-state={empty ? 'empty' : 'open'} data-open={st.open} data-live={st.live}>
+      {lead}
       <span className="home-status-text">
         {empty ? (
           <>

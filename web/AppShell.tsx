@@ -15,14 +15,13 @@ import { rememberKinds } from './lib/circuit';
 import { useSession } from './lib/session';
 import { loadConfig } from './live/wallet';
 
-/** The mark: a disc's rim with one bright arc and a light line leaving it. */
-export function Mark() {
+/** The mark (D69): the identity disc, the same drawing as /favicon.svg. */
+export function Mark({ size = 22 }: { size?: number }) {
   return (
-    <svg width="30" height="18" viewBox="0 0 34 20" aria-hidden="true" className="mark-glyph">
-      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line-2)" strokeWidth="2" />
-      <path d="M10 2 A8 8 0 0 1 18 10" fill="none" stroke="var(--cta)" strokeWidth="2" />
-      <path d="M18 10 H33" stroke="var(--cta)" strokeWidth="1.5" />
-      <rect x="8" y="8" width="4" height="4" fill="var(--cta)" transform="rotate(45 10 10)" />
+    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" className="mark-glyph">
+      <circle cx="16" cy="16" r="10.5" fill="none" stroke="var(--surface-3)" strokeWidth="3" />
+      <path d="M16 5.5a10.5 10.5 0 1 1-9.09 5.25" fill="none" stroke="var(--cta)" strokeWidth="3" />
+      <path d="M16 11l5 5-5 5-5-5z" fill="var(--cta)" />
     </svg>
   );
 }
@@ -87,6 +86,9 @@ export function AppShell() {
   const floor = loc.pathname.startsWith('/bet/') || loc.pathname === '/titles' || loc.pathname === '/fleet';
   return (
     <div className="shell" data-floor={floor ? 'true' : undefined}>
+      <div className="page-floor" aria-hidden="true">
+        <i />
+      </div>
       <a className="skip" href="#main">
         Skip to content
       </a>
@@ -97,16 +99,12 @@ export function AppShell() {
             <span className="mark-word">Odds Desk</span>
           </Link>
           <DataMode />
-          <Link to="/hedera" className="top-link" data-action="nav-hedera" aria-label="Show the Hedera duel: the formula versus the AI agent">
-            Hedera
-          </Link>
           <SessionArea />
         </header>
         <main id="main" className="main">
           <Outlet />
         </main>
         <nav className="tabs" aria-label="Main">
-          <div className="tabs-floor" aria-hidden="true" />
           {TABS.map((n) => (
             <NavLink key={n.to} to={n.to} {...(n.end ? { end: true } : {})} data-action={n.action} aria-label={n.label} className={n.post ? 'tab-post' : undefined}>
               <svg className="tab-glyph" width="20" height="20" viewBox="0 0 18 18" aria-hidden="true">

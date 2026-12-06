@@ -1,12 +1,12 @@
 // A live bet (data-variant="live"): two discs facing (offerer left, taker
-// right), the question, the crowd's side pools as a split bar, four facts, and
-// the only two-button action: BACK $1 and FADE $1. `compact` is the pinned
+// right), the question, the side bets as a split bar, four facts, and the only
+// two-button action: $1 ON TARGETS and $1 ON MAYA (D70). `compact` is the pinned
 // form on home: discs, question, bar and the two buttons, nothing else.
 
 import type { CSSProperties } from 'react';
 import { Link } from 'react-router';
 import { describeQuestion } from '../../../core/describe';
-import { nameText } from '../../lib/names';
+import { nameText, shortName } from '../../lib/names';
 import { formatUsd, payoutFor } from '../../../core/money';
 import type { Bet, SidePool } from '../../../core/types';
 import { leanShare } from '../../lib/bets';
@@ -61,7 +61,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
   );
 
   const bar = (
-    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `The crowd: ${formatUsd(yes)} backing ${nameText(a)}, ${formatUsd(no)} fading` : 'No side bets yet'}>
+    <div className="split" style={{ ['--yes' as string]: share } as CSSProperties} aria-label={crowd ? `Side bets: ${formatUsd(yes)} on ${nameText(a)}, ${formatUsd(no)} on ${nameText(b)}` : 'No side bets yet'}>
       <i className="split-yes" aria-hidden="true" />
       <i className="split-no" aria-hidden="true" />
     </div>
@@ -75,7 +75,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
       state={settling ? 'settling' : 'live'}
       className={compact ? 'card-compact' : undefined}
       style={{ ['--c-a' as string]: ca, ['--c-b' as string]: cb } as CSSProperties}
-      data={{ offerer: a, taker: b, kind: aKind, compact: compact ? 'true' : undefined, callout: fromCallout ? 'true' : undefined, rez: rez ? 'in' : undefined }}
+      data={{ offerer: a, taker: b, kind: aKind, compact: compact ? 'true' : undefined, callout: fromCallout ? 'true' : undefined, rez: rez ? 'in' : undefined, thinking: thinking?.has(a) || thinking?.has(b) ? 'true' : undefined }}
     >
       <header className="duel">
         <span className="duel-side" data-side="yes">
@@ -117,18 +117,18 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
       {compact ? (
         <p className="split-words num">
           <span>
-            <b>{formatUsd(yes)}</b> back
+            <b>{formatUsd(yes)}</b> on {shortName(a)}
           </span>
           <span>
-            <b>{formatUsd(no)}</b> fade
+            <b>{formatUsd(no)}</b> on {shortName(b)}
           </span>
         </p>
       ) : (
         <Facts
           cells={[
             { label: 'Pot', value: formatUsd(pot), id: 'pot' },
-            { label: `Backing ${nameText(a)}`, value: formatUsd(yes), id: 'backing' },
-            { label: 'Fading', value: formatUsd(no), id: 'fading' },
+            { label: `On ${shortName(a)}`, value: formatUsd(yes), id: 'backing' },
+            { label: `On ${shortName(b)}`, value: formatUsd(no), id: 'fading' },
             { label: 'Settles in', value: <Countdown deadline={bet.deadline} />, id: 'settles' },
           ]}
         />
@@ -136,9 +136,7 @@ export function LiveBetCard({ bet, pool, now, people, viewer, onChange, compact,
       <CardAct
         line={
           compact || blocked ? undefined : (
-            <>
-              Back <b>{nameText(a)}</b>, or fade with <b>{nameText(b)}</b>. $1 a tap.
-            </>
+            <>Pick a side. $1 a tap; the winning side splits the pool.</>
           )
         }
       >

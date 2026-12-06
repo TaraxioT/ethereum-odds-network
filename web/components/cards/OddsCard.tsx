@@ -44,7 +44,7 @@ export function OddsCard({ offer, now, people, viewer, pitch, thinking, rez }: O
     taken > 0n ? { label: 'Taken so far', value: formatUsd(taken), id: 'taken' } : { label: `${nameText(who)} stakes`, value: formatUsd(quote.offererPart), id: 'their-stake' },
   ];
   return (
-    <Card variant="odds" id={offer.id} light={circuitColor(who, kind)} state={mine ? 'mine' : locked ? 'locked' : 'open'} data={{ template: offer.template, offerer: who, kind, rez: rez ? 'in' : undefined }}>
+    <Card variant="odds" id={offer.id} light={circuitColor(who, kind)} state={mine ? 'mine' : locked ? 'locked' : 'open'} data={{ template: offer.template, offerer: who, kind, rez: rez ? 'in' : undefined, thinking: thinking ? 'true' : undefined }}>
       <CardWho name={who} kind={kind} record={people[who]?.record ?? null} at={offer.createdAt} now={now} disc={{ state: thinking ? 'thinking' : null }} />
       <CardQ>
         <Link to={`/offer/${offer.id}`} data-action="open-offer" aria-label={`Open offer: ${q}`}>

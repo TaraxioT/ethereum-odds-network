@@ -341,11 +341,18 @@ export function GridPage() {
             </button>
           ))}
         </div>
-        <span className="live-dot" data-state={status} title={status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Reconnecting'}>
-          <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
-        </span>
       </div>
-      {loaded && desk && <StatusLine status={desk} now={now} />}
+      {loaded && desk && (
+        <StatusLine
+          status={desk}
+          now={now}
+          lead={
+            <span className="live-dot" data-state={status} title={status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Reconnecting'}>
+              <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
+            </span>
+          }
+        />
+      )}
 
       {(board.state === 'loading' || (board.state === 'ready' && !loaded)) && <SkeletonCards n={2} />}
       {board.state === 'error' && <LoadError message={board.message} retry={board.reload} />}

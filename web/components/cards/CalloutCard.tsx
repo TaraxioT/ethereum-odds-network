@@ -124,7 +124,7 @@ export function CalloutCard({ callout, offer, titles, now, people, viewer, betId
       id={callout.offerId}
       light={circuitColor(from, fromKind)}
       state={state}
-      data={{ from, to, kind: fromKind, hostile: 'true', title: callout.title, rez: rez ? 'in' : undefined }}
+      data={{ from, to, kind: fromKind, hostile: 'true', title: callout.title, rez: rez ? 'in' : undefined, thinking: thinking ? 'true' : undefined }}
     >
       <CardWho name={from} kind={fromKind} record={people[from]?.record ?? null} {...(stamp ? { aside: stamp } : { at: callout.at, now })} disc={{ state: thinking ? 'thinking' : null }} />
       <CardVs from={from} to={to} fromKind={fromKind} toKind={toKind} hostile />

@@ -75,7 +75,7 @@ describe('cup standings', () => {
       endsAt: 2_000,
       winsNeeded: 3,
       rule: 'house-offers',
-      entry: { verifiedSignIn: true, minSettledBets: 5, distinctOpponents: true },
+      entry: { verifiedSignIn: true, minSettledBets: 0, distinctOpponents: true },
       standings: [{ name: 'maya.oddsdesk.eth', wins: 3, betIds: ['b-1', 'b-2', 'b-3'] }],
       status: 'won',
       winner: 'maya.oddsdesk.eth',
@@ -104,7 +104,7 @@ describe('cup routes (DATA=fixtures)', () => {
       bounty: '20000000',
       winsNeeded: 3,
       rule: 'house-offers',
-      entry: { verifiedSignIn: true, minSettledBets: 5, distinctOpponents: true },
+      entry: { verifiedSignIn: true, minSettledBets: 0, distinctOpponents: true },
       status: 'live',
     });
     expect(c.startsAt).toBeLessThan(r.now);

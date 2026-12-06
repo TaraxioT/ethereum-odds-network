@@ -8,7 +8,7 @@ export type CupRule = 'house-offers' | 'open';
 export type CupStatus = 'upcoming' | 'live' | 'won' | 'ended';
 
 export interface CupEntryRules {
-  /** A verified Discord or X sign-in is required. */
+  /** A verified X sign-in is required; joining admits the person on chain (D83). */
   verifiedSignIn: boolean;
   /** Settled bets the entrant's odds-record must show before the cup began. */
   minSettledBets: number;
@@ -51,4 +51,30 @@ export interface Cup {
 export interface CupsResponse {
   now: Millis;
   cups: Cup[];
+}
+
+/** GET /api/cups/:name/me: the signed-in viewer's place in one cup (D83). */
+export interface CupMe {
+  cup: string;
+  /** Signed in with a name. */
+  signedIn: boolean;
+  /** Signed in with a verified X account (test people count while test login is on). */
+  verified: boolean;
+  /** The network admitted the viewer's wallet on chain. */
+  admitted: boolean;
+  /** The admit transaction, when known. */
+  txHash?: Hex;
+  /** Why the viewer can't join right now, when they can't. */
+  reason?: string;
+}
+
+/** POST /api/cups/:name/join */
+export interface CupJoinResponse {
+  admitted: true;
+  /** The admit transaction (the earlier one when already admitted, if known). */
+  txHash: Hex | null;
+  /** True when nothing was sent: the viewer was already in. */
+  already: boolean;
+  /** The accounts this call admitted (the person's wallet and their agent's). */
+  accounts: Hex[];
 }

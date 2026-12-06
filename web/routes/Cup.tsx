@@ -4,16 +4,18 @@
 // bets between an entrant and the house) and how to enter. Gold is the Cup's
 // colour; the viewer's own place is the only cyan.
 
-import { type CSSProperties } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router';
-import type { Cup } from '../../core/cup';
-import { etherscanAddress } from '../../core/explorer';
+import type { Cup, CupJoinResponse, CupMe } from '../../core/cup';
+import { etherscanAddress, etherscanTx } from '../../core/explorer';
 import { formatUsd } from '../../core/money';
 import type { Bet } from '../../core/types';
 import { kindIn, type People } from '../components/cards/data';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { LiveRow } from '../components/v5/LiveRow';
+import { announce } from '../components/Wire';
+import { ApiError, postJson, useLive } from '../lib/api';
 import { cupClock, cupLine } from '../components/v5/Rail';
 import { pricesOf, useBoard } from '../lib/board';
 import { headlineCup, standingsOf, useCups } from '../lib/cups';
@@ -85,6 +87,73 @@ function Lane({ cup, s, people, viewer, bets }: { cup: Cup; s: Cup['standings'][
   );
 }
 
+type Join = { state: 'idle' } | { state: 'sending' } | { state: 'joined'; txHash: string | null } | { state: 'error'; message: string };
+
+/** D83: the viewer's place in the cup (GET /api/cups/:name/me), refetched when who is signed in changes. */
+function useCupMe(cup: Cup, viewer: string | null) {
+  const load = useLive<CupMe>(`/api/cups/${encodeURIComponent(cup.name || cup.cupId || '')}/me`, 30_000);
+  const { reload } = load;
+  useEffect(() => reload(), [viewer, reload]);
+  return load.state === 'ready' ? load.value : null;
+}
+
+/**
+ * JOIN THE CUP (D83): one tap for a signed-in viewer with a verified X sign-in; the network admits their wallet
+ * (and their agent's) on chain. Signed out it sends them to sign in; without X it says X is needed.
+ */
+function JoinCup({ cup, viewer, me, join, onJoin }: { cup: Cup; viewer: string | null; me: CupMe | null; join: Join; onJoin: () => void }) {
+  if (join.state === 'joined' || me?.admitted) {
+    const tx = join.state === 'joined' ? join.txHash : (me?.txHash ?? null);
+    return (
+      <div className="join" data-action="cup-join" data-state="joined" role="status">
+        <p>
+          <b>You're in.</b> The network admitted you to the {cup.title} on chain.{' '}
+          {tx && (
+            <a className="lnk" href={etherscanTx(tx)} target="_blank" rel="noreferrer" data-action="open-cup-join-tx" aria-label="See your Cup admission on Etherscan">
+              See it on Etherscan ↗
+            </a>
+          )}
+        </p>
+      </div>
+    );
+  }
+  if (!viewer) {
+    return (
+      <Link className="cta" to="/signin?next=%2Fcup" data-action="cup-join" data-state="signed-out" aria-label="Sign in with X to join the Cup">
+        Sign in with X to join
+      </Link>
+    );
+  }
+  if (me && !me.verified) {
+    return (
+      <div className="join" data-state="needs-x">
+        <p>The {cup.title} admits verified X accounts only. Sign out, then sign in with X to join.</p>
+        <button type="button" className="cta" data-action="cup-join" data-state="needs-x" aria-label="Join the Cup: needs a verified X sign-in" disabled>
+          Join the Cup
+        </button>
+      </div>
+    );
+  }
+  const sending = join.state === 'sending';
+  return (
+    <div className="join" data-state={join.state}>
+      {join.state === 'error' && <p role="alert">{join.message}</p>}
+      <button
+        type="button"
+        className="cta"
+        data-action="cup-join"
+        data-state={sending ? 'sending' : join.state === 'error' ? 'error' : 'ready'}
+        aria-label={sending ? 'Admitting you to the Cup on chain' : `Join the ${cup.title}`}
+        aria-busy={sending}
+        disabled={sending || !me}
+        onClick={onJoin}
+      >
+        {sending ? 'Admitting you on chain…' : 'Join the Cup'}
+      </button>
+    </div>
+  );
+}
+
 function CupView({ cup, others }: { cup: Cup; others: Cup[] }) {
   const board = useBoard();
   const now = useNow();
@@ -93,7 +162,24 @@ function CupView({ cup, others }: { cup: Cup; others: Cup[] }) {
   const people: People = board.state === 'ready' ? board.value.people : {};
   const bets = board.state === 'ready' ? board.value.bets : [];
   const prices = pricesOf(board);
-  const standings = standingsOf(cup);
+  const cupMe = useCupMe(cup, viewer);
+  const [join, setJoin] = useState<Join>({ state: 'idle' });
+  const admitted = join.state === 'joined' || !!cupMe?.admitted;
+  const onJoin = async () => {
+    setJoin({ state: 'sending' });
+    try {
+      const r = await postJson<CupJoinResponse>(`/api/cups/${encodeURIComponent(cup.name || cup.cupId || '')}/join`, {});
+      setJoin({ state: 'joined', txHash: r.txHash });
+      announce(`You're in the ${cup.title}`, 'ok', r.txHash ? { txHash: r.txHash } : {});
+    } catch (err) {
+      const message = err instanceof ApiError || err instanceof Error ? err.message : String(err);
+      setJoin({ state: 'error', message });
+      announce(`Couldn't join the ${cup.title}: ${message}`, 'error');
+    }
+  };
+  // An admitted viewer stands in the race from the start, with 0 wins.
+  const ranked = standingsOf(cup);
+  const standings = admitted && viewer && !ranked.some((s) => s.name === viewer) ? [...ranked, { name: viewer, wins: 0, betIds: [] }] : ranked;
   const leader = standings[0];
   const mine = standings.find((s) => s.name === viewer) ?? null;
   const lit = Math.min(mine?.wins ?? leader?.wins ?? 0, cup.winsNeeded);
@@ -152,10 +238,13 @@ function CupView({ cup, others }: { cup: Cup; others: Cup[] }) {
                 . {cup.winsNeeded - mine.wins === 1 ? `One more win takes the ${formatUsd(cup.bounty)}` : `${cup.winsNeeded - mine.wins} more wins take the ${formatUsd(cup.bounty)}`}
                 {cup.entry.distinctOpponents ? ', each against a different worker.' : '.'}
               </>
+            ) : cup.entry.verifiedSignIn ? (
+              <>Join with one tap, then take a house offer and win it.</>
             ) : (
               <>Take a house offer and win it: your first win puts you in the race.</>
             )}
           </p>
+          {cup.entry.verifiedSignIn && <JoinCup cup={cup} viewer={viewer} me={cupMe} join={join} onJoin={() => void onJoin()} />}
           <Link className="cta" to="/" data-action="find-cup-offer" aria-label="Find a house offer to win the Cup">
             Find an offer to win the Cup
           </Link>
@@ -181,7 +270,7 @@ function CupView({ cup, others }: { cup: Cup; others: Cup[] }) {
           <li>{cup.rule === 'house-offers' ? 'Take house offers.' : 'Win bets against anyone.'} The first to win {cup.winsNeeded} takes the whole bounty.</li>
           {cup.entry.distinctOpponents && <li>Each win must be against a different opponent.</li>}
           {cup.entry.minSettledBets > 0 && <li>Your ENS name needs at least {cup.entry.minSettledBets} settled bets from before the Cup began.</li>}
-          {cup.entry.verifiedSignIn && <li>Sign in with Discord or X first.</li>}
+          {cup.entry.verifiedSignIn && <li>Sign in with X and tap Join the Cup: the network admits you on chain at once.</li>}
           <li>The bounty waits in escrow and is paid with the winning bet.</li>
         </ul>
       </section>
@@ -202,22 +291,33 @@ function CupView({ cup, others }: { cup: Cup; others: Cup[] }) {
       <section className="sec" aria-labelledby="enter-h">
         <h2 id="enter-h">How to enter</h2>
         <div className="checks">
-          <div className="check" data-state={viewer ? 'done' : 'todo'}>
+          <div className="check" data-state={viewer && (!cup.entry.verifiedSignIn || cupMe?.verified) ? 'done' : 'todo'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 12l5 5 9-10" />
             </svg>
             <div>
-              <b>{cup.entry.verifiedSignIn ? 'Sign in with Discord or X' : 'Sign in'}</b>
-              <span>{viewer ? `Signed in as ${nameText(viewer)}.` : 'Your ENS name is your entry.'}</span>
+              <b>{cup.entry.verifiedSignIn ? 'Sign in with X' : 'Sign in'}</b>
+              <span>{viewer ? (cup.entry.verifiedSignIn && cupMe && !cupMe.verified ? `Signed in as ${nameText(viewer)}, without X.` : `Signed in as ${nameText(viewer)}.`) : 'Your ENS name is your entry.'}</span>
             </div>
           </div>
-          <div className="check" data-state={mine ? 'done' : 'todo'}>
+          {cup.entry.verifiedSignIn && (
+            <div className="check" data-state={admitted ? 'done' : 'todo'}>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12l5 5 9-10" />
+              </svg>
+              <div>
+                <b>Join the Cup</b>
+                <span>{admitted ? 'Admitted on chain.' : 'One tap: the network admits your wallet, and your agent’s, on chain.'}</span>
+              </div>
+            </div>
+          )}
+          <div className="check" data-state={mine && mine.wins > 0 ? 'done' : 'todo'}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M5 12l5 5 9-10" />
             </svg>
             <div>
               <b>Win a bet against the house</b>
-              <span>{mine ? 'You are in the race.' : 'No sign-up: a win that counts puts you on the board.'}</span>
+              <span>{mine && mine.wins > 0 ? 'You are in the race.' : cup.entry.verifiedSignIn ? 'Wins count once you have joined.' : 'No sign-up: a win that counts puts you on the board.'}</span>
             </div>
           </div>
         </div>

@@ -12,8 +12,12 @@ export const RULES: readonly CupRule[] = ['house-offers', 'open'];
 export const CupState = { None: 0, Live: 1, Won: 2, Refunded: 3 } as const;
 /** `Cups.CLAIM_GRACE`: after the end, winners have this long to claim before the launcher may take it back. */
 export const CLAIM_GRACE_MS = 24 * 60 * 60_000;
-/** D79: entrants of a cup with entry rules need this many settled bets on their record before it began. */
-export const MIN_SETTLED_BETS = 5;
+/**
+ * D79 asked entrants of a cup with entry rules for 5 settled bets before it began; D83 drops that for now (owner,
+ * 6 December): a verified X sign-in is the only entry rule, and joining admits the person at once. Checked off
+ * chain only (here and in POST /admin/cups/admit), so it changes nothing on chain.
+ */
+export const MIN_SETTLED_BETS = 0;
 
 /** `Cups.getCup` (times in unix seconds). */
 export interface OnChainCup {

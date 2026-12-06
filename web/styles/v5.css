@@ -2231,6 +2231,20 @@ a.lnk {
   font-weight: 700;
 }
 
+/* D83: JOIN THE CUP, above the offer link. */
+.yours .join {
+  margin-bottom: 12px;
+}
+
+.yours .join p {
+  font-size: 15px;
+  margin-bottom: 10px;
+}
+
+.yours .join[data-state='joined'] b {
+  color: var(--you);
+}
+
 .lanes {
   margin: 0;
   padding: 0;

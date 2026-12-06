@@ -4,6 +4,7 @@
 // your agent" (API token, a name, a wallet, funding). Every write appends
 // events to the same log, so the board and the fleet react over the WebSocket.
 
+import { FIXTURE_GENOMES, fixtureFitness, fixtureGenome } from '../core/fixtures-evolution';
 import type {
   AgentResponse,
   ClaimAgentRequest,
@@ -207,7 +208,16 @@ function fleetAgent(state: BookState, name: string): FleetAgent {
     ...(m?.pruneReason ? { reason: m.pruneReason } : m?.spawnReason ? { reason: m.spawnReason } : {}),
     // A pruned specialist's name is not renewed: it still resolves until its one-day lease ends.
     ...(name === HOUSE ? {} : fleetLease(m?.prunedAt ?? null, m?.spawnedAt ?? state.now, state.now)),
+    ...fixtureTraits(name, m?.parent ?? null, rec.net),
   };
+}
+
+/** D67 on fixtures: genome, generation and fitness from core/fixtures-evolution.ts (label = first label of the name). */
+function fixtureTraits(name: string, parent: string | null, net: string): Pick<FleetAgent, 'genome' | 'generation' | 'fitness'> {
+  const label = name.split('.')[0]!;
+  const genome = fixtureGenome(label, parent ? parent.split('.')[0] : null);
+  const fitness = fixtureFitness(label, net);
+  return { ...(genome ? { genome, generation: FIXTURE_GENOMES[label] ? 0 : 1 } : {}), ...(fitness ? { fitness } : {}) };
 }
 
 /** Fixtures: specialists hold one-day leases, renewed while they earn; a pruned one is left to expire. */

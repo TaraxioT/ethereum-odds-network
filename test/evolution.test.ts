@@ -166,3 +166,14 @@ describe('names and records', () => {
     expect(patchEvolution(cur, { fleetSize: 0 })).toEqual({ error: 'fleetSize must be a whole number from 1 to 12' });
   });
 });
+
+describe('agent-context carries the model and the real edge (D66, D67)', () => {
+  it('replaces the stale margin setting with the edge and appends the model line once', async () => {
+    const { withModelLine, contextStamp } = await import('../worker/agents/evolution');
+    const before = 'A specialist. Settings: family=touch; margin=4%; max pot=$5. Results in odds-record.\nmodel: claude-sonnet-5-5 · medium';
+    const after = withModelLine(before, { model: 'glm-5.3-flash', effort: 'low', edgeCents: 5 });
+    expect(after).toBe('A specialist. Settings: family=touch; edge=5 cents per dollar of pot; max pot=$5. Results in odds-record.\nmodel: glm-5.3-flash · low');
+    expect(withModelLine(after, { model: 'glm-5.3-flash', effort: 'low', edgeCents: 7 })).toContain('edge=7 cents per dollar of pot');
+    expect(contextStamp({ model: 'glm-5.3', effort: 'low', edgeCents: 6 })).toBe('glm-5.3 · low | edge 6');
+  });
+});

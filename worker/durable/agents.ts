@@ -17,7 +17,7 @@ import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
 import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, provisionStep, readRecord, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
-import { birthLabel, brainError, causeLine, defaultEvolution, fitnessOf, modelValue, mutate, patchEvolution, planEvolution, seedGenome, withModelLine, type EvoMember, type EvolutionSettings } from '../agents/evolution';
+import { birthLabel, brainError, causeLine, contextStamp, defaultEvolution, fitnessOf, modelValue, mutate, patchEvolution, planEvolution, seedGenome, withModelLine, type EvoMember, type EvolutionSettings } from '../agents/evolution';
 import { MODEL_KEY } from '../agents/records';
 import { demoPace } from '../pace';
 import { describeOtherSide, shortName } from '../../core/describe';
@@ -1424,7 +1424,7 @@ export class Agents extends DurableObject<Env> {
     const [sent] = await this.send(r, [
       { to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dnsEncode(fullName(label)), 'agent-context', full] }), label: 'charter' },
     ]);
-    this.setMeta(`ctxmodel:${label}`, modelValue(g));
+    this.setMeta(`ctxmodel:${label}`, contextStamp(g));
     return { txHash: sent!.hash };
   }
 
@@ -1857,7 +1857,8 @@ export class Agents extends DurableObject<Env> {
       if (!e) continue;
       const g = JSON.parse(e.genome) as Genome;
       const want = modelValue(g);
-      if (this.meta(`ctxmodel:${r.label}`) === want) continue;
+      const stamp = contextStamp(g);
+      if (this.meta(`ctxmodel:${r.label}`) === stamp) continue;
       // A failed write waits 10 minutes before the next try (a missing role must not resend every tick).
       if (now() - Number(this.meta(`ctxmodel-try:${r.label}`) ?? 0) < 10 * 60_000) continue;
       this.setMeta(`ctxmodel-try:${r.label}`, String(now()));
@@ -1875,7 +1876,7 @@ export class Agents extends DurableObject<Env> {
           calls.push({ to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, MODEL_KEY, want] }), label: 'agent-model' });
         }
         if (calls.length) await this.send(r, calls);
-        this.setMeta(`ctxmodel:${r.label}`, want);
+        this.setMeta(`ctxmodel:${r.label}`, stamp);
         this.setMeta(`ctxmodel-try:${r.label}`, '0');
       } catch (err) {
         console.error(JSON.stringify({ msg: 'agents: model line failed', label: r.label, error: revertReason(err).slice(0, 200) }));

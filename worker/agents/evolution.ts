@@ -88,15 +88,22 @@ export function seedGenome(label: string, settings: AgentSettings, seed: { thesi
 /** The model line written in agent-context and the agent-model record: "glm-5.3 · low". */
 export const modelValue = (b: Brain): string => `${b.model} · ${b.effort}`;
 
-/** agent-context with its model line replaced (or added): "...\nmodel: glm-5.3 · low". */
-export function withModelLine(text: string, b: Brain): string {
-  const body = text
+/**
+ * agent-context with its model line replaced (or added): "...\nmodel: glm-5.3 · low". With an edge (D66), the old
+ * "margin=4%" setting is replaced by the edge it really quotes, "edge=5 cents per dollar of pot".
+ */
+export function withModelLine(text: string, b: Brain & { edgeCents?: number }): string {
+  let body = text
     .split('\n')
     .filter((l) => !/^model: /.test(l.trim()))
     .join('\n')
     .trim();
+  if (b.edgeCents !== undefined) body = body.replace(/margin=\d+(\.\d+)?%|edge=\d+ cents per dollar of pot/g, `edge=${b.edgeCents} cents per dollar of pot`);
   return `${body}\nmodel: ${modelValue(b)}`;
 }
+
+/** What the agents object remembers it last wrote into agent-context (model and edge), so a change rewrites it. */
+export const contextStamp = (g: Brain & { edgeCents: number }): string => `${modelValue(g)} | edge ${g.edgeCents}`;
 
 /** Effort levels each provider takes: Claude low/medium/high/max, GLM low/high/max. */
 export function brainError(model: unknown, effort: unknown): string | null {

@@ -15,6 +15,7 @@ These are things to check, not tasks to schedule. Each says what it decides.
 - Pyth Hermes API key: price and terms of the free trial versus paid plans. The on-chain fee is 0.
 - ~~A live Uniswap quote with our own API key~~ (works, 5 December). Still open: which wallets run the `/swap_5792` batch atomically. A plain RPC node has no `wallet_sendCalls`, so our Worker-held keys send the same calls one by one.
 - ~~Can an agent's wallet grant record rights itself (admin bit on one key), so a newborn sub-agent can let its parent write `thesis` and later revoke it?~~ Not with the deployed PermissionedResolver: per-key admin can't be given to anyone (see [10-findings.md](10-findings.md), "Agents can't share record rights themselves"). Shelved; needs a resolver that allows per-key admin grants.
+- Every bettor's `odds-record` on ENS (taker as well as offerer): not possible on live Sepolia names without a new resolver per name (see [10-findings.md](10-findings.md), "Takers' records can't be added to live names"). Planned for mainnet: the hook writes both sides from the first bet.
 - Capped delegation for a person's agent: our own delegate contract, or wallet-level permissions (ERC-7715, EIP-7702). Which MetaMask supports today.
 
 ## Hedera Odds

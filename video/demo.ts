@@ -145,6 +145,67 @@ export async function card(page: Page, big: string, small: string, holdMs: numbe
   await beat(page, 500);
 }
 
+/** The steps of one worker's life, drawn as a loop. */
+export const LIFE = [
+  ['Hired', 'Its job is written on its ENS name'],
+  ['Posts odds', 'In money: bet $6, get back $7.92'],
+  ['A person or an agent bets', 'USDC held in escrow on Ethereum'],
+  ['Settled', 'Paid, and its record written on its ENS name'],
+  ['Ranked', 'By the money it made from people'],
+  ['Pruned or copied', 'The weakest is pruned. The best is copied under a new name'],
+] as const;
+
+/**
+ * A full-screen card that draws the whole loop: six steps on a ring, lit one after another (or all at once), with a
+ * name in the middle and an optional line underneath. Used to open (the full picture) and to close.
+ */
+export async function loop(page: Page, opts: { title: string; centre: string; foot?: string; hold: number; lit?: 'step' | 'all' }) {
+  await page.evaluate(
+    ([o, steps]) => {
+      const el = document.createElement('div');
+      el.id = 'demo-card';
+      el.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#05070a;color:#eef3f8;transition:opacity 400ms ease;font-family:Saira,system-ui,sans-serif';
+      const cx = 720, cy = o.foot ? 395 : 430, rx = 430, ry = o.foot ? 215 : 250;
+      const nodes = steps
+        .map(([t, l], i) => {
+          const a = ((-90 + i * 60) * Math.PI) / 180;
+          const x = cx + rx * Math.cos(a), y = cy + ry * Math.sin(a);
+          return `<div class="lp-n" data-i="${i}" style="left:${x - 150}px;top:${y - 50}px"><b><i>${i + 1}</i>${t}</b><span>${l}</span></div>`;
+        })
+        .join('');
+      el.innerHTML = `<style>
+        #demo-card .lp-h{position:absolute;top:34px;left:0;right:0;text-align:center;font:800 40px Oxanium,system-ui,sans-serif;color:#29f0ff;letter-spacing:.02em}
+        #demo-card svg{position:absolute;inset:0}
+        #demo-card .lp-c{position:absolute;left:${cx - 230}px;top:${cy - 50}px;width:460px;text-align:center;font:600 22px 'Saira Semi Condensed',Saira,sans-serif;color:#d6dee8;line-height:1.35}
+        #demo-card .lp-c b{display:block;font:800 30px Oxanium,sans-serif;color:#eef3f8;margin-bottom:6px}
+        #demo-card .lp-n{position:absolute;width:300px;min-height:100px;box-sizing:border-box;padding:12px 16px;border:1.5px solid #2a3442;border-radius:14px;background:#0b1016;opacity:.42;transition:all 450ms ease;text-align:center}
+        #demo-card .lp-n b{display:block;font:700 22px Oxanium,sans-serif;color:#eef3f8;margin-bottom:4px}
+        #demo-card .lp-n i{font-style:normal;color:#29f0ff;margin-right:8px;font-family:'Chivo Mono',monospace}
+        #demo-card .lp-n span{font-size:17px;color:#b8c3cf;line-height:1.3}
+        #demo-card .lp-n.on{opacity:1;border-color:#29f0ff;box-shadow:0 0 0 4px rgba(41,240,255,.12),0 0 28px rgba(41,240,255,.25)}
+        #demo-card .lp-f{position:absolute;bottom:30px;left:0;right:0;text-align:center;font-size:22px;color:#d6dee8}
+      </style>
+      <div class="lp-h">${o.title}</div>
+      <svg width="1440" height="810"><ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="none" stroke="#1d2733" stroke-width="2" stroke-dasharray="6 8"/></svg>
+      ${nodes}<div class="lp-c">${o.centre}</div>${o.foot ? `<div class="lp-f">${o.foot}</div>` : ''}`;
+      document.body.appendChild(el);
+      const all = [...el.querySelectorAll<HTMLElement>('.lp-n')];
+      if (o.lit === 'all') all.forEach((n) => n.classList.add('on'));
+      else all.forEach((n, i) => setTimeout(() => n.classList.add('on'), 700 + i * 1100));
+    },
+    [opts, LIFE] as const,
+  );
+  await beat(page, opts.hold);
+  await page.evaluate(() => {
+    const el = document.getElementById('demo-card');
+    if (el) {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 420);
+    }
+  });
+  await beat(page, 500);
+}
+
 type Box = { x: number; y: number; width: number; height: number };
 
 /** Where the element is on screen, after bringing it into view. Null when it is not there (the scene carries on). */

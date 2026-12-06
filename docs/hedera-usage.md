@@ -127,7 +127,7 @@ Since D90, a bet of **$1 or more** pays its winner with no server running. `Sche
 - The formula then leaves the bet alone. Only if the scheduled call is **two minutes late** does it settle the bet itself: [`settleDue`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/chain.ts).
 - **Cost, measured.** Arming bet 67 used **1,486,025 gas, about 2.5 HBAR, paid by the caller** (the formula's account): Hedera charges the schedule's creation fee as gas. The settler's own HBAR pays only the scheduled call's gas (limit 200,000) when it runs. So the formula arms only while it has at least 30 HBAR, and the settler arms nothing under 3 HBAR.
 
-**Live check, 6 December 2026.** [Arm of bet 67](https://hashscan.io/testnet/transaction/0xc8a65900554fb74246b18b3df94f401c41aed804377ab6918e5e43279566cfe3) at 15:48 UTC created [schedule 0.0.11764778](https://hashscan.io/testnet/schedule/0.0.11764778), set to run at 16:06:05 UTC.
+**Live check, 6 December 2026.** [Arm of bet 67](https://hashscan.io/testnet/transaction/0xc8a65900554fb74246b18b3df94f401c41aed804377ab6918e5e43279566cfe3) at 15:48 UTC created [schedule 0.0.11764778](https://hashscan.io/testnet/schedule/0.0.11764778), set to run at 16:06:05 UTC. **Hedera ran it at 16:06:05.048 UTC** (`executed_timestamp` 1796573165.048108208 on the mirror node) and the bet settled with no server involved: HBAR was not above $0.05139, so the outside player won ($3.24 less the 1% fee). The settler paid the call's gas, 0.18 HBAR (50.00 → 49.82). The live desk was still running the old code, which never knew about bet 67.
 
 ## Accounts and contracts (Hedera testnet)
 

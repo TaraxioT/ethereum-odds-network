@@ -277,4 +277,5 @@ The research notes assumed the scheduling contract pays a schedule from its own 
 
 - **The creation fee is charged to the caller as gas.** `arm` used **1,486,025 gas** (the relay estimated it correctly; limit 1,888,724) at 1,770 gwei-equivalent per gas, about **2.5 HBAR** from the formula's account (152.05 → 149.54 HBAR). The settler's balance stayed at exactly 50 HBAR.
 - **The schedule's payer is the contract** (`payer_account_id` `0.0.11764752` on [schedule 0.0.11764778](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11764778)), so the scheduled call's own gas (limit 200,000) is charged to the settler when it runs. `wait_for_expiry` is true, and the schedule has an admin key (the contract).
+- **It ran on time.** The call executed at 16:06:05.048 UTC, the second it was set for, and settled bet 67 (outcome No). The settler paid **0.18 HBAR** for it (50.00 → 49.82), so 50 HBAR covers about 270 scheduled calls.
 - **What it changes:** the cost of each armed bet lands on the formula's fuel, not the settler's. The formula arms only while it has 30 HBAR or more, and a 400k fallback gas limit would have failed: the fallback is 1.8M.

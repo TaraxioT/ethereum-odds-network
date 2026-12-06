@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "odds-network",
+  "name": "oddsdesk",
   "account_id": "a22fe9411b81705409eb7cdf9be367e3",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
@@ -10,7 +10,7 @@
     "traces": { "enabled": true }
   },
   // The Vite client build lands in dist/client; the Cloudflare Vite plugin
-  // rewrites this for the deployed config in dist/odds-network/wrangler.json.
+  // rewrites this for the deployed config in dist/oddsdesk/wrangler.json.
   "assets": {
     "directory": "./dist/client",
     "binding": "ASSETS",

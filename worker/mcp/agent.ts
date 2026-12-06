@@ -338,7 +338,7 @@ export async function handleAgentMcp(request: Request, env: Env, raw: string, ve
   if (owner === 'invalid') {
     return new Response(JSON.stringify({ ok: false, error: 'that API token is not valid (revoked or mistyped); issue a new one on /agents/connect' }), {
       status: 401,
-      headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="odds-network"' },
+      headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="oddsdesk"' },
     });
   }
   if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') return new Response(null, { status: 405 });

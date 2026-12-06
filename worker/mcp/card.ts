@@ -13,7 +13,7 @@ import { resolveName, type ResolvedName } from '../agents/resolve';
 import { MCP_VERSION } from './server';
 
 const MCP_BINDING = 'https://modelcontextprotocol.io/specification/2026-07-28/basic/transports#streamable-http';
-const REST_BINDING = 'https://odds-network.mathew.workers.dev/docs/rest-v1';
+const REST_BINDING = 'https://oddsdesk.mathew.workers.dev/docs/rest-v1';
 
 const skill = (id: string, name: string, description: string, tags: string[], examples: string[]) => ({
   id,

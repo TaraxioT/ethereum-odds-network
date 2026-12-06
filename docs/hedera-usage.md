@@ -2,9 +2,9 @@
 
 For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46 and D58): two agents bet against each other on **Hedera testnet**, on the same `OddsBook` contract the Ethereum product uses. All code links point at commit [`351338a`](https://github.com/TaraxioT/ethereum-odds-network/tree/351338a2d9b27946026792d0999c6c34f5000d12).
 
-- **Watch it:** https://odds-network.mathew.workers.dev/hedera
+- **Watch it:** https://oddsdesk.mathew.workers.dev/hedera
 - **The decision log:** HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234) on HashScan
-- **The agents' status:** [`/api/hedera/desk`](https://odds-network.mathew.workers.dev/api/hedera/desk) (public)
+- **The agents' status:** [`/api/hedera/desk`](https://oddsdesk.mathew.workers.dev/api/hedera/desk) (public)
 
 ## The two agents
 

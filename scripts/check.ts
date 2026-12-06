@@ -57,7 +57,7 @@ function loadEnv(path: string): Record<string, string> {
   return { ...out, ...(process.env as Record<string, string>) };
 }
 const env = loadEnv(process.env.ENV_FILE ?? '.env');
-const BASE = (env.BASE_URL ?? 'https://odds-network.mathew.workers.dev').replace(/\/$/, '');
+const BASE = (env.BASE_URL ?? 'https://oddsdesk.mathew.workers.dev').replace(/\/$/, '');
 if (!env.SEPOLIA_RPC_URL) throw new Error('SEPOLIA_RPC_URL is missing (set ENV_FILE to the repo .env)');
 const pc = createPublicClient({ chain: sepolia, transport: http(env.SEPOLIA_RPC_URL) });
 const privyCreds =

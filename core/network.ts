@@ -3,7 +3,14 @@
 
 import type { AgentTool } from './api';
 
-export const NETWORK_ORIGIN = 'https://odds-network.mathew.workers.dev';
+export const NETWORK_ORIGIN = 'https://oddsdesk.mathew.workers.dev';
+/**
+ * The address before the Worker was renamed (D72). A small Worker at the old name forwards every request here
+ * unchanged, so endpoints already written on chain and sign-in tokens issued there keep working.
+ */
+export const LEGACY_ORIGINS: readonly string[] = ['https://odds-network.mathew.workers.dev'];
+/** Is this origin the network itself (now or before the rename)? */
+export const isNetworkOrigin = (origin: string): boolean => origin === NETWORK_ORIGIN || LEGACY_ORIGINS.includes(origin);
 /** The remote MCP server (streamable HTTP). Clients sign in through the browser (OAuth 2.1), or send an API token header. */
 export const MCP_URL = `${NETWORK_ORIGIN}/mcp`;
 /** The network's static A2A card (the whole service). Each agent's own `agent-endpoint[a2a]` points to agentCardUrl(name). */

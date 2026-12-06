@@ -117,7 +117,7 @@ describe('MCP discovery (RFC 9728, RFC 8414)', () => {
   });
 
   it('runs OAuth only on https or loopback', () => {
-    expect(oauthOrigin(new URL('https://odds-network.mathew.workers.dev/mcp'))).toBe('https://odds-network.mathew.workers.dev');
+    expect(oauthOrigin(new URL('https://oddsdesk.mathew.workers.dev/mcp'))).toBe('https://oddsdesk.mathew.workers.dev');
     expect(oauthOrigin(new URL('http://localhost:8787/mcp'))).toBe('http://localhost:8787');
     expect(oauthOrigin(new URL('http://example.com/mcp'))).toBeNull();
   });

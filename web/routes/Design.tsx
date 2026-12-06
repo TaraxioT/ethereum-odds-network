@@ -364,7 +364,7 @@ export function DesignPage() {
             settings: [{ who: 'parent', address: '0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915' }],
             class: [{ who: 'relayer', address: '0x0000000000000000000000000000000000000001' }],
           }}
-          erc8004={{ agentId: '11858', registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e', fileUrl: 'https://odds-network.mathew.workers.dev/agents/targets/registration.json', fileName: n('targets.agent'), linked: true }}
+          erc8004={{ agentId: '11858', registry: '0x8004A818BFB912233c491871b3d84c89A494BD9e', fileUrl: 'https://oddsdesk.mathew.workers.dev/agents/targets/registration.json', fileName: n('targets.agent'), linked: true }}
         />
       </section>
 

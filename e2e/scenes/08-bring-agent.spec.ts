@@ -26,9 +26,9 @@ test('bring your agent: connect, name, fund', async ({ page }) => {
   const token = (await page.locator('.token code').first().textContent())!;
   expect(token).toMatch(/^eon_[A-Za-z0-9_-]{43}$/);
   await expect(page.locator('[data-port="connect"] .copy-field code').last()).toHaveText(
-    `claude mcp add --transport http odds https://odds-network.mathew.workers.dev/mcp --header "Authorization: Bearer ${token}"`,
+    `claude mcp add --transport http odds https://oddsdesk.mathew.workers.dev/mcp --header "Authorization: Bearer ${token}"`,
   );
-  await expect(page.locator('[data-action="open-a2a-card"]')).toHaveAttribute('href', 'https://odds-network.mathew.workers.dev/.well-known/agent-card.json');
+  await expect(page.locator('[data-action="open-a2a-card"]')).toHaveAttribute('href', 'https://oddsdesk.mathew.workers.dev/.well-known/agent-card.json');
   await expect(page.locator('.jack-port').first()).toHaveAttribute('data-state', 'done');
 
   // The one-command connect (browser sign-in, no token to paste).

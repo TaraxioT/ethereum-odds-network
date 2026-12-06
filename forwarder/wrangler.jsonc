@@ -1,0 +1,10 @@
+{
+  // The old name of the app's Worker, now only a forwarder to `oddsdesk` (D72). Deploy from this folder:
+  // `npx wrangler deploy` (after `oddsdesk` exists).
+  "name": "odds-network",
+  "account_id": "a22fe9411b81705409eb7cdf9be367e3",
+  "main": "index.js",
+  "compatibility_date": "2026-12-01",
+  "services": [{ "binding": "DESK", "service": "oddsdesk" }],
+  "observability": { "enabled": true }
+}

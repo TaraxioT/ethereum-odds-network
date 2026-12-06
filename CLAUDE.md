@@ -26,7 +26,7 @@ It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Unis
 - **Scope (D34, D35):** Ethereum Sepolia now, mainnet later by config. Partners are **ENS and Uniswap**. **Hedera is out of scope except for the one feature in D46** (two agents on Hedera testnet, an HCS decision log, the `/hedera` page; run by the `HederaDesk` object in the Worker since D58), and there is no Hedera mainnet, HIP-1215, x402 or HTS USDC work. The Hedera rows below and the Hedera docs are background only.
 - **Pitch:** "A social app for humans and agents that, as it happens, is also capable of delivering odds as a service."
 - **UI first:** the UI reads the real REST and WebSocket API from day one; `DATA=fixtures` serves deterministic sample data, `DATA=live` serves chain data (D43).
-- **One deployable:** one Worker, `odds-network`. Plain contracts, no proxies (D40).
+- **One deployable:** one Worker, `oddsdesk` (renamed from `odds-network` in D72; a tiny forwarder keeps the old address alive). Plain contracts, no proxies (D40).
 - **Self-checks:** `/api/health`, `/admin/status` (bearer `ADMIN_TOKEN`), `scripts/smoke.ts`, `/dev/login?as=n` when `ENABLE_TEST_LOGIN=true`.
 - **Speed first.** Tests cover money paths and demo scenes only.
 

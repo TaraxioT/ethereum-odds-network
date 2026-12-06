@@ -9,7 +9,7 @@ export default defineConfig({
   reporter: 'list',
   outputDir: 'videos/out',
   use: {
-    baseURL: process.env.BASE_URL ?? 'https://odds-network.mathew.workers.dev',
+    baseURL: process.env.BASE_URL ?? 'https://oddsdesk.mathew.workers.dev',
     viewport: { width: 1280, height: 800 },
     video: { mode: 'on', size: { width: 1280, height: 800 } },
     launchOptions: { slowMo: 120 },

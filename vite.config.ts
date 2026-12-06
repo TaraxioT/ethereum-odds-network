@@ -73,7 +73,7 @@ function hederaWebBuild(): Plugin {
 
 // One build for both halves: the React app (index.html -> web/) becomes the
 // static assets in dist/client, and the Worker (wrangler.jsonc main) is built
-// into dist/odds-network with a generated wrangler.json that `wrangler deploy`
+// into dist/oddsdesk with a generated wrangler.json that `wrangler deploy`
 // picks up through .wrangler/deploy/config.json.
 export default defineConfig(({ command }) => ({
   // VITE_PERSIST / VITE_CACHE_DIR let several local dev servers (one per port)

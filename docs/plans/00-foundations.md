@@ -68,7 +68,7 @@ All run on Saturday 5 December 2026, 07:50–08:45 IST.
 | First agent name | `scripts/ens/create-agent.sh odds-zzcvgh.eth house 0x09bF…4d8C` | `house.odds-zzcvgh.eth` resolves `class=Agent`, `agent-context`, `addr(60)`, `payment-preference`; agent may write only `agent-context` (simulated) |
 | Pyth | `scripts/pyth/parse.sh unique T T+60` with BTC at T=1796434380 | Price returned, gas 111,397; window opening before T−1 reverts `PriceFeedNotFoundWithinRange()` |
 | Secrets | `wrangler secret list` | 8 secrets set (values never printed) |
-| Live health | `curl https://odds-network.mathew.workers.dev/api/health` | `{"ok":true,"commit":"a8219aa","data":"fixtures","network":"sepolia","chainId":11155111,"contracts":{},"ensParent":"odds-zzcvgh.eth","rpcBlock":12273345,"hermes":true}` |
+| Live health | `curl https://oddsdesk.mathew.workers.dev/api/health` | `{"ok":true,"commit":"a8219aa","data":"fixtures","network":"sepolia","chainId":11155111,"contracts":{},"ensParent":"odds-zzcvgh.eth","rpcBlock":12273345,"hermes":true}` |
 | Admin guard | `curl /admin/status` without and with the token | 401, then the stub status JSON |
 
 ### Findings that changed the plan
@@ -78,5 +78,5 @@ All run on Saturday 5 December 2026, 07:50–08:45 IST.
 
 ### Owner steps (only the owner can do these)
 
-1. **Privy:** add `https://odds-network.mathew.workers.dev` under Dashboard → Domains and clients.
+1. **Privy:** add `https://oddsdesk.mathew.workers.dev` under Dashboard → Domains and clients.
 2. **Workers Builds:** Cloudflare dashboard (account "George Mathew") → Workers → `odds-network` → Settings → Builds → Connect: repository `TaraxioT/ethereum-odds-network`, branch `main`, root directory `/`, build command `pnpm build`, deploy command `npx wrangler deploy`. Until then the lead deploys with `wrangler deploy` after each merge.

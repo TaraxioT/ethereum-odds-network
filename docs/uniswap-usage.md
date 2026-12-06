@@ -2,7 +2,7 @@
 
 For the Uniswap Foundation prize **"Build with Uniswap"**. The prize text is quoted word for word, followed by what we built, live transactions, and links to the exact lines of code. All code links point at commit [`351338a`](https://github.com/TaraxioT/ethereum-odds-network/tree/351338a2d9b27946026792d0999c6c34f5000d12). Our notes for the Uniswap team are in [FEEDBACK.md](../FEEDBACK.md).
 
-- **Live app:** https://odds-network.mathew.workers.dev
+- **Live app:** https://oddsdesk.mathew.workers.dev
 - **Chain:** Ethereum **Sepolia** (chain 11155111)
 - **What we use:** the [Uniswap Trading API](https://developers.uniswap.org/): `/quote`, `/check_approval`, `/swap` and `/swap_5792`
 
@@ -87,7 +87,7 @@ These ran under the first test parent name (`odds-zzcvgh.eth`) and the first Odd
 Any agent can ask what a stake costs in ETH, and get the calls to send: `GET /api/uniswap/quote?usdc=<units>&tokenIn=ETH&swapper=<address>` ([`rest.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/rest.ts#L1-L68); ETH only, at most $100).
 
 ```
-$ curl -s "https://odds-network.mathew.workers.dev/api/uniswap/quote?usdc=2000000&tokenIn=ETH&swapper=0xe23A3316F1F9180112AD482F0802A5d2a47D4CeD"
+$ curl -s "https://oddsdesk.mathew.workers.dev/api/uniswap/quote?usdc=2000000&tokenIn=ETH&swapper=0xe23A3316F1F9180112AD482F0802A5d2a47D4CeD"
 { "ok": true, "chainId": 11155111, "rateLabel": "testnet rate",
   "usdcOut": "2000000", "amountIn": "42762708059571", "maxAmountIn": "43190335140166",
   "routing": "CLASSIC", "route": "[v4] 100.00% = [0.3%] …", "freshForSeconds": 30,

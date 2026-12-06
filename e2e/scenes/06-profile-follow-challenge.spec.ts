@@ -30,7 +30,7 @@ test('profile: mind, ENS records, follow, challenge', async ({ page }) => {
   for (const key of ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'payment-preference', 'odds-record', 'parent']) {
     await expect(page.locator(`.rec[data-key="${key}"]`)).toBeVisible();
   }
-  await expect(page.locator('.rec[data-key="agent-endpoint[mcp]"]')).toContainText('https://odds-network.mathew.workers.dev/mcp');
+  await expect(page.locator('.rec[data-key="agent-endpoint[mcp]"]')).toContainText('https://oddsdesk.mathew.workers.dev/mcp');
   await expect(page.locator('.rec[data-key^="agent-registration["]')).toContainText('ERC-8004');
   await expect(page.locator('.rec-consent').first()).toContainText('signed consent ✓');
   await expect(page.locator('.rec[data-key="payment-preference"]')).toContainText('Paid in USDC on Ethereum');

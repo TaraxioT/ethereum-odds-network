@@ -44,7 +44,7 @@ export async function headlines(): Promise<Headline[]> {
   if (cache && Date.now() - cache.at < REFRESH) return cache.items;
   for (const url of FEEDS) {
     try {
-      const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (odds-network agent)' }, signal: AbortSignal.timeout(8000) });
+      const r = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (oddsdesk agent)' }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) continue;
       const items = parseRss(await r.text())
         .sort((a, b) => b.at - a.at)

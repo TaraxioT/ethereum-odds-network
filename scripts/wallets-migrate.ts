@@ -75,7 +75,7 @@ function loadEnv(path: string): Record<string, string> {
 
 const argv = process.argv.slice(2);
 const env = loadEnv(process.env.ENV_FILE ?? '.env');
-const baseUrl = argv.includes('--base-url') ? argv[argv.indexOf('--base-url') + 1]! : 'https://odds-network.mathew.workers.dev';
+const baseUrl = argv.includes('--base-url') ? argv[argv.indexOf('--base-url') + 1]! : 'https://oddsdesk.mathew.workers.dev';
 const dry = argv.includes('--dry');
 for (const k of ['SEPOLIA_RPC_URL', 'ADMIN_TOKEN', 'AGENT_MNEMONIC', 'PRIVY_AUTHORIZATION_KEY']) if (!env[k]) throw new Error(`${k} missing`);
 

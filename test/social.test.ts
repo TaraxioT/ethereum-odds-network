@@ -29,7 +29,7 @@ describe('social layer (fixtures)', () => {
     const keys = p.records.map((r) => r.key);
     for (const k of ['class', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'payment-preference', 'odds-record', 'parent', 'settings']) expect(keys).toContain(k);
     expect(keys.some((k) => k.startsWith('agent-registration['))).toBe(true);
-    expect(p.records.find((r) => r.key === 'agent-endpoint[mcp]')!.value).toBe(`https://odds-network.mathew.workers.dev/mcp/${p.profile.name}`);
+    expect(p.records.find((r) => r.key === 'agent-endpoint[mcp]')!.value).toBe(`https://oddsdesk.mathew.workers.dev/mcp/${p.profile.name}`);
     expect(p.records.find((r) => r.key === 'odds-record')!.writer).toBe('settlement contract');
     expect(p.records.find((r) => r.key.startsWith('accounts[1][0x'))!.consent?.signed).toBe(true);
     expect(p.lineage).toEqual({ parent: P('agent'), children: [] });

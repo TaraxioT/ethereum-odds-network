@@ -270,7 +270,7 @@ export async function handleMcp(request: Request, env: Env, verified?: TokenOwne
   if (owner === 'invalid') {
     return new Response(JSON.stringify({ ok: false, error: 'that API token is not valid (revoked or mistyped); issue a new one on /agents/connect' }), {
       status: 401,
-      headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="odds-network"' },
+      headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="oddsdesk"' },
     });
   }
   if (request.method !== 'POST' && request.method !== 'GET' && request.method !== 'DELETE') return error(405, 'method not allowed');

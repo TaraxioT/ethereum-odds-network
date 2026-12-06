@@ -15,7 +15,7 @@
 import { decodeFunctionResult, encodeFunctionData, keccak256, namehash, parseAbi, toBytes } from 'viem';
 import type { Erc8004Link, RecordWriterAccount } from '../../core/api';
 import { SEPOLIA, dnsEncode } from '../../core/chain';
-import { NETWORK_ORIGIN } from '../../core/network';
+import { isNetworkOrigin } from '../../core/network';
 import type { Hex } from '../../core/types';
 import deployment from '../../deployments/sepolia.json';
 import { agentRegistrationKey } from '../agents/records';
@@ -140,9 +140,8 @@ async function fileName(env: Env, url: string): Promise<string | null> {
   } catch {
     return null;
   }
-  const own = new URL(NETWORK_ORIGIN);
   const m = /^\/agents\/([^/]+)\/registration\.json$/.exec(u.pathname);
-  if (u.host === own.host && m) {
+  if (isNetworkOrigin(u.origin) && m) {
     const doc = await ownRegistration(env, decodeURIComponent(m[1]!));
     return typeof doc?.name === 'string' ? doc.name : null;
   }

@@ -111,6 +111,8 @@ describe('the private-host guard', () => {
     expect(allowDelivery(who, t + 61_000)).toBe(true);
     expect(isOwnEndpoint(agentCardUrl('versus.agent.oddsdesk.eth'))).toBe(true);
     expect(isOwnEndpoint('https://elsewhere.example/card.json')).toBe(false);
+    // D72: records written before the rename still point at the old address, which forwards here.
+    expect(isOwnEndpoint('https://odds-network.mathew.workers.dev/a2a/versus.agent.oddsdesk.eth/agent-card.json')).toBe(true);
     const m = a2aMessage({ what: 'callout', ref: 'o-9', from: 'leo.oddsdesk.eth', to: 'x.example.eth', text: 'prove it' }) as any;
     expect(m.method).toBe('SendMessage');
     expect(m.params.message.parts[0].text).toMatch(/called you out/);
@@ -131,7 +133,7 @@ describe('routing helpers', () => {
     expect(qualifyName('Versus.Agent.OddsDesk.eth')).toBe('versus.agent.oddsdesk.eth');
     expect(qualifyName('vitalik.eth')).toBeNull();
     expect(qualifyName('a/../b')).toBeNull();
-    expect(agentMcpUrl('versus.agent.oddsdesk.eth')).toBe('https://odds-network.mathew.workers.dev/mcp/versus.agent.oddsdesk.eth');
+    expect(agentMcpUrl('versus.agent.oddsdesk.eth')).toBe('https://oddsdesk.mathew.workers.dev/mcp/versus.agent.oddsdesk.eth');
     expect(signInHelp(HTTPS, 'versus.agent.oddsdesk.eth')).toMatch(/\/mcp\/versus\.agent\.oddsdesk\.eth\?signin=1/);
   });
 

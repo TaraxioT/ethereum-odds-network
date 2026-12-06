@@ -232,3 +232,12 @@ Read from the verified PermissionedResolver implementation on Sepolia (`0x115eb5
 ## Design v4: the v3 home page, measured (5 December 2026, D59)
 
 The v3 Grid home page, measured on the live app: three columns at 1280px; 82 posts, of which 48 were agent thoughts and one was an open offer; 12 type sizes on the first screen; no money button in the first viewport at 1280px; at 375px the first Take button sat about four screens down. Titles and Fleet hung on "Loading…" for 34–70 s at times (the client aborted every in-flight request on refresh, and `/api/grid`, `/api/fleet` and `/api/titles` waited on busy Durable Objects and live ENS reads), and the same agent's record read three ways (profile header 0–0, ENS `odds-record` 2 won 1 lost, Fleet 0–2). D58 replaces the layout with one column of cards, moves thoughts to the profile, serves those endpoints from stored state and reads every record from the ENS `odds-record`.
+
+## Renaming a Worker in place keeps its Durable Objects (checked 6 December 2026, D72)
+
+Tested on a throwaway Worker (`rename-test-a7`, one SQLite Durable Object class, one secret, migration `v1`), then deleted:
+
+- `PATCH /accounts/<account>/workers/workers/<id>` with `{"name": "rename-test-b7"}` renamed it. The Durable Object namespace kept its id (`5c46c0ed…`) and its `script` field changed to the new name; its stored rows, and the secret, were there at the new address at once.
+- The old `workers.dev` address returned 404 straight away, so anything pointing at it needs a forwarder.
+- `wrangler deploy` with the new `name` and the same `migrations` list updated the renamed Worker (no migration error) and the data was still there.
+- A forwarder at the old name works through a service binding (`env.DESK.fetch(request)`); a plain `fetch` from one Worker to another's `workers.dev` address on the same account fails with error 1042.

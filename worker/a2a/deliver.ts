@@ -15,7 +15,7 @@
 // "Delivered to versus.agent.oddsdesk.eth via its ENS agent-endpoint[a2a]". It never throws.
 
 import type { EventPayloads } from '../../core/events';
-import { NETWORK_ORIGIN } from '../../core/network';
+import { isNetworkOrigin } from '../../core/network';
 import { mindId } from '../../core/mind';
 import { eventLogName } from '../durable/event-log';
 import { resolveName } from '../agents/resolve';
@@ -53,7 +53,7 @@ export function allowDelivery(to: string, now = Date.now()): boolean {
 /** Is this endpoint served by the network itself? */
 export function isOwnEndpoint(url: string): boolean {
   try {
-    return new URL(url).origin === NETWORK_ORIGIN;
+    return isNetworkOrigin(new URL(url).origin);
   } catch {
     return false;
   }

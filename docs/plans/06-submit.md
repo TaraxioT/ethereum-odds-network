@@ -27,7 +27,7 @@ A 2–4 minute video, recorded from the frozen demo build with Claude driving ev
 
 ## Owner inputs (only the owner can do these)
 
-- Add `https://odds-network.mathew.workers.dev` to Privy's allowed domains (needed for real sign-in on the live link).
+- Add `https://oddsdesk.mathew.workers.dev` to Privy's allowed domains (needed for real sign-in on the live link).
 - A Privy login Claude can drive for the recorded sign-in scene: enable a Privy **test account** (fixed email and code) in the Privy dashboard and share it, or the owner signs in once on camera.
 - Submit the Uniswap feedback form and the ETHGlobal entry (accounts are the owner's); the lead prepares every text field.
 

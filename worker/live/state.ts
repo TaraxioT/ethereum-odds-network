@@ -17,6 +17,7 @@ import { Indexer, type EventSink } from './indexer';
 import { betKey, chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
 import { isFixedLine } from './params';
+import type { SettledBet } from '../cups/model';
 import { createLiveTables, type BetRow, type ChampionRow, type MarkRow, type OfferRow, type SideRow } from './schema';
 
 const MINUTE = 60_000;
@@ -40,6 +41,8 @@ export interface LiveDeps {
   chain?: ChainReader;
   fetcher?: Fetcher;
   deployBlock?: bigint;
+  /** The Cups contract to index (default: the deployment's). */
+  cups?: Hex | null;
 }
 
 export class LiveState {
@@ -56,7 +59,7 @@ export class LiveState {
     deps: LiveDeps = {},
   ) {
     createLiveTables(ctx.storage.sql);
-    this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink);
+    this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink, deps.cups === undefined ? SEPOLIA.cups : deps.cups);
     this.prices = new PriceService(ctx.storage.sql, env.PYTH_API_KEY, deps.fetcher);
     this.deployBlock = deps.deployBlock ?? SEPOLIA.deployBlock;
   }
@@ -401,6 +404,38 @@ export class LiveState {
       if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder: d.holder, from: null };
       return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: d.holder };
     });
+  }
+
+  /**
+   * D79: settled bets (not refunded) that started at or after `fromS` with their deadline at or before `toS`, with
+   * who won and who lost: what the cup standings are computed from (worker/cups/model.ts).
+   */
+  async cupBets(fromS: number, toS: number): Promise<SettledBet[]> {
+    await this.touch();
+    const dir = new Directory(this.sql);
+    const rows = this.sql
+      .exec<{ id: number; taker: string; offerer: string; outcome: string; start_at_s: number; deadline_s: number }>(
+        `SELECT b.id, b.taker, o.offerer, b.outcome, b.start_at_s, b.deadline_s FROM bets b JOIN offers o ON o.id = b.offer_id
+         WHERE b.status = 'settled' AND b.start_at_s >= ? AND b.deadline_s <= ? ORDER BY b.deadline_s, b.id`,
+        fromS,
+        toS,
+      )
+      .toArray();
+    return rows.map((r) => {
+      const [winner, loser] = r.outcome === 'offerer' ? [r.offerer, r.taker] : [r.taker, r.offerer];
+      return { id: betKey(r.id), winner, loser, winnerName: dir.displayName(winner), startAtS: r.start_at_s, deadlineS: r.deadline_s };
+    });
+  }
+
+  /** The transaction that paid each cup's bounty, by cup name (from the indexed `cup.won` events). */
+  async cupClaims(): Promise<Record<string, Hex>> {
+    const rows = this.sql.exec<{ data: string }>("SELECT data FROM events WHERE type = 'cup.won' ORDER BY seq").toArray();
+    const out: Record<string, Hex> = {};
+    for (const r of rows) {
+      const d = JSON.parse(r.data) as { cup: string; txHash?: Hex };
+      if (d.txHash) out[d.cup] = d.txHash;
+    }
+    return out;
   }
 
   /** Agents' names with their odds-record text (for the lineage read). */

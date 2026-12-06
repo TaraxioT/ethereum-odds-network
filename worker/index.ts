@@ -43,6 +43,7 @@ import { handleAgentMcp } from './mcp/agent';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
 import { getTree } from './tree';
 import { getObituaries } from './obituaries';
+import { adminCups, getCup, getCups } from './cups/routes';
 
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
@@ -141,6 +142,10 @@ const routes: Route[] = [
   route('GET', '/api/people', (_req, env) => getPeople(env)),
   route('GET', '/api/titles', (_req, env, ctx) => getTitles(env, ctx)),
   route('GET', '/api/champions', (_req, env) => getChampions(env)),
+  // D79: the Agentic Markets Cup (worker/cups).
+  route('GET', '/api/cups', (_req, env, ctx) => getCups(env, ctx)),
+  route('GET', '/api/cups/:name', (_req, env, ctx, p) => getCup(env, decodeURIComponent(p.name!), ctx)),
+  route('POST', '/admin/cups/:what', (req, env, _ctx, p) => adminCups(req, env, p.what!)),
   route('GET', '/api/marks', (req, env) => getMarks(env, new URL(req.url))),
   route('GET', '/api/prices', (req, env) => getPrices(env, new URL(req.url))),
   route('GET', '/api/me', (req, env) => getMeWithName(req, env)),

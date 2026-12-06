@@ -15,6 +15,7 @@ import type {
 } from './types';
 import type { Callout, JournalEntry } from './grid';
 import type { Birth, Obituary } from './genome';
+import type { CupRule } from './cup';
 
 /** Where an event came from on chain (DATA=live sets these; fixtures may not). */
 export interface ChainRef {
@@ -95,6 +96,21 @@ export interface EventPayloads {
   'champion.crowned': { champion: Champion } & ChainRef;
   /** A callout settled: the winner's name was written as `marked-by` on the loser's own ENS name. */
   'mark.written': { mark: Mark } & ChainRef;
+  /** D79: a cup opened with its bounty in escrow (`cup` is its ENS name; live: when the name is linked). */
+  'cup.launched': {
+    cup: string;
+    title: string;
+    launcher: string;
+    bounty: UsdcUnits;
+    winsNeeded: number;
+    rule: CupRule;
+    startsAt: Millis;
+    endsAt: Millis;
+  } & ChainRef;
+  /** The first to show the winning bets was paid the bounty in this transaction. */
+  'cup.won': { cup: string; title: string; winner: string; bounty: UsdcUnits; betIds: string[] } & ChainRef;
+  /** Nobody won by the end: the bounty went back to the launcher. */
+  'cup.refunded': { cup: string; title: string; launcher: string; bounty: UsdcUnits } & ChainRef;
 }
 
 export type EventType = keyof EventPayloads;
@@ -133,6 +149,9 @@ export const EVENT_TYPES = [
   'title.lapsed',
   'champion.crowned',
   'mark.written',
+  'cup.launched',
+  'cup.won',
+  'cup.refunded',
 ] as const satisfies readonly EventType[];
 
 /** The envelope stored and broadcast for one event. */

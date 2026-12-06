@@ -3,7 +3,7 @@
 // shape the UI uses. Pure: no I/O, so tests can feed it hand-built logs.
 
 import { decodeAbiParameters, decodeEventLog, type Hex } from 'viem';
-import { ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../../core/abi';
+import { cupsAbi, ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../../core/abi';
 import { AtTimeKind, SEPOLIA, sourceKind, TouchKind } from '../../core/chain';
 import { FEEDS } from '../../core/feeds';
 import type { OfferParams } from '../../core/types';
@@ -39,7 +39,14 @@ export type ChainEvent =
   | { name: 'TitleWon'; args: { id: Hex; betId: bigint; holder: Hex; from: Hex; expiry: bigint } }
   | { name: 'TitleDefended'; args: { id: Hex; betId: bigint; holder: Hex; defences: number; expiry: bigint } }
   | { name: 'TitleLapsed'; args: { id: Hex; holder: Hex; defences: number; expiredAt: bigint } }
-  | { name: 'ChampionCrowned'; args: { id: Hex; hallLabel: string; holder: Hex; defences: number; citation: string } };
+  | { name: 'ChampionCrowned'; args: { id: Hex; hallLabel: string; holder: Hex; defences: number; citation: string } }
+  | {
+      name: 'CupLaunched';
+      args: { cupId: bigint; launcher: Hex; bounty: bigint; rule: number; winsNeeded: number; distinctOpponents: boolean; verifiedOnly: boolean; startsAt: bigint; endsAt: bigint };
+    }
+  | { name: 'CupNamed'; args: { cupId: bigint; resolver: Hex; dnsName: Hex } }
+  | { name: 'CupWon'; args: { cupId: bigint; winner: Hex; bounty: bigint; betIds: readonly bigint[] } }
+  | { name: 'CupRefunded'; args: { cupId: bigint; launcher: Hex; bounty: bigint } };
 
 export type ChainEventName = ChainEvent['name'];
 
@@ -54,9 +61,17 @@ export type DecodedLog = ChainEvent & {
 const BOOK_EVENTS = new Set<string>(['OfferPosted', 'OfferCancelled', 'OfferExpired', 'OfferTaken', 'SideBet', 'BetSettled', 'BetRefunded', 'PayoutClaimable', 'RecordWritten', 'RecordWriteFailed', 'OfferTerms']);
 const HOOK_EVENTS = new Set<string>(['Linked', 'Unlinked', 'RecordUpdated', 'MarkWritten']);
 const TITLE_EVENTS = new Set<string>(['TitleCreated', 'TitleWon', 'TitleDefended', 'TitleLapsed', 'ChampionCrowned']);
+const CUP_EVENTS = new Set<string>(['CupLaunched', 'CupNamed', 'CupWon', 'CupRefunded']);
 
-/** Every contract the indexer reads: both books, both record hooks, and Titles. */
-export const INDEXED_ADDRESSES: readonly Hex[] = [SEPOLIA.oddsBook, SEPOLIA.legacy.oddsBook, SEPOLIA.ensRecordHook, SEPOLIA.legacy.ensRecordHook, SEPOLIA.titles];
+/** Every contract the indexer reads: both books, both record hooks, Titles, and Cups once it is deployed. */
+export const INDEXED_ADDRESSES: readonly Hex[] = [
+  SEPOLIA.oddsBook,
+  SEPOLIA.legacy.oddsBook,
+  SEPOLIA.ensRecordHook,
+  SEPOLIA.legacy.ensRecordHook,
+  SEPOLIA.titles,
+  ...(SEPOLIA.cups ? [SEPOLIA.cups] : []),
+];
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -64,18 +79,25 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
  * Decode one log from either OddsBook, either EnsRecordHook, or Titles, or null if it is something we don't
  * index. Book and hook ids never collide across versions (OddsBook v2 starts at `SEPOLIA.firstId`).
  */
-export function decodeLog(log: RawLog, book: Hex = SEPOLIA.oddsBook, hook: Hex = SEPOLIA.ensRecordHook, titles: Hex = SEPOLIA.titles): DecodedLog | null {
+export function decodeLog(
+  log: RawLog,
+  book: Hex = SEPOLIA.oddsBook,
+  hook: Hex = SEPOLIA.ensRecordHook,
+  titles: Hex = SEPOLIA.titles,
+  cups: Hex | null = SEPOLIA.cups,
+): DecodedLog | null {
   const isBook = same(log.address, book) || same(log.address, SEPOLIA.legacy.oddsBook);
   const isHook = same(log.address, hook) || same(log.address, SEPOLIA.legacy.ensRecordHook);
   const isTitles = same(log.address, titles);
-  if (!isBook && !isHook && !isTitles) return null;
+  const isCups = cups !== null && same(log.address, cups);
+  if (!isBook && !isHook && !isTitles && !isCups) return null;
   try {
     const d = decodeEventLog({
-      abi: isBook ? oddsBookAbi : isHook ? ensRecordHookAbi : titlesAbi,
+      abi: isBook ? oddsBookAbi : isHook ? ensRecordHookAbi : isTitles ? titlesAbi : cupsAbi,
       topics: log.topics as [Hex, ...Hex[]],
       data: log.data,
     }) as unknown as { eventName: string; args: Record<string, unknown> };
-    if (!(isBook ? BOOK_EVENTS : isHook ? HOOK_EVENTS : TITLE_EVENTS).has(d.eventName)) return null;
+    if (!(isBook ? BOOK_EVENTS : isHook ? HOOK_EVENTS : isTitles ? TITLE_EVENTS : CUP_EVENTS).has(d.eventName)) return null;
     return {
       name: d.eventName,
       args: d.args,

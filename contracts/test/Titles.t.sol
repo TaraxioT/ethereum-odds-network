@@ -331,4 +331,55 @@ contract TitlesTest is Base {
         assertEq(hook.nameOf(taker), TAKER);
         assertEq(hook.nameOf(alice), "");
     }
+
+    // ------------------------------------------------- D77: a department holds
+
+    /// @notice D77: when the house holds a title, its department holds it. A department's wallet is a Privy
+    /// server wallet: an account with code (EIP-7702 delegation to a smart account) that sends through a user
+    /// operation, so `msg.sender` at the book is the wallet's own address. Titles needs no change for it: the
+    /// holder is just an address, the name token stays with Titles, and nothing ever calls the holder. Here the
+    /// department's code is INVALID, so any call to it (a callback, a token hook) would revert the test.
+    function test_title_departmentWalletWithCodeHoldsDefendsAndRetakes() public {
+        address dept = makeAddr("closing.agent");
+        vm.etch(dept, hex"fe");
+        MockResolver deptResolver = new MockResolver();
+        deptResolver.allow(address(hook), true);
+        // closing.agent.oddsdesk.eth
+        bytes memory deptDns = hex"07636c6f73696e67056167656e74086f6464736465736b0365746800";
+        vm.prank(owner);
+        hook.link(dept, address(deptResolver), deptDns);
+        usdc.mint(dept, 100 * USD);
+        vm.prank(dept);
+        usdc.approve(address(book), type(uint256).max);
+
+        // Vacant: the department wins a plain bet in the topic and claims it.
+        vm.prank(dept);
+        uint256 offerId = book.postOffer(input(address(atTime), aboveParams(1400), 5 * USD, 5 * USD, 120));
+        uint256 betId = takeAs(taker, offerId, 5 * USD);
+        settleAt(betId, book.getBet(betId), 1401);
+        assertEq(holder(), dept);
+        assertEq(titleRes.text(TITLE_DNS, "holder"), "closing.agent.oddsdesk.eth");
+        assertEq(titleRes.addr(TITLE_DNS, 60), abi.encodePacked(dept));
+
+        // Defended as the taker of a person's challenge.
+        IOddsBook.Bet memory b;
+        (betId, b) = callout(taker, dept, 1400, id);
+        settleAt(betId, b, 1399);
+        assertEq(holder(), dept);
+        assertEq(titleRes.text(TITLE_DNS, "defences"), "1");
+
+        // A person beats the department in a title match and takes the title...
+        (betId, b) = callout(taker, dept, 1400, id);
+        settleAt(betId, b, 1401);
+        assertEq(holder(), taker);
+
+        // ...and the department challenges them back as the offerer and wins it back.
+        (betId, b) = callout(dept, taker, 1400, id);
+        settleAt(betId, b, 1401);
+        assertEq(holder(), dept);
+        assertEq(titleRes.text(TITLE_DNS, "holder"), "closing.agent.oddsdesk.eth");
+        assertEq(titleRes.text(TITLE_DNS, "defences"), "0");
+        // Three wins and one loss of $5 against $5 at a 1% fee, pushed straight to the wallet.
+        assertEq(usdc.balanceOf(dept), 100 * USD + 3 * (5 * USD - 100_000) - 5 * USD);
+    }
 }

@@ -31,6 +31,12 @@ export const SEPOLIA = {
   hallParent: deployment.titles.hall.name,
   hallRegistry: deployment.titles.hall.registry as Hex,
   hallResolver: deployment.titles.hall.resolver as Hex,
+  /** D79: the Cups contract, or null until it is deployed (the cup routes then serve no cups). */
+  cups: ((deployment.cups as { contract: string | null }).contract ?? null) as Hex | null,
+  /** Block Cups was deployed at (the indexer reads its logs from there). */
+  cupsBlock: BigInt((deployment.cups as { block: number | null }).block ?? 0),
+  /** Every cup is a name under this one: "agentic-markets.cup.oddsdesk.eth". */
+  cupParent: deployment.cups.name,
   usdc: deployment.tokens.usdc as Hex,
   pyth: deployment.pyth as Hex,
   universalResolver: deployment.ens.universalResolver as Hex,

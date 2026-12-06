@@ -2,15 +2,31 @@
 // ("versus.agent", "eth-wicks.targets.agent", "maya") bright in its owner's
 // identity colour, the shared parent (".oddsdesk.eth") in the quietest text
 // colour. Barlow Semi Condensed, never Michroma (names overflow). Links to the
-// name's profile.
+// name's profile, followed by a small ↗ to the ENS explorer (D71). A name that
+// is not a link (inside a button or another link) gets no ↗.
 
 import { Fragment, type CSSProperties } from 'react';
 import { Link } from 'react-router';
 import type { PartyKind } from '../../core/types';
 import { circuitColor, kindOf } from '../lib/circuit';
 import { nameParts } from '../lib/names';
+import { EnsLink } from './EnsLink';
 
-export function EnsName({ name, link = true, kind, plain }: { name: string; link?: boolean; kind?: PartyKind; /** No identity colour (e.g. inside a filled button). */ plain?: boolean }) {
+export function EnsName({
+  name,
+  link = true,
+  kind,
+  plain,
+  explorer = link,
+}: {
+  name: string;
+  link?: boolean;
+  kind?: PartyKind;
+  /** No identity colour (e.g. inside a filled button). */
+  plain?: boolean;
+  /** The ↗ to the ENS explorer after the name (default: when the name is a link). */
+  explorer?: boolean;
+}) {
   const { own, parent } = nameParts(name);
   const labels = own.split('.');
   const style = plain ? undefined : ({ ['--name-c' as string]: circuitColor(name, kind ?? kindOf(name)) } as CSSProperties);
@@ -33,16 +49,22 @@ export function EnsName({ name, link = true, kind, plain }: { name: string; link
       {parent && <span className="ens-parent">.{parent}</span>}
     </>
   );
-  if (!link) {
-    return (
-      <span className="ens" title={name} style={style}>
-        {body}
-      </span>
-    );
-  }
-  return (
-    <Link className="ens" to={`/${name}`} title={name} aria-label={`Open ${name}'s profile`} data-action="open-profile" style={style}>
+  const desk = nameParts(name).own === 'agent' ? 'true' : undefined;
+  const shown = !link ? (
+    <span className="ens" title={name} style={style} data-desk={desk}>
+      {body}
+    </span>
+  ) : (
+    <Link className="ens" to={`/${name}`} title={name} aria-label={`Open ${name}'s profile`} data-action="open-profile" style={style} data-desk={desk}>
       {body}
     </Link>
+  );
+  if (!explorer || !name.includes('.')) return shown;
+  // One inline box, so a grid or flex parent keeps the ↗ beside the name.
+  return (
+    <span className="ens-named">
+      {shown}
+      <EnsLink name={name} />
+    </span>
   );
 }

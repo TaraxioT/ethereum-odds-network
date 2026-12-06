@@ -1,13 +1,13 @@
-// The crowd in the Arena (D59): one split bar, the money backing the offerer
-// on the left in their colour and the money fading them (siding with the
-// taker) on the right in the taker's. Under each half, the discs of the people
-// who joined that side. BACK $1 and FADE $1 are filled buttons that show the
-// transaction's progress on themselves; when a side bet lands a "+$1" chip
-// flies up into the bar and the bar slides (400ms). Reduced motion: the chip
-// simply appears at the bar and the bar jumps. No percentages anywhere.
+// Side bets in the Arena (D59, D70): one split bar, the money on the offerer on
+// the left in their colour and the money on the taker on the right in the
+// taker's. Under each half, the discs of the people who joined that side.
+// $1 ON TARGETS and $1 ON MAYA are filled buttons that show the transaction's
+// progress on themselves; when a side bet lands a "+$1" chip flies up into the
+// bar and the bar slides (400ms). Reduced motion: the chip simply appears at the
+// bar and the bar jumps. No percentages anywhere.
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { nameText } from '../lib/names';
+import { nameText, shortName } from '../lib/names';
 import { formatUsd } from '../../core/money';
 import type { PersonSummary } from '../../core/api';
 import type { Party, SidePool as Pool } from '../../core/types';
@@ -55,10 +55,10 @@ function crowdOf(pool: Pool | null, side: 'yes' | 'no'): string[] {
   return out;
 }
 
-function Crowd({ names, side, people }: { names: string[]; side: 'yes' | 'no'; people?: Record<string, PersonSummary> }) {
+function Crowd({ names, side, people, on }: { names: string[]; side: 'yes' | 'no'; people?: Record<string, PersonSummary>; /** Whose side: "targets". */ on: string }) {
   const shown = names.slice(0, MAX_DISCS);
   return (
-    <ul className="sp-crowd" data-side={side} aria-label={side === 'yes' ? 'Backing' : 'Fading'}>
+    <ul className="sp-crowd" data-side={side} aria-label={`On ${on}`}>
       {shown.map((n) => (
         <li key={n} title={n}>
           <IdentityDisc name={n} kind={people?.[n]?.kind ?? kindOf(n)} record={people?.[n]?.record ?? null} size={22} />
@@ -106,22 +106,22 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
       className="side-pool"
       data-state={open ? 'open' : 'closed'}
       data-empty={total === 0n ? 'true' : undefined}
-      aria-label="The crowd: side bets"
+      aria-label="Side bets"
       style={{ ['--yes' as string]: yesColor, ['--no' as string]: noColor, ['--share' as string]: yesShare } as CSSProperties}
     >
       <header className="sp-head">
-        <h2 className="section-head">The crowd</h2>
+        <h2 className="section-head">Side bets</h2>
         <span className="sp-close num">{now < closesAt ? `side bets close in ${formatLeft(closesAt - now)}` : 'side bets closed'}</span>
       </header>
 
       <div className="sp-totals">
         <span className="sp-side" data-side="yes">
           <b className="num">{formatUsd(yes)}</b>
-          <span>backing {nameText(off)}</span>
+          <span>on {nameText(off)}</span>
         </span>
         <span className="sp-side" data-side="no">
           <b className="num">{formatUsd(no)}</b>
-          <span>fading, with {nameText(tak)}</span>
+          <span>on {nameText(tak)}</span>
         </span>
       </div>
 
@@ -136,22 +136,20 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
       </div>
 
       <div className="sp-crowds">
-        <Crowd names={crowdOf(pool, 'yes')} side="yes" people={people} />
-        <Crowd names={crowdOf(pool, 'no')} side="no" people={people} />
+        <Crowd names={crowdOf(pool, 'yes')} side="yes" people={people} on={nameText(off)} />
+        <Crowd names={crowdOf(pool, 'no')} side="no" people={people} on={nameText(tak)} />
       </div>
 
       {onSideBet &&
         (open ? (
           <div className="sp-act">
-            <p className="card-means">
-              Back <b>{nameText(off)}</b>, or fade them and side with <b>{nameText(tak)}</b>. ${DOLLARS} a tap; the winning side splits the pool.
-            </p>
+            <p className="card-means">Pick a side. ${DOLLARS} a tap; the winning side splits the pool.</p>
             <div className="sp-buttons">
-              <TxButton progress={back.progress} action="side-bet" data={{ side: 'yes' }} tone="back" block label={`Side-bet $${DOLLARS} on yes, with ${off}`} onClick={() => void tap('yes')}>
-                Back <b className="num">${DOLLARS}</b>
+              <TxButton progress={back.progress} action="side-bet" data={{ side: 'yes' }} tone="back" block label={`Put $${DOLLARS} on ${off}: a side bet`} onClick={() => void tap('yes')}>
+                <b className="num">${DOLLARS}</b> on <span className="side-name">{shortName(off)}</span>
               </TxButton>
-              <TxButton progress={fade.progress} action="side-bet" data={{ side: 'no' }} tone="fade" block label={`Side-bet $${DOLLARS} on no, with ${tak}`} onClick={() => void tap('no')}>
-                Fade <b className="num">${DOLLARS}</b>
+              <TxButton progress={fade.progress} action="side-bet" data={{ side: 'no' }} tone="fade" block label={`Put $${DOLLARS} on ${tak}: a side bet`} onClick={() => void tap('no')}>
+                <b className="num">${DOLLARS}</b> on <span className="side-name">{shortName(tak)}</span>
               </TxButton>
             </div>
           </div>
@@ -167,8 +165,7 @@ export function SidePool({ pool, offerer, taker, yesColor, noColor, closesAt, no
             .map((e, i) => (
               <li key={`${e.party.ensName}-${e.at}-${i}`} data-side={e.side}>
                 <EnsName name={e.party.ensName} kind={e.party.kind} />
-                <span className="sp-what">{e.side === 'yes' ? `backs ${nameText(off)}` : `fades ${nameText(off)}`}</span>
-                <b className="num money">{formatUsd(e.amount)}</b>
+                <span className="sp-what">put {formatUsd(e.amount)} on {nameText(e.side === 'yes' ? off : tak)}</span>
                 <time className="num" dateTime={new Date(e.at).toISOString()}>
                   {formatAgo(e.at, now)}
                 </time>

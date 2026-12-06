@@ -1,7 +1,8 @@
 // A result (data-variant="result"), compact and without a button: the
 // winner's disc draws its ring, the loser's derezzes; what was paid; the ENS
-// record the settlement wrote ("odds-record 3 won, 2 lost → 4 won, 2 lost")
-// with its transaction; and the mark, when a callout was settled.
+// record the settlement wrote ("targets' ENS record: 3 won, 2 lost → 4 won,
+// 2 lost", the key small and in mono) with its transaction; and the mark, when a
+// callout was settled ("Written on maya's ENS name: beaten by targets", D70).
 
 import { Link } from 'react-router';
 import { describeQuestion } from '../../../core/describe';
@@ -15,6 +16,8 @@ import { Card, CardQ, Stamp } from '../Card';
 import { EnsName } from '../EnsName';
 import { IdentityDisc } from '../IdentityDisc';
 import { ETHERSCAN_TX, kindIn, type EnsWrite, type People } from './data';
+import { possessive } from '../Wire';
+import { EnsLink } from '../EnsLink';
 
 export interface ResultCardProps {
   bet: Bet;
@@ -93,13 +96,13 @@ export function ResultCard({ bet, mark, now, people, recordAfter, ens, rez }: Re
       </p>
       {writes.map((w) => (
         <p key={`${w.name}:${w.key}`} className="ens-diff" data-ens-key={w.key} data-name={w.name}>
-          <span className="ens-diff-name">{nameText(w.name)}</span> <code className="ens-diff-key">{w.key}</code>{' '}
+          <span className="ens-diff-name">{possessive(w.name)}</span> ENS {w.key === 'odds-record' ? 'record' : w.key}:{' '}
           {w.before && (
             <>
               <span className="ens-diff-before num">{w.before}</span> <span className="ens-diff-arrow" aria-label="becomes">→</span>{' '}
             </>
           )}
-          <span className="ens-diff-after num">{w.after}</span>
+          <span className="ens-diff-after num">{w.after}</span> {w.key === 'odds-record' && <code className="ens-diff-key">{w.key}</code>} <EnsLink name={w.name} />
           {w.txHash && (
             <>
               {' '}
@@ -110,7 +113,7 @@ export function ResultCard({ bet, mark, now, people, recordAfter, ens, rez }: Re
       ))}
       {mark && (
         <p className="ens-diff" data-ens-key="marked-by" data-name={mark.on}>
-          <code className="ens-diff-key">marked-by</code> <span className="ens-diff-after">{nameText(mark.by)}</span> <span className="result-and">written on</span> <span className="ens-diff-name">{nameText(mark.on)}</span>
+          <span className="result-and">Written on</span> <span className="ens-diff-name">{possessive(mark.on)}</span> <span className="result-and">ENS name: beaten by</span> <span className="ens-diff-after">{nameText(mark.by)}</span> <code className="ens-diff-key">marked-by</code> <EnsLink name={mark.on} />
           {mark.txHash && (
             <>
               {' '}

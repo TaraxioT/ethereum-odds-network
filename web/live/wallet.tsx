@@ -20,7 +20,7 @@ export const ACTION_STEP: Record<LiveAction, string> = {
   post: 'Post the offer',
   cancel: 'Cancel the offer',
   side: 'Place the side bet',
-  claim: 'Claim',
+  claim: 'Collect the winnings',
 };
 
 export interface WalletApi {

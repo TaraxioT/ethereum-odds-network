@@ -1,19 +1,20 @@
-// "Claim" on a won bet (DATA=live): the winnings in the token the winner's ENS
-// name prefers (ENSIP-31 payment-preference). OddsBook paid USDC at
+// The winnings in the token the winner's ENS name prefers (ENSIP-31
+// payment-preference), on a won bet (DATA=live). OddsBook paid USDC at
 // settlement; when the name prefers ETH, POST /api/bets/:id/payout swaps the
-// payout USDC -> ETH on Uniswap (test users: the Worker sends; Privy: the
-// browser sends the steps, sponsored and with no pop-up, then reports the hashes).
+// payout USDC -> ETH on Uniswap, so the button says what it does: "Convert to
+// ETH" (D70). For USDC it only claims anything OddsBook still holds: "Claim
+// USDC". Test users: the Worker sends; Privy: the browser sends the steps,
+// sponsored and with no pop-up, then reports the hashes.
 
 import { useEffect, useState } from 'react';
 import type { PaymentPreferenceResponse, PayoutResponse, SignStep } from '../../core/api';
+import { etherscanTx } from '../../core/explorer';
 import { formatUsd } from '../../core/money';
 import type { Hex } from '../../core/types';
 import { announce } from '../components/Announcer';
 import { ApiError, getJson, postJson } from '../lib/api';
 import { TxStrip, buttonState, isRunning, useTxProgress } from './progress';
 import { useWallet } from './wallet';
-
-const EXPLORER = 'https://sepolia.etherscan.io/tx/';
 
 export function paidWords(r: Pick<PayoutResponse, 'payout' | 'token' | 'ethOut' | 'rateLabel' | 'name'>): string {
   return r.token === 'ETH' && r.ethOut
@@ -35,10 +36,12 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
   }, []);
 
   const token = pref?.token === 'ETH' ? 'ETH' : 'USDC';
+  // Only ETH really swaps; USDC was paid at settlement and this collects anything still held.
+  const verb = token === 'ETH' ? 'Convert to ETH' : 'Claim USDC';
 
   async function claim() {
     setBusy(true);
-    const label = `Claim in ${token}`;
+    const label = verb;
     try {
       tx.onProgress({ phase: 'preparing', step: 1, total: 1, label });
       let r = await postJson<PayoutResponse>(`/api/bets/${betId}/payout`, {});
@@ -67,7 +70,7 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
         {result.txHashes.length > 0 && (
           <p className="small">
             {result.txHashes.map((h, i) => (
-              <a key={h} href={`${EXPLORER}${h}`} target="_blank" rel="noreferrer" className="num" aria-label={`Open transaction ${i + 1} on Etherscan`}>
+              <a key={h} href={etherscanTx(h)} target="_blank" rel="noreferrer" className="num" aria-label={`Open transaction ${i + 1} on Etherscan`}>
                 {h.slice(0, 10)}…{' '}
               </a>
             ))}
@@ -90,10 +93,10 @@ export function ClaimPayout({ betId, name }: { betId: string; name: string }) {
         data-state={tx.progress?.phase ?? (busy ? 'busy' : 'ready')}
         disabled={busy || isRunning(tx.progress) || !pref}
         aria-busy={busy || isRunning(tx.progress)}
-        aria-label={`Claim your winnings from ${betId} in ${token}, the token your name prefers`}
+        aria-label={token === 'ETH' ? `Convert your winnings from ${betId} to ETH on Uniswap, the token your name prefers` : `Claim your winnings from ${betId} in USDC, the token your name prefers`}
         onClick={claim}
       >
-        {busy ? 'Claiming…' : `Claim in ${token}`}
+        {busy ? (token === 'ETH' ? 'Converting…' : 'Claiming…') : verb}
       </button>
       <TxStrip progress={tx.progress} action="claim" />
     </div>

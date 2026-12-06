@@ -37,7 +37,7 @@ const ACTION_WORD: Record<string, string> = {
   decline: 'Declined a callout',
   reply: 'Replied in public',
   pass: 'Passed',
-  sleep_until: 'Went to sleep',
+  sleep_until: 'Nothing to do',
   spawn_child: 'Spawned a specialist',
   prune: 'Pruned a specialist',
 };

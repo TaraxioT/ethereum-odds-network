@@ -1,5 +1,5 @@
 // /live, the Live tab: every live bet as a full card, soonest deadline first,
-// each with Back and Fade; then a short list of bets settled recently.
+// each with its two $1 side-bet buttons; then a short list of bets settled recently.
 
 import { useMemo } from 'react';
 import { Link } from 'react-router';

@@ -1,7 +1,7 @@
 // The Arena (D59): one bet. Two discs face each other over a perspective grid
 // floor, the countdown big between them; under them the live price runs as a
 // light trail toward the deadline wall, each stretch in the colour of the side
-// leading there. The crowd is a split bar with BACK $1 / FADE $1. When the bet
+// leading there. Side bets are a split bar with $1 ON TARGETS / $1 ON MAYA. When the bet
 // settles while you watch, the winner's ring draws (700ms) and the loser
 // derezzes (900ms); the payout and the ENS record write follow in words.
 //
@@ -12,7 +12,8 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import type { BetResponse, PersonSummary } from '../../core/api';
 import { assetLabel, describeClaim, describeOtherSide, describeQuestion, formatDeadline, templateName } from '../../core/describe';
-import { nameText } from '../lib/names';
+import { etherscanTx } from '../../core/explorer';
+import { nameText, shortName } from '../lib/names';
 import { formatUsd, paidOut, payoutFor } from '../../core/money';
 import { feedsOf } from '../../core/settle';
 import type { Bet, Party, SidePool as Pool } from '../../core/types';
@@ -21,6 +22,7 @@ import { Stamp } from '../components/Card';
 import { Countdown } from '../components/Countdown';
 import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
+import { ModelTag } from '../components/ModelTag';
 import { sideBetWords } from '../components/MoneyActions';
 import { PriceTrail } from '../components/PriceTrail';
 import { SidePool } from '../components/SidePool';
@@ -54,6 +56,7 @@ function Side({ party, side, color, says, stake, wins, people, mark }: { party: 
       </div>
       <div className="side-info">
         <EnsName name={party.ensName} kind={party.kind} />
+        <ModelTag name={party.ensName} />
         <span className="side-rec num" data-state={people ? 'ready' : 'loading'}>
           {people ? recordWords(p?.record) : 'Reading the record…'}
         </span>
@@ -200,25 +203,26 @@ export function BetPage() {
 
   let blocked: string | null = null;
   if (!live) blocked = 'This bet is over.';
-  else if (inBet) blocked = "You're in this bet; side bets are for the crowd.";
+  else if (inBet) blocked = "You're in this bet; side bets are for everyone else.";
   else if (now >= bet.sideCloseAt) blocked = 'Side bets closed halfway through the bet.';
 
   async function sideBet(side: 'yes' | 'no', dollars: number, tx: TxHandle): Promise<boolean> {
     if (!me?.user) {
-      announce('Sign in to back or fade.', 'info');
+      announce('Sign in to pick a side.', 'info');
       navigate(signInHref());
       return false;
     }
+    const label = `On ${shortName(side === 'yes' ? offerer.ensName : taker.ensName)}`;
     try {
-      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, tx.onProgress, side === 'yes' ? 'Back' : 'Fade');
-      announce(sideBetWords(me.user.ensName, side, offerer.ensName, taker.ensName, dollars));
+      const r = await actions.post<{ sidePool: BetResponse['sidePool'] }>(`/api/bets/${bet!.id}/side`, { side, amount: usdUnits(dollars) }, tx.onProgress, label);
+      tx.done(sideBetWords(me.user.ensName, side, offerer.ensName, taker.ensName, dollars));
       if (r?.sidePool) setPoolNow(r.sidePool);
       res.reload();
       return true;
     } catch (err) {
       const why = err instanceof ApiError || err instanceof Error ? err.message : String(err);
-      tx.fail(why, side === 'yes' ? 'Back' : 'Fade');
-      announce(`Side bet not placed: ${why}`, 'error');
+      tx.fail(why, label);
+      tx.done(`Side bet not placed: ${why}`, 'error');
       return false;
     }
   }
@@ -246,7 +250,7 @@ export function BetPage() {
         </p>
         {!ready && res.state !== 'error' && (
           <p className="arena-loading" data-state="loading" role="status">
-            Bet is live. Loading the crowd…
+            Bet is live. Loading the side bets…
           </p>
         )}
         {!ready && res.state === 'error' && (
@@ -264,7 +268,7 @@ export function BetPage() {
           <div className="floor" />
         </div>
         <div className="faceoff">
-          <Side party={offerer} side="yes" color={yesColor} says={describeClaim(bet.offer.params)} stake={bet.offer.offererStake} wins={pot} people={people} mark={yesMark} />
+          <Side party={offerer} side="yes" color={yesColor} says={describeClaim(bet.offer.params)} stake={bet.offer.offererStake} wins={paidOut(pot)} people={people} mark={yesMark} />
           <div className="arena-clock">
             {live ? (
               <>
@@ -282,7 +286,7 @@ export function BetPage() {
               </>
             )}
           </div>
-          <Side party={taker} side="no" color={noColor} says={describeOtherSide(bet.offer.params)} stake={bet.offer.takerStake} wins={pot} people={people} mark={noMark} />
+          <Side party={taker} side="no" color={noColor} says={describeOtherSide(bet.offer.params)} stake={bet.offer.takerStake} wins={paidOut(pot)} people={people} mark={noMark} />
         </div>
 
         <div className="trail-wrap">
@@ -315,7 +319,7 @@ export function BetPage() {
             <p className="settle-record">
               <span className="section-head">ENS record</span>
               <span>
-                <EnsName name={offerer.ensName} kind={offerer.kind} /> <code>odds-record</code> {recordBefore && <span className="muted num">{recordBefore} →</span>} <b className="num">{recordText}</b>
+                <EnsName name={offerer.ensName} kind={offerer.kind} />: {recordBefore && <span className="muted num">{recordBefore} →</span>} <b className="num">{recordText}</b> <code className="wire-key">odds-record</code>
               </span>
             </p>
           )}
@@ -323,7 +327,7 @@ export function BetPage() {
         </section>
       )}
 
-      <SidePool pool={sidePool} offerer={offerer} taker={taker} yesColor={yesColor} noColor={noColor} closesAt={bet.sideCloseAt} now={now} blocked={ready ? blocked : 'Loading the crowd…'} people={people ?? undefined} onSideBet={sideBet} />
+      <SidePool pool={sidePool} offerer={offerer} taker={taker} yesColor={yesColor} noColor={noColor} closesAt={bet.sideCloseAt} now={now} blocked={ready ? blocked : 'Loading the side bets…'} people={people ?? undefined} onSideBet={sideBet} />
 
       <section className="arena-social" aria-label="Reactions and sharing">
         <Reactions betId={bet.id} counts={ready?.reactions ?? {}} mine={ready?.myReactions ?? []} onChange={res.reload} />
@@ -337,7 +341,7 @@ export function BetPage() {
             when: whenWords(bet.deadline, now),
             offererStake: formatUsd(bet.offer.offererStake),
             takerStake: formatUsd(bet.offer.takerStake),
-            pot: formatUsd(pot),
+            pot: formatUsd(paidOut(pot)),
           })}
           url={`${window.location.origin}/bet/${bet.id}`}
           label={`Share this bet to X: ${offerer.ensName} vs ${taker.ensName}`}
@@ -346,7 +350,7 @@ export function BetPage() {
       {bet.settleTx && (
         <p className="arena-tx num">
           Settlement transaction{' '}
-          <a href={`https://sepolia.etherscan.io/tx/${bet.settleTx}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open settlement transaction ${bet.settleTx.slice(0, 10)} on Etherscan`}>
+          <a href={etherscanTx(bet.settleTx)} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open settlement transaction ${bet.settleTx.slice(0, 10)} on Etherscan`}>
             {bet.settleTx.slice(0, 10)}…{bet.settleTx.slice(-6)}
           </a>
         </p>

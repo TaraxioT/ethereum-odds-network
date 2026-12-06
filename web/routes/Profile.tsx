@@ -59,7 +59,7 @@ const STATE_WORD: Record<MindState, string> = {
 };
 
 const TRIGGER_WORD: Record<string, string> = {
-  heartbeat: 'Its regular check',
+  heartbeat: 'Routine look',
   'offer.taken': 'One of its offers was taken',
   callout: 'A callout',
   'bet.settled': 'A bet settled',
@@ -76,7 +76,7 @@ const ACTION_WORD: Record<string, string> = {
   pass: 'Passed',
   spawn_child: 'Spawned a child',
   prune_child: 'Pruned a child',
-  sleep_until: 'Went to sleep',
+  sleep_until: 'Nothing to do',
   reply: 'Replied',
   decline: 'Declined',
   cancel_offer: 'Pulled an offer',
@@ -149,7 +149,7 @@ function JournalCard({ entry, now, color }: { entry: JournalEntry; now: number; 
             cells={[
               { label: 'Fair stake', value: formatUsd(d.fairStake), tone: 'plain' },
               { label: 'Its stake', value: formatUsd(d.myStake) },
-              { label: diff < 0n ? 'Cheaper by' : diff > 0n ? 'Dearer by' : 'Difference', value: formatUsd(diff < 0n ? -diff : diff), tone: 'cta' },
+              { label: diff < 0n ? 'Below fair by' : diff > 0n ? 'Above fair by' : 'Difference', value: formatUsd(diff < 0n ? -diff : diff), tone: 'cta' },
             ]}
           />
           <p className="jc-why">{d.why}</p>

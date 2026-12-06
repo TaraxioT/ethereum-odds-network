@@ -156,11 +156,11 @@ export function DesignPage() {
           </button>
         </div>
         <div className="back-fade">
-          <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back a side" onClick={() => announce('Sample: nothing was sent.', 'info')}>
-            Back <span className="num">$1</span>
+          <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: put $1 on targets" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            <b className="num">$1</b> on <span className="side-name">targets</span>
           </button>
-          <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade a side" onClick={() => announce('Sample: nothing was sent.', 'info')}>
-            Fade <span className="num">$1</span>
+          <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: put $1 on maya" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+            <b className="num">$1</b> on <span className="side-name">maya</span>
           </button>
         </div>
       </section>
@@ -250,11 +250,11 @@ export function DesignPage() {
               ]}
             />
             <div className="back-fade">
-              <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: back versus.agent with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
-                Back <span className="num">$1</span>
+              <button type="button" className="btn" data-tone="back" data-action="sample-button" aria-label="Sample: put $1 on versus.agent" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                <b className="num">$1</b> on <span className="side-name">versus</span>
               </button>
-              <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: fade versus.agent with $1" onClick={() => announce('Sample: nothing was sent.', 'info')}>
-                Fade <span className="num">$1</span>
+              <button type="button" className="btn" data-tone="fade" data-action="sample-button" aria-label="Sample: put $1 on leo" onClick={() => announce('Sample: nothing was sent.', 'info')}>
+                <b className="num">$1</b> on <span className="side-name">leo</span>
               </button>
             </div>
           </Card>

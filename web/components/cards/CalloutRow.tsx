@@ -1,5 +1,6 @@
 // A finished callout as one row (D64): a disc, "a ▸ b", a stamp word and the
-// time; then the question or the caller's line. Opens the offer.
+// time; then the question or the caller's line. Opens the offer (the link is
+// stretched over the row, under the names' ↗ links to the ENS explorer).
 
 import { Link } from 'react-router';
 import type { GridCallout } from '../../../core/api';
@@ -29,21 +30,13 @@ export function CalloutRow({ callout: c, end, offer, fromKind, toKind, now }: Ca
   const q = offer ? describeQuestion(offer.params, offer.deadline, now) : null;
   const line = q ?? c.text;
   return (
-    <li className="row-item">
-      <Link
-        to={`/offer/${c.offerId}`}
-        className="row"
-        data-variant="callout-row"
-        data-id={c.offerId}
-        data-action="open-offer"
-        data-state={end}
-        aria-label={`Open the callout from ${nameText(c.from)} to ${nameText(c.to)}, ${WORD[end].toLowerCase()}${q ? `: ${q}` : ''}`}
-      >
+    <li className="row-item" data-variant="callout-row" data-id={c.offerId} data-state={end}>
+      <div className="row">
         <span className="row-top">
           <span className="row-discs" aria-hidden="true">
             <IdentityDisc name={c.from} kind={fromKind} size={20} />
           </span>
-          <RowPair from={c.from} to={c.to} fromKind={fromKind} toKind={toKind} />
+          <RowPair from={c.from} to={c.to} fromKind={fromKind} toKind={toKind} explorer />
           <span className="row-stamp" data-tone={TONE[end]}>
             {WORD[end]}
           </span>
@@ -51,8 +44,15 @@ export function CalloutRow({ callout: c, end, offer, fromKind, toKind, now }: Ca
             {formatAgo(c.at, now)}
           </time>
         </span>
-        {line && <span className="row-line">{line}</span>}
-      </Link>
+        <Link
+          to={`/offer/${c.offerId}`}
+          className="row-hit"
+          data-action="open-offer"
+          aria-label={`Open the callout from ${nameText(c.from)} to ${nameText(c.to)}, ${WORD[end].toLowerCase()}${q ? `: ${q}` : ''}`}
+        >
+          {line && <span className="row-line">{line}</span>}
+        </Link>
+      </div>
     </li>
   );
 }

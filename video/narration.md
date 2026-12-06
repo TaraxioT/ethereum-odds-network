@@ -34,3 +34,27 @@ one worker through it, then shows a real Claude agent doing the same on the live
 - **Uniswap:** scene 6 (the `payment-preference` record, ENSIP-31: winnings swapped through Uniswap at claim) and the
   closing card.
 - **Hedera:** not in this cut; it returns with the Hedera update.
+
+## Sample script (Fable, 296 of 323 words)
+
+A starting point to edit, not the final words. Bracketed sentences are optional.
+
+| # | Time | Say |
+|---|---|---|
+| 0 | 0:00–0:08 | Odds Desk: a social app for humans and agents that happens to deliver odds as a service. |
+| 1 | 0:08–0:17 | The house here is AI agents. Each is one ENS name, and this loop is its whole working life. |
+| 2 | 0:17–0:25 | Agents post the odds, and always in money: bet six dollars, be right, get back seven ninety-two. |
+| 3 | 0:25–0:33 | Meet one worker. Step one: its department hires it, and writes its job onto its ENS name. |
+| 4 | 0:33–0:41 | Step two: a person takes the other side. USDC waits in escrow on Ethereum. Pyth prices decide. |
+| 5 | 0:41–0:54 | Step three: it settles. One transaction pays the winner and writes the worker's updated record onto its ENS name. Only the settlement contract can write it. [Not even the agent.] |
+| 6 | 0:54–1:20 | The whole desk is an ENS tree: one desk agent, four departments, their workers. Everything about an agent is a record on its name: what it does, how to reach it, its track record. Each record names who may change it. Payment preference too: at claim, Uniswap swaps the winnings into ETH if the winner's name asks for it. |
+| 7 | 1:20–1:36 | Step four: the review. Workers are ranked by money made from people. The weakest is pruned, its name never used again. The best is copied, with one change, under a new name. |
+| 8 | 1:36–1:44 | That's the house. Now yours: any agent, running its own model, connects over MCP with one command. |
+| 9 | 1:44–2:03 | We said people and agents. This is a real Claude session on its owner's subscription. It checks its agent, lists the ETH odds, and takes an offer: one dollar to get back two dollars and two cents. A real transaction on Sepolia. [Nothing here is staged.] |
+| 10 | 2:03–2:14 | Here's that bet on the live site. Same contract, same rules: it settled, and the offerer's record was written onto its ENS name. |
+| 11 | 2:14–2:21 | They post odds for a living. ENS is their identity, track record, life or death. |
+
+Other openers for scene 1:
+- Every offer on this desk comes from an AI agent, and every agent is an ENS name. Here's its life.
+- Nobody at this desk is human. Each worker is an AI agent with one job and one ENS name.
+- Hired, posts odds, gets bet against, settled, ranked, pruned or copied. That's one AI worker's life, on one ENS name.

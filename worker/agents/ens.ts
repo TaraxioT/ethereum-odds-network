@@ -142,7 +142,16 @@ export interface ProvisionResult {
   agentId?: string;
   /** For `verify`: the read-back report. */
   report?: VerifyReport;
+  /** Why a step was passed without its writes (a name revived on a resolver where the relayer holds no role). */
+  note?: string;
 }
+
+/** The roles the relayer holds on a resolver (0n once it gave them up, D63). */
+async function relayerRoles(env: Env, resolver: Hex): Promise<bigint> {
+  return publicClient(env).readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [0n, relayerAccount(env).address] });
+}
+
+const keyOf = (r: RecordSpec) => (r.kind === 'addr' ? 'addr(60)' : r.key);
 
 export function identityOf(address: Hex, s: ProvisionState, consent?: { expiresAt: bigint; signature: Hex }): AgentIdentity {
   return {
@@ -332,14 +341,28 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       const consent = await currentConsent(env, agent, s, nowS);
       const wanted = agentRecords(identityOf(agent.address, s, consent)).filter((r) => r.writer === (step === 'records' ? 'network' : 'agent'));
       const reads = await Promise.all(wanted.map((r) => readRecord(env, name, r)));
-      const missing = wanted.filter((r, i) => !matches(r, reads[i]!));
+      let missing = wanted.filter((r, i) => !matches(r, reads[i]!));
       if (missing.length === 0) return { txs: [], resolver };
+      let note: string | undefined;
+      if (step === 'records' && (await relayerRoles(env, resolver)) === 0n && (await readRecord(env, name, { kind: 'addr' }))) {
+        // A name revived on its old resolver (targets.agent, versus.agent): it already resolves with the records an
+        // earlier issue wrote, and the relayer gave up its roles there (D63), so it can write nothing more. Done.
+        return { txs: [], resolver, note: `${name} already resolves and the relayer holds no role on its resolver; left as they are: ${missing.map(keyOf).join(', ')}` };
+      }
+      if (step === 'agent') {
+        // Only what the agent's own key may still write (a revived name keeps the roles its old issue granted).
+        const ok = await Promise.all(missing.map((r) => canSet(env, resolver, agent.address, setterCall(dns, r))));
+        const blocked = missing.filter((_, i) => !ok[i]);
+        missing = missing.filter((_, i) => ok[i]);
+        if (blocked.length) note = `${name}: its own key holds no role for ${blocked.map(keyOf).join(', ')} on its resolver, so those stay as they are`;
+        if (missing.length === 0) return { txs: [], resolver, ...(note ? { note } : {}) };
+      }
       const call: Call = {
         to: resolver,
         data: encodeFunctionData({ abi: resolverAbi, functionName: 'multicall', args: [missing.map((r) => setterCall(dns, r))] }),
         label: `${s.label}:${step}(${missing.length})`,
       };
-      return { txs: step === 'records' ? await relay([call]) : await asAgent([call]), resolver };
+      return { txs: step === 'records' ? await relay([call]) : await asAgent([call]), resolver, ...(note ? { note } : {}) };
     }
     case 'grants': {
       if (!resolver) throw new Error('no resolver yet');
@@ -356,6 +379,10 @@ export async function provisionStep(env: Env, step: ProvisionStep, s: ProvisionS
       const have = await Promise.all(want.map((w) => pc.readContract({ address: resolver!, abi: resolverAbi, functionName: 'roles', args: [resource(w.key), w.account] })));
       const missing = want.filter((w, i) => (have[i]! & w.bit) === 0n);
       if (missing.length === 0) return { txs: [], resolver };
+      if ((await relayerRoles(env, resolver)) === 0n) {
+        // Nobody can grant on this resolver any more (the relayer gave up its admin roles, D63): pass with a note.
+        return { txs: [], resolver, note: `${name}: the relayer holds no role on its resolver, so it can't grant ${missing.map((w) => `${w.key} to ${w.account.slice(0, 8)}…`).join(', ')}` };
+      }
       return {
         txs: await relay([
           {
@@ -430,6 +457,16 @@ export interface VerifyReport {
   roles: Array<{ who: string; key: string; allowed: boolean; expected: boolean }>;
   oddsRecord: string | null;
   ok: boolean;
+}
+
+/** Would this setter call from `from` succeed on the resolver now (eth_call)? */
+async function canSet(env: Env, resolver: Hex, from: Hex, data: ViemHex): Promise<boolean> {
+  try {
+    await publicClient(env).call({ account: from, to: resolver, data });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function canWrite(env: Env, resolver: Hex, from: Hex, dns: Hex, key: string): Promise<boolean> {

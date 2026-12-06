@@ -71,6 +71,8 @@ export const AGENTS_NAME = stateName('agents');
 const TICK_MS = 20_000;
 const REVIEW_EVERY_MS = 5 * 60_000;
 const PROVISION_BUDGET_MS = 50_000;
+/** A name stuck this many times on one step gets the relayer's roles revoked anyway (D63); its retries go on. */
+const REVOKE_AFTER_ATTEMPTS = 12;
 /** Renew a healthy specialist's lease when less than this is left. */
 const RENEW_WHEN_LEFT_S = 12 * 3600;
 /** Offers each agent keeps open. */
@@ -876,15 +878,30 @@ export class Agents extends DurableObject<Env> {
           if (step === 'erc8004' && res.agentId && res.txs.length) await this.act(r.label, 'erc8004', `Registered in the ERC-8004 agent registry on Sepolia as agent #${res.agentId}; its ENS name will link to that entry (ENSIP-25).`);
           if (step === 'register' && res.txs.length) await this.act(HOUSE_LABEL, 'name', `Registered ${fullName(r.label)} on a ${r.label === HOUSE_LABEL ? 'one-year' : 'one-day'} lease, with its own resolver.`);
           if (res.report) await this.reportVerify(r.label, res.report);
+          if (res.note) await this.act(HOUSE_LABEL, 'name', `Name step ${step}: ${res.note}.`);
           r = this.row(r.label)!;
         } catch (err) {
           const attempts = r.attempts + 1;
           this.sql.exec('UPDATE agents SET attempts = ?, retry_at = ?, error = ? WHERE label = ?', attempts, now() + Math.min(300_000, 15_000 * attempts), `${step}: ${revertReason(err)}`.slice(0, 500), r.label);
           await this.fail(r.label, `name step ${step}`, err);
+          // D63: a name whose issuing keeps failing must not leave the relayer holding roles on its resolver.
+          if (attempts === REVOKE_AFTER_ATTEMPTS) await this.revokeStuck(r, step);
           break;
         }
       }
       if (now() >= until) break;
+    }
+  }
+
+  /** The revoke step, run out of turn for a name stuck on an earlier step (logged; a failure here is logged too). */
+  private async revokeStuck(r: AgentRow, step: ProvisionStep): Promise<void> {
+    const resolver = this.row(r.label)?.resolver ?? r.resolver;
+    if (!resolver || PROVISION_STEPS.indexOf(step) >= PROVISION_STEPS.indexOf('revoke')) return;
+    try {
+      const txs = await revokeRelayerRoles(this.env, resolver as Hex, r.label);
+      if (txs.length) await this.act(HOUSE_LABEL, 'name', `${fullName(r.label)} has failed its ${step} step ${REVOKE_AFTER_ATTEMPTS} times; the relayer gave up its roles on the name's resolver anyway (D63, tx ${txs[0]!.slice(0, 10)}…).`);
+    } catch (err) {
+      await this.fail(r.label, 'revoke after a stuck name step', err);
     }
   }
 
@@ -1749,6 +1766,21 @@ export class Agents extends DurableObject<Env> {
     return { fromPeople, posted: posts.length, taken: posts.filter((p) => p.taken === 1).length, untaken: closed.filter((p) => p.taken === 0).length, streak };
   }
 
+  /**
+   * Every house name's market-maker record from the chain index (the live EventLog's read model: every offer it
+   * posted on OddsBook, every take, every settled bet against a person). Empty when the index can't answer.
+   */
+  private async indexedStats(): Promise<Map<string, DeskStats>> {
+    if (this.env.DATA !== 'live') return new Map();
+    try {
+      const r = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).livePeople();
+      if (!r.ok) return new Map();
+      return new Map(r.value.people.filter((p) => p.house?.stats).map((p) => [p.name, p.house!.stats!]));
+    } catch {
+      return new Map();
+    }
+  }
+
   /** The card's market-maker record (D74): "posted 12 · taken 3 · up $1.70" (net with people, all time). */
   private deskStats(label: string): DeskStats {
     const w = this.deskWindow(label, 0);
@@ -2166,13 +2198,22 @@ export class Agents extends DurableObject<Env> {
       allowFailure: true,
     });
     const latestSeq = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).latestSeq();
-    const [ens, names, fit, jobs] = await Promise.all([this.ensRecords(members), this.nameStates(members), this.fitnessMap(members), Promise.all(members.map((m) => this.jobOnEns(m.label)))]);
+    const [ens, names, fit, jobs, indexed] = await Promise.all([
+      this.ensRecords(members),
+      this.nameStates(members),
+      this.fitnessMap(members),
+      Promise.all(members.map((m) => this.jobOnEns(m.label))),
+      this.indexedStats(),
+    ]);
     const byLabel = new Map(members.map((m) => [m.label, m]));
+    const stats = rollUpStats(
+      members.map((m) => ({ label: m.label, parent: m.row.parent, own: indexed.get(fullName(m.label)) ?? this.deskStats(m.label) })),
+    );
     const tile = (m: (typeof members)[number], i: number): FleetAgent => {
       const status: FleetStatus = m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'spawning' : belowBar(m) ? 'probation' : 'active';
       const n = names.get(m.label);
       const leaseNote = n?.state === 'left to expire' && n.endsAt ? ` Its name is left to expire at ${new Date(n.endsAt).toISOString().slice(11, 16)} UTC.` : '';
-      const house = houseIdentity(fullName(m.label), { job: jobs[i] ?? null, stats: this.deskStats(m.label) });
+      const house = houseIdentity(fullName(m.label), { job: jobs[i] ?? null, stats: stats.get(m.label) ?? this.deskStats(m.label) });
       return {
         name: fullName(m.label),
         ...(house ? { house } : {}),
@@ -2273,4 +2314,36 @@ export class Agents extends DurableObject<Env> {
   actions(limit = 50): Array<{ at: number; label: string; action: string; reason: string }> {
     return this.sql.exec<{ at: number; label: string; action: string; reason: string }>('SELECT * FROM actions ORDER BY at DESC LIMIT ?', limit).toArray();
   }
+}
+
+/**
+ * The desk and its departments post little themselves; their record is their own plus everything below them
+ * (a department's workers, the desk's whole house), so the cards show the department's book, not zeros.
+ */
+export function rollUpStats(rows: Array<{ label: string; parent: string | null; own: DeskStats }>): Map<string, DeskStats> {
+  const out = new Map<string, DeskStats>();
+  const kids = new Map<string, string[]>();
+  for (const r of rows) if (r.parent) kids.set(r.parent, [...(kids.get(r.parent) ?? []), r.label]);
+  const byLabel = new Map(rows.map((r) => [r.label, r]));
+  const total = (label: string, seen: Set<string>): DeskStats => {
+    const hit = out.get(label);
+    if (hit) return hit;
+    const own = byLabel.get(label)!.own;
+    let posted = own.posted;
+    let taken = own.taken;
+    let net = BigInt(own.net);
+    seen.add(label);
+    for (const k of kids.get(label) ?? []) {
+      if (seen.has(k)) continue;
+      const t = total(k, seen);
+      posted += t.posted;
+      taken += t.taken;
+      net += BigInt(t.net);
+    }
+    const sum = { posted, taken, net: net.toString() };
+    out.set(label, sum);
+    return sum;
+  };
+  for (const r of rows) total(r.label, new Set());
+  return out;
 }

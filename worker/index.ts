@@ -42,7 +42,9 @@ import { authorizeGet, authorizePost } from './oauth/authorize';
 import { PRM_PREFIX, agentMetadataPath, bypassProvider, oauthOrigin, providerFor } from './oauth/provider';
 import { handleAgentMcp } from './mcp/agent';
 import { issueApiToken, listApiTokens, revokeApiToken } from './tokens/routes';
-import { getTree } from './tree';
+import { getTree, liveTree } from './tree';
+import { logStore, refreshSnapshot } from './snapshot';
+import { readTitles } from './names/titles';
 import { getObituaries } from './obituaries';
 import { adminCups, getCup, getCups } from './cups/routes';
 
@@ -264,6 +266,9 @@ export default {
   async scheduled(_controller, env, ctx): Promise<void> {
     ctx.waitUntil(env.KEEPER.getByName(KEEPER_NAME).poke().then(() => undefined));
     if (env.DATA === 'live') ctx.waitUntil(env.EVENT_LOG.getByName(LIVE_LOG_NAME).keepAlive());
+    // The slow live reads (fleet, the ENS tree, titles) are refreshed here too, with the cron's longer wall time,
+    // so a read that outlives a request's 30 s background window still lands (it left /api/tree stale for good).
+    if (env.DATA === 'live') ctx.waitUntil(refreshLiveSnapshots(env, ctx));
     ctx.waitUntil(
       env.HEDERA.getByName(HEDERA_DESK_NAME)
         .poke()
@@ -272,3 +277,20 @@ export default {
     );
   },
 } satisfies ExportedHandler<Env>;
+
+/** One pass over the slow live snapshots, one after another, each failure logged and skipped. */
+async function refreshLiveSnapshots(env: Env, ctx: ExecutionContext): Promise<void> {
+  const store = logStore(env);
+  const jobs: Array<[string, () => Promise<unknown>]> = [
+    ['fleet', () => env.AGENTS.getByName(AGENTS_NAME).fleet()],
+    ['titles', () => readTitles(env)],
+    ['tree', () => liveTree(env, ctx)],
+  ];
+  for (const [key, load] of jobs) {
+    try {
+      await refreshSnapshot({ key, store }, load);
+    } catch (err) {
+      console.error(JSON.stringify({ msg: 'snapshot refresh failed', key, error: String(err).slice(0, 300) }));
+    }
+  }
+}

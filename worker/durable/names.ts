@@ -9,7 +9,7 @@ import type { TxProgress } from '../../core/grid';
 import type { Hex, PartyKind } from '../../core/types';
 import { EVENT_LOG_NAME } from './event-log';
 import { pickLabel } from '../names/label';
-import { STEPS, fullName, labelTakenOnChain, runStep, type IssueStep } from '../names/issue';
+import { STEPS, fullName, labelTakenOnChain, revokeRelayerRoles, runStep, type IssueStep } from '../names/issue';
 import { stateName } from '../../core/chain';
 import { relayerAccount } from '../live/clients';
 import { TOKENS_NAME } from '../tokens/store';
@@ -180,9 +180,26 @@ export class Names extends DurableObject<Env> {
     const wallet = await this.walletOf(r);
     const base = { label: r.label, address: r.address as Hex, resolver: r.resolver as Hex, kind: r.kind === 'agent' ? ('agent' as const) : ('person' as const), ...(wallet ? { wallet } : {}) };
     const txs: Hex[] = [];
-    for (const step of ['grants', 'endpoints', 'revoke'] as const) txs.push(...(await runStep(this.env, step, base)).txs);
+    try {
+      for (const step of ['grants', 'endpoints'] as const) txs.push(...(await runStep(this.env, step, base)).txs);
+    } finally {
+      // D63: the relayer gives up its roles even when a grant or the endpoints failed (the error still surfaces).
+      txs.push(...(await runStep(this.env, 'revoke', base)).txs);
+    }
     this.ctx.storage.sql.exec('UPDATE names SET txs = ?, updated_at = ? WHERE address = ?', JSON.stringify([...(JSON.parse(r.txs) as Hex[]), ...txs]), Date.now(), r.address);
     return { name: fullName(label), txs };
+  }
+
+  /** The relayer's roles on a name whose issuing failed for good are revoked anyway; a failed revoke is logged, never thrown. */
+  private async revokeAfterFailure(r: Row): Promise<void> {
+    const row = this.row(r.address) ?? r;
+    if (!row.resolver) return;
+    try {
+      const txs = await revokeRelayerRoles(this.env, row.resolver as Hex, row.label);
+      if (txs.length) this.ctx.storage.sql.exec('UPDATE names SET txs = ?, updated_at = ? WHERE address = ?', JSON.stringify([...(JSON.parse(row.txs) as Hex[]), ...txs]), Date.now(), row.address);
+    } catch (err) {
+      console.error(JSON.stringify({ msg: 'revoke after a failed issue failed', name: fullName(row.label), error: String(err).slice(0, 300) }));
+    }
   }
 
   /** D78: a person's agent's person (agent.<person> -> <person>'s address), who writes its challenge-cap; else null. */
@@ -355,6 +372,8 @@ export class Names extends DurableObject<Env> {
           r.address,
         );
         console.error(JSON.stringify({ msg: 'name issue step failed', name: fullName(r.label), step, attempts, error: message.slice(0, 300) }));
+        // D63: issuing that died part way must not leave the relayer holding roles on the name's resolver.
+        if (failed) await this.revokeAfterFailure(r);
         return failed ? null : Date.now() + 10_000 * attempts;
       }
     }

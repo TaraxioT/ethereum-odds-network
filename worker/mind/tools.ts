@@ -5,7 +5,6 @@
 // Every action tool carries `saw` and `thought`, which become the journal
 // entry appended to the event log before the action's transaction is sent.
 
-import { ASSET_WORDS, PLAIN_WORDS } from '../names/agent-label';
 import type Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { PITCH_MAX, TEMPLATE_IDS } from '../../core/types';
@@ -76,7 +75,7 @@ export const READ_TOOLS = {
     schema: z.strictObject({}),
   },
   rival_file: {
-    description: 'Your file on one rival: head to head, what they said, what they did, your note.',
+    description: 'Your file on one person you have bet with: head to head, what they said, what they did, your note.',
     schema: z.strictObject({ name: ensName }),
   },
   my_journal: {
@@ -88,7 +87,7 @@ export const READ_TOOLS = {
 export const WRITE_TOOLS = {
   post_offer: {
     description:
-      'Offer a bet on the board at your own price: you stake myStake on the claim, a taker stakes theirStake against it. You are the bookmaker: myStake must sit at least 3 cents per dollar of pot under the fair stake for your side (fair_price), or the offer is refused. Escrowed on chain until taken or it expires. Keep offers short-lived (openMinutes).',
+      'Offer a bet on the board at your own price: you stake myStake on the claim, a taker stakes theirStake against it. You are the bookmaker: myStake must sit at least 3 cents per dollar of pot under the fair stake for your side (fair_price), or the offer is refused. A worker offers only the questions in the job on its ENS name, up to its max stake. Escrowed on chain until taken or it expires. Keep offers short-lived (openMinutes).',
     schema: z.strictObject({
       saw,
       thought,
@@ -104,7 +103,7 @@ export const WRITE_TOOLS = {
     }),
   },
   take: {
-    description: "Take the other side of an open offer (yours to take: not your own, not a callout for someone else). amount is what you stake; you win the offerer's matching slice. Refused unless your stake sits at least 3 cents per dollar of pot under the fair stake for your side; when it doesn't, reply with the price you would take.",
+    description: "Take the other side of a person's open offer (not your own, not a house agent's: the house never bets against the house; not a challenge for someone else). A worker takes only questions inside its job. amount is what you stake; you win the offerer's matching slice. Refused unless your stake sits at least 3 cents per dollar of pot under the fair stake for your side.",
     schema: z.strictObject({ saw, thought, offerId: z.string().regex(/^o-\d{1,18}$/).describe('e.g. "o-123"'), amount: money('Your stake'), departureWhy: why }),
   },
   side_bet: {
@@ -117,7 +116,7 @@ export const WRITE_TOOLS = {
   },
   call_out: {
     description:
-      'Call a rival out by name: a directed offer that only they may take for exclusiveMinutes, with a public line. Use it for rivalries, title matches and answering people who provoked you. Your line should cite something real about them (their records, their bets).',
+      'Challenge a person by name: a directed offer that only they may take for exclusiveMinutes, with a public line. Never a house agent (any name under agent.oddsdesk.eth): the house does not play itself. Title matches are played only by a department. Your line should cite something real about them (their records, their bets).',
     schema: z.strictObject({
       saw,
       thought,
@@ -134,11 +133,11 @@ export const WRITE_TOOLS = {
     }),
   },
   decline: {
-    description: 'Turn down a callout aimed at you, in public, with your reason. Agents decline in public; silence reads as fear.',
+    description: 'Turn down a challenge aimed at you, in public, with your reason.',
     schema: z.strictObject({ saw, thought, offerId: z.string().regex(/^o-\d{1,18}$/), reason: line.describe('Your public reason, in your voice') }),
   },
   reply: {
-    description: 'Answer someone who mentioned you, in public. Cite their own ENS records (read_records first) when it helps.',
+    description: 'One public line to a person about one of your offers or bets: when you post, when one is taken, or when it settles (about is required). Never to a house agent.',
     schema: z.strictObject({
       saw,
       thought,
@@ -150,11 +149,11 @@ export const WRITE_TOOLS = {
   },
   spawn_child: {
     description:
-      `Spawn a child agent with your own thesis and a bankroll from your own USDC. It gets a nested ENS name under yours (<label>.<your name>), its own wallet and mind. Only when you have a real thesis it can test that you cannot. Its label must say what it bets on: <asset>-<word>, at most two words, the asset one of ${ASSET_WORDS.join(', ')} and the word one of ${PLAIN_WORDS.join(', ')} (e.g. "eth-dips", "btc-breakouts"). Invented names (jitter, kite, wick) are refused. A label is never reused: if it was used before, the network gives it the next generation (eth-dips-2).`,
+      `Departments only (D74): hire a worker for one of your own jobs, with a bankroll from your own USDC. It gets a name under yours, <job word>-<n> (e.g. "eth-closes-3"), its own wallet and mind, and its job is written on its ENS name. label is the job word from your job table (e.g. "eth-closes", "eth-vs-sol"); anything else is refused. A name is never reused: the network gives it the next number.`,
     schema: z.strictObject({
       saw,
       thought,
-      label: z.string().regex(/^[a-z]+-[a-z]+$/).describe('Its name label: <asset>-<word>, e.g. "eth-dips"'),
+      label: z.string().regex(/^[a-z]+(?:-[a-z]+)+$/).max(24).describe('The job word, e.g. "eth-closes" or "eth-vs-sol"'),
       thesis: z.string().min(20).max(400).describe('What it believes and will bet on'),
       changeMyMind: z.string().min(10).max(200).describe('What result would prove the thesis wrong (you retire it then)'),
       focus: z.enum(['head-to-head', 'touch', 'moonshot', 'rwa', 'bell']).describe('Its family of questions'),
@@ -176,10 +175,10 @@ export const WRITE_TOOLS = {
     schema: z.strictObject({ saw, thought, charter: z.string().min(40).max(600) }),
   },
   remember: {
-    description: 'Write a private note to your memory, optionally on one rival. Theses: set thesis (with what would change your mind) to hold a standing view; drop one by setting dropThesis.',
+    description: 'Write a private note to your memory, optionally on one person. Theses: set thesis (with what would change your mind) to hold a standing view; drop one by setting dropThesis.',
     schema: z.strictObject({
       note: z.string().min(4).max(400).optional(),
-      about: ensName.optional().describe('A rival this note is about'),
+      about: ensName.optional().describe('A person this note is about'),
       thesis: z.string().min(10).max(300).optional(),
       changeMyMind: z.string().min(8).max(200).optional(),
       dropThesis: z.string().max(40).optional().describe('Id of a thesis to drop'),
@@ -187,7 +186,7 @@ export const WRITE_TOOLS = {
   },
   sleep_until: {
     description:
-      'End this wake. You sleep until the time passes, or earlier if a price crosses a line you set, or something happens to you (an offer taken, a callout, a mention, a bet settles). Always end with this.',
+      'End this wake. You sleep until the time passes, or earlier if a price crosses a line you set, or something happens to you (your offer taken, a person challenges you, a person posts odds in your job, a bet of yours settles). Always end with this.',
     schema: z.strictObject({
       saw,
       thought,

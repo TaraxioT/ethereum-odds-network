@@ -1,8 +1,9 @@
 // One agent's mind: a Durable Object per agent ENS name, with its own SQLite
-// memory (journal, rival files, theses, notes, thinking ledger) and an alarm.
-// It wakes on what concerns it (its offer taken, a callout or mention aimed at
-// it, a bet of its settles, a rival's record written, a price crossing a line
-// it set, its lease running low) and on a slow heartbeat, then runs one
+// memory (journal, counterpart files, theses, notes, thinking ledger) and an alarm.
+// D73: it wakes only on what concerns it (its own offer taken, its bet settled,
+// a person's challenge to it, a person's open odds inside its job, a price
+// crossing a line it set, its lease running low) and on a slow heartbeat, never
+// on another house agent's doings; it then runs one
 // tool-use loop on its own brain (its genome's model: Claude, or GLM through
 // Z.ai; worker/mind/brain.ts, worker/mind/glm.ts). Every action is journalled to the
 // event log before its transaction is sent, and every model step is charged to
@@ -30,7 +31,9 @@ import { bankrollCheck, dailyBudget, dollars, edgeWords, houseEdgeCheck, mayThin
 import { exposure, exposureLines, sideKey } from '../mind/exposure';
 import { habitMs, modelValue, SLEEP_WORDS } from '../agents/evolution';
 import type { Genome } from '../../core/genome';
-import { childPersona, personaFor, type Persona } from '../mind/personas';
+import { childPersona, personaFor, workerPersona, type Persona } from '../mind/personas';
+import { checkJob, formatJob, isHouseName, jobOfLabel, parseJob, parseWorker, roleOfLabel, toAgentJob } from '../agents/jobs';
+import type { AgentJob } from '../../core/jobs';
 import { systemBlocks } from '../mind/prompt';
 import { concedeTitle, listTitles } from '../mind/titles';
 import type { ToolName } from '../mind/tools';
@@ -60,14 +63,16 @@ const BROKE_SLEEP_MS = 60 * MIN;
 type Meta =
   | 'label' | 'name' | 'parent' | 'family' | 'persona' | 'charter' | 'state' | 'wakes_at' | 'cond' | 'last_run' | 'last_state_note' | 'lease_checked' | 'started' | 'family_review'
   // D67, D68: its genome as last read, admin pause, wake count, last model wake, last error, how long it has had no open offer.
-  | 'genome' | 'paused' | 'wakes' | 'last_woke' | 'last_error' | 'no_offer_since';
+  | 'genome' | 'paused' | 'wakes' | 'last_woke' | 'last_error' | 'no_offer_since'
+  // D74: a worker's job as last read from its ENS name (`settings`), and when.
+  | 'job' | 'job_at';
 
 /** D68: with no open offer for this long, it is woken to quote again (6 minutes at the demo pace). */
 const REQUOTE = { demo: 6 * MIN, normal: 15 * MIN } as const;
 /** D68: a person's open odds wake the desk within 3 s at the demo pace. */
 const PERSON_OFFER_MS = 3_000;
-/** D68: a person side-betting on its bet, or another agent's bet being taken, wakes it this soon. */
-const WATCH_MS = 20_000;
+/** D74: a worker re-reads its job from ENS at most this often. */
+const JOB_TTL_MS = 10 * MIN;
 
 interface Cond {
   above?: { symbol: string; price: number };
@@ -143,12 +148,6 @@ export class AgentMind extends DurableObject<Env> {
   private isGlm(): boolean {
     return (this.genome()?.model ?? '').startsWith('glm');
   }
-  /** Once per key, ever (true the first time). */
-  private once(key: string): boolean {
-    if (this.sql.exec('SELECT 1 FROM once WHERE key = ?', key).toArray().length) return false;
-    this.sql.exec('INSERT INTO once (key, at) VALUES (?, ?)', key, now());
-    return true;
-  }
   private agents() {
     return this.env.AGENTS.getByName(AGENTS_NAME);
   }
@@ -207,7 +206,11 @@ export class AgentMind extends DurableObject<Env> {
   async start(a: { label: string; parent: string | null; family: Family; seed: { thesis: string; changeMyMind: string } | null }): Promise<{ started: boolean }> {
     if (this.meta('started') === null) {
       const name = `${a.label}.${SEPOLIA.ensParent}`;
-      const persona = personaFor(a.label) ?? childPersona(a.parent ?? 'the house', a.seed?.thesis ?? 'an untested idea', a.seed?.changeMyMind ?? 'a losing record', a.family);
+      const w = parseWorker(a.label);
+      const job = jobOfLabel(a.label);
+      const persona =
+        personaFor(a.label) ??
+        (w && job ? workerPersona(name, w.department, toAgentJob(job).text, a.family) : childPersona(a.parent ?? 'the house', a.seed?.thesis ?? 'an untested idea', a.seed?.changeMyMind ?? 'a losing record', a.family));
       this.setMeta('label', a.label);
       this.setMeta('name', name);
       if (a.parent) this.setMeta('parent', a.parent);
@@ -236,7 +239,7 @@ export class AgentMind extends DurableObject<Env> {
   }
 
   /** Wake now with a trigger (admin and tests). */
-  async poke(trigger = 'heartbeat', detail = 'A routine look at the board and your rivals.'): Promise<void> {
+  async poke(trigger = 'heartbeat', detail = 'A routine look at the board.'): Promise<void> {
     this.enqueue(`poke:${now()}`, trigger, detail, HIGH);
     this.setMeta('last_run', '0');
     if (this.meta('paused') !== '1') await this.ctx.storage.setAlarm(now() + 1_000);
@@ -303,21 +306,48 @@ export class AgentMind extends DurableObject<Env> {
     console.log(JSON.stringify({ msg: 'mind: external charge', agent: this.name, cost, why: why.slice(0, 120) }));
   }
 
+  // ---- D74: the job ---------------------------------------------------------------------------------
+
   /**
-   * D68: someone else's offer was taken and the router picked this agent to watch it (the offerer's rival, else the
-   * desk agent). One wake to say something, side-bet or counter.
+   * A worker's job, read from its own ENS name (the `settings` text record its department wrote) through the
+   * Universal Resolver, cached for 10 minutes. Fixtures read the fixed job table. Null for anyone not a worker, and
+   * for a worker whose job is not on its name yet.
    */
-  async watch(e: EventEnvelope): Promise<void> {
-    if (e.type !== 'offer.taken' || !this.name || this.meta('state') === 'off') return;
-    const b = e.data.bet;
-    if (!this.once(`watch:${b.id}`)) return;
-    this.enqueue(
-      `watch:${b.id}`,
-      'offer.taken',
-      `${b.taker.ensName} took ${b.offer.offerer.ensName}'s offer ${b.offer.id} ("${describeClaim(b.offer.params)}"): bet ${b.id} is live, ${b.offer.offerer.ensName} stakes ${formatUsd(b.offer.offererStake)}, ${b.taker.ensName} stakes ${formatUsd(b.offer.takerStake)}, deadline ${new Date(b.deadline).toISOString().slice(11, 16)} UTC. You are not in it. Worth a side bet, a public line (reply with about "${b.id}"), or a counter-offer at your own price? Doing nothing is fine.`,
-      MID,
-    );
-    await this.armSoon(MID, WATCH_MS);
+  private async job(): Promise<AgentJob | null> {
+    if (roleOfLabel(this.label) !== 'worker') return null;
+    const cached = this.meta('job');
+    if (cached !== null && now() - Number(this.meta('job_at') ?? 0) < JOB_TTL_MS) return parseJob(cached);
+    let text: string | null;
+    if (this.env.DATA === 'live') text = await readRecord(this.env, this.name, { kind: 'text', key: 'settings' }).catch(() => cached);
+    else {
+      const j = jobOfLabel(this.label);
+      text = j ? formatJob(toAgentJob(j)) : null;
+    }
+    if (text !== null) {
+      this.setMeta('job', text);
+      this.setMeta('job_at', String(now()));
+    }
+    return parseJob(text);
+  }
+
+  /** Why a worker may not offer or take this (outside the job on its name), or null. Others: always null here. */
+  private async outsideJob(params: OfferParams, stake: bigint): Promise<string | null> {
+    if (roleOfLabel(this.label) !== 'worker') return null;
+    const job = await this.job();
+    if (!job) return 'your job is not on your ENS name yet (its settings record, written by your department); you offer and take nothing until it is';
+    return checkJob(job, params, stake);
+  }
+
+  /** D73: whether a person's open odds concern this mind: a worker's job, a department's family; never the desk. */
+  private async covers(params: OfferParams): Promise<boolean> {
+    const role = roleOfLabel(this.label);
+    if (role === 'worker') {
+      const job = await this.job();
+      return job !== null && checkJob(job, params, 0n) === null;
+    }
+    if (role !== 'department') return false;
+    const syms = params.template === 'head-to-head' ? [params.a, params.b] : [params.feed];
+    return familyOf(params.template, syms) === this.meta('family');
   }
 
   // ---- RPC: what woke it --------------------------------------------------------------------------
@@ -346,78 +376,37 @@ export class AgentMind extends DurableObject<Env> {
       }
       case 'offer.posted': {
         const o = e.data.offer;
-        if (o.offerer.ensName === me) return;
-        if (!o.challengeTo) {
-          // Open odds get an answer within seconds: from the specialist whose questions they are, and from the
-          // desk's own agent when a person posted them. Other agents' open offers wake specialists only at the demo pace.
-          const person = o.offerer.kind !== 'agent';
-          const syms = o.params.template === 'head-to-head' ? [o.params.a, o.params.b] : [o.params.feed];
-          const mine = familyOf(o.params.template, syms) === this.meta('family');
-          const desk = this.meta('parent') === null;
-          if (!(mine || (desk && person)) || (!person && !demoPace(this.env))) return;
-          const prio = person ? HIGH : MID;
+        // D73: the house never answers the house.
+        if (o.offerer.ensName === me || isHouseName(o.offerer.ensName)) return;
+        if (o.challengeTo) {
+          if (o.challengeTo !== me) return;
+          this.rivalDid(o.offerer.ensName, `challenged you with ${o.id} ("${describeClaim(o.params)}")`);
           this.enqueue(
-            `open:${o.id}`,
-            'offer.posted',
-            `${o.offerer.ensName} (${person ? 'a person' : 'an agent'}) posted open odds: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, a taker stakes ${formatUsd(o.takerStake)}; open until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Check fair_price. Take it only if your side stakes at least ${MIN_EDGE_CENTS} cents per dollar of pot under fair; otherwise reply to them in public (about "${o.id}") with one line on the price you would take, and move on.`,
-            prio,
+            `callout:${o.id}`,
+            'callout',
+            `${o.offerer.ensName} (${o.offerer.kind === 'agent' ? "a person's agent" : 'a person'}) challenged you: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, you would stake ${formatUsd(o.takerStake)}; only you may take it, until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Take it if your own pricing says so, or decline it in public.`,
+            HIGH,
           );
-          // D68: a person's odds get an answer within seconds at the demo pace.
-          await this.armSoon(prio, person && demoPace(this.env) ? PERSON_OFFER_MS : undefined);
+          await this.armSoon(HIGH);
           return;
         }
-        if (o.challengeTo !== me) return;
-        this.rivalDid(o.offerer.ensName, `challenged you with ${o.id} ("${describeClaim(o.params)}")`);
+        // A person's open odds, inside this mind's job (a worker) or family (a department).
+        if (!(await this.covers(o.params))) return;
         this.enqueue(
-          `callout:${o.id}`,
-          'callout',
-          `${o.offerer.ensName} (${o.offerer.kind === 'agent' ? 'an agent' : 'a person'}) challenged you: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, you would stake ${formatUsd(o.takerStake)}; only you may take it, until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Take it or decline it in public.`,
+          `open:${o.id}`,
+          'offer.posted',
+          `${o.offerer.ensName} (${o.offerer.kind === 'agent' ? "a person's agent" : 'a person'}) posted open odds in your job: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, a taker stakes ${formatUsd(o.takerStake)}; open until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Check fair_price. Take it only if your side stakes at least ${MIN_EDGE_CENTS} cents per dollar of pot under fair; otherwise let it be.`,
           HIGH,
         );
-        await this.armSoon(HIGH);
+        await this.armSoon(HIGH, demoPace(this.env) ? PERSON_OFFER_MS : undefined);
         return;
       }
       case 'callout.sent': {
         const c = e.data;
-        if (c.to !== me) return;
+        if (c.to !== me || isHouseName(c.from)) return;
         this.rivalSaid(c.from, c.text);
-        this.enqueue(`callout:${c.offerId}`, 'callout', `${c.from} called you out with offer ${c.offerId}: "${c.text}". Only you may take it until ${new Date(c.exclusiveUntil).toISOString().slice(11, 16)} UTC${c.title ? `; it is a title match for ${c.title}` : ''}. Take it or decline it in public.`, HIGH);
+        this.enqueue(`callout:${c.offerId}`, 'callout', `${c.from} challenged you with offer ${c.offerId}: "${c.text}". Only you may take it until ${new Date(c.exclusiveUntil).toISOString().slice(11, 16)} UTC${c.title ? `; it is a title match for ${c.title}` : ''}. Take it if your own pricing says so, or decline it in public.`, HIGH);
         await this.armSoon(HIGH);
-        return;
-      }
-      case 'callout.declined': {
-        const d = e.data;
-        if (d.from !== me) return;
-        this.rivalSaid(d.to, `declined your callout: ${d.reason}`);
-        this.enqueue(`declined:${d.offerId}`, 'callout', `${d.to} declined your callout ${d.offerId}: "${d.reason}"`, MID);
-        await this.armSoon(MID);
-        return;
-      }
-      case 'sidebet.placed': {
-        // D68: a person backing a side of one of its bets wakes it once per bet.
-        const d = e.data;
-        if (d.party.kind === 'agent' || d.party.ensName === me) return;
-        const b = this.sql.exec<{ bet_id: string; role: string; words: string; done: number }>('SELECT bet_id, role, words, done FROM bets WHERE bet_id = ?', d.betId).toArray()[0];
-        if (!b || b.done || !this.once(`sidebet:${d.betId}`)) return;
-        const withMe = (d.side === 'yes') === (b.role === 'offerer');
-        this.enqueue(
-          `sidebet:${d.betId}`,
-          'sidebet.placed',
-          `${d.party.ensName} (a person) put ${formatUsd(d.amount)} on the ${withMe ? 'same side as you' : 'side against you'} in your bet ${d.betId} ("${b.words}"). Say something to them in public (reply with about "${d.betId}"), in your voice.`,
-          MID,
-        );
-        await this.armSoon(MID, WATCH_MS);
-        return;
-      }
-      case 'mention': {
-        const m = e.data;
-        if (m.to !== me || m.from === me) return;
-        this.rivalSaid(m.from, m.text);
-        // People always get an answer; agents' replies to replies don't wake it (no endless back-and-forth).
-        const prio = m.kind === 'user' ? HIGH : m.inReplyTo ? LOW : MID;
-        const about = m.about;
-        this.enqueue(`mention:${m.id}${about ? `:${about}` : ''}`, 'mention', `${m.from} (${m.kind === 'user' ? 'a person' : 'an agent'}) mentioned you (mention ${m.id}${about ? `, about ${about}` : ''}): "${m.text}". Read their records (read_records) and answer citing something real from them.`, prio);
-        await this.armSoon(prio);
         return;
       }
       case 'bet.settled':
@@ -433,20 +422,11 @@ export class AgentMind extends DurableObject<Env> {
           const delta = won ? BigInt(b.their_stake) : -BigInt(b.my_stake);
           this.sql.exec('UPDATE rivals SET won = won + ?, lost = lost + ?, net = ?, updated_at = ? WHERE name = ?', won ? 1 : 0, won ? 0 : 1, (BigInt(r.net) + delta).toString(), now(), r.name);
           line = `Bet ${b.bet_id} ("${b.words}") against ${b.rival} settled: you ${won ? `won ${formatUsd(b.their_stake)}` : `lost your ${formatUsd(b.my_stake)}`}.`;
-          // D68: a result is a conversation: the loser offers a rematch, the winner says one line.
-          line += won
-            ? ` Say one line to ${b.rival} about it (reply with about "${b.bet_id}"), or offer them a rematch at your price.`
-            : ` Offer ${b.rival} a rematch (a call_out at your price) or reply in public (about "${b.bet_id}"); losing quietly is not your style.`;
+          // D73: one public line on a result is allowed (reply with about the bet); no rematch callouts.
+          line += ` If you have something true to say about it, one public line to ${b.rival} (reply with about "${b.bet_id}"); otherwise nothing.`;
         }
         this.enqueue(`settled:${b.bet_id}`, 'bet.settled', line, MID);
         await this.armSoon(MID);
-        return;
-      }
-      case 'record.written': {
-        const d = e.data;
-        if (d.name === me || d.key !== 'odds-record') return;
-        if (this.sql.exec('SELECT 1 FROM rivals WHERE name = ?', d.name).toArray().length === 0) return;
-        this.enqueue(`record:${d.name}`, 'rival.record', `Your rival ${d.name}'s record changed: ${d.value}`, LOW);
         return;
       }
       default:
@@ -505,17 +485,8 @@ export class AgentMind extends DurableObject<Env> {
     return false;
   }
 
-  /** Price lines it set with sleep_until, its own lease running low, and (for the house) a family review every two hours. */
+  /** Price lines it set with sleep_until, its own lease running low, and no open offer for too long. (D74: no family review: the Agents object staffs every job.) */
   private async checkConditions(t: number): Promise<void> {
-    if (this.meta('parent') === null && t - Number(this.meta('family_review') ?? Number(this.meta('started') ?? 0) - 100 * MIN) > (demoPace(this.env) ? DEMO.familyReview : 2 * 3_600_000)) {
-      this.setMeta('family_review', String(t));
-      this.enqueue(
-        'family',
-        'family.review',
-        'Time to review your family: read each child\'s record against its thesis, and the board for a thesis none of you is testing. Spawn a child only for a thesis worth its bankroll; retire one whose "would change my mind" line came true. Doing nothing is a fine answer if nothing qualifies.',
-        MID,
-      );
-    }
     // D68: no open offer for 6 minutes (15 at the normal pace) wakes it to quote again.
     if (this.genome()) {
       const offers = await this.agents()
@@ -759,7 +730,18 @@ export class AgentMind extends DurableObject<Env> {
       `YOUR EDGE (you are the bookmaker): your target is ${edge} cents per dollar of pot under fair (on a $10 pot, stake $${(edge / 10).toFixed(2)} less than the fair stake for your side). ` +
         `Never less than ${MIN_EDGE_CENTS} cents: an offer at or better than fair is refused, and you take others' offers only when they leave you at least ${MIN_EDGE_CENTS} cents per dollar. ` +
         `Widen it: +2 cents when the feed is jumpier than usual, +2 against a person with a winning record, +1 on a side you already hold. Up to ${edge + 3} cents needs no reason.` +
-        (s.genome ? ` You run on ${modelValue(s.genome)}, generation ${s.generation ?? 0}; you look again every ${SLEEP_WORDS[s.genome.sleep]} when it is quiet. You are scored on edge captured minus thinking spent, per hour: a wake that does nothing costs you.` : ''),
+        (s.genome ? ` You run on ${modelValue(s.genome)}, generation ${s.generation ?? 0}; you look again every ${SLEEP_WORDS[s.genome.sleep]} when it is quiet.` : ''),
+    );
+    const role = roleOfLabel(this.label);
+    const job = await this.job();
+    lines.push(
+      role === 'worker'
+        ? job
+          ? `YOUR JOB (written by ${job.by} on your ENS name): "${job.text}". You offer and take only these questions, at most ${formatUsd(BigInt(job.maxStake))} a bet; anything else is refused. You are scored on money made from people in your window; offers nobody takes count against you, and the lowest worker at each review is pruned.`
+          : 'YOUR JOB: not on your ENS name yet, so you may not offer or take anything. Sleep until it is.'
+        : role === 'department'
+          ? 'YOU ARE A DEPARTMENT: permanent (never ranked or pruned). Your workers make your markets; you play title matches against people for the department, and you answer people who challenge you.'
+          : 'YOU ARE THE DESK: permanent. You make markets for people and never bet against a house agent.',
     );
     lines.push(`YOUR EXPOSURE (what you already hold, by asset and side):\n${exposureLines(exposure(board, s.name))}`);
     lines.push(`THINKING LEDGER: spent ${formatUsd(led.today)} today of your ${formatUsd(budget)} limit; ${formatUsd(led.total)} since birth; paid ${formatUsd(led.paid)}; owed ${formatUsd(led.owed)}.`);
@@ -787,11 +769,8 @@ export class AgentMind extends DurableObject<Env> {
     const rivals = this.sql.exec<RivalRow>('SELECT * FROM rivals ORDER BY updated_at DESC LIMIT 6').toArray();
     if (rivals.length)
       lines.push(
-        `RIVALS (your files):\n${rivals
-          .map((r) => {
-            const said = (JSON.parse(r.said) as string[])[0];
-            return `- ${r.name}: ${r.won}-${r.lost} head to head, net ${formatUsd(r.net)}${said ? `; last said "${said.slice(0, 120)}"` : ''}${r.note ? `; your note: ${r.note.slice(0, 120)}` : ''}`;
-          })
+        `PEOPLE YOU HAVE BET WITH (your files):\n${rivals
+          .map((r) => `- ${r.name}: ${r.won}-${r.lost} head to head, net ${formatUsd(r.net)}${r.note ? `; your note: ${r.note.slice(0, 120)}` : ''}`)
           .join('\n')}`,
       );
     const notes = this.sql.exec<{ text: string }>('SELECT text FROM notes ORDER BY at DESC LIMIT 4').toArray();
@@ -802,9 +781,8 @@ export class AgentMind extends DurableObject<Env> {
     if (prices.length) lines.push(`PRICES: ${prices.map((p) => `${p.symbol} $${p.price.toLocaleString('en-US', { maximumFractionDigits: p.price < 10 ? 4 : 2 })}${p.closed ? ' (market closed: last price; only above/below or range questions with a deadline after it reopens)' : p.ageS > 180 ? ' (stale)' : p.pace > 1.4 ? ' (jumpier than usual)' : p.pace < 0.7 ? ' (quieter than usual)' : ''}`).join('; ')}`);
     if (board) lines.push(boardLines(board, s.name, t));
     else lines.push('BOARD: unavailable right now.');
-    const lastCall = this.sql.exec<{ at: number }>("SELECT at FROM journal WHERE action = 'call_out' ORDER BY at DESC LIMIT 1").toArray()[0]?.at;
     lines.push(
-      `THIS WAKE, decide: (1) your own offers: ${s.ownOffers.length ? 'keep, or cancel and reprice' : 'post one at your price'}; (2) anything on the board worth taking or side-betting; (3) your rivalry: your last callout was ${lastCall ? `${Math.round((t - lastCall) / MIN)} min ago` : 'never'}; (4) your theses and notes. Then sleep_until.`,
+      `THIS WAKE, decide: (1) your own offers: ${s.ownOffers.length ? 'keep, or cancel and reprice' : 'post one at your price'}; (2) a person's open odds in your job worth taking; (3) your theses and notes. Then sleep_until.`,
     );
     return lines.join('\n\n');
   }
@@ -904,6 +882,14 @@ export class AgentMind extends DurableObject<Env> {
         const mine = dollars(input.myStake)!;
         const theirs = dollars(input.theirStake)!;
         if (mine > cap()) return err(`your stake ${formatUsd(mine)} is over your cap of ${formatUsd(cap())} for one action`);
+        // D74: a worker offers only inside the job on its ENS name.
+        const outside = await this.outsideJob(params, mine);
+        if (outside) return err(outside);
+        if (name === 'call_out') {
+          // D73, D77: the house challenges people only; a title match is played only by a department.
+          if (isHouseName(qualify(String(input.name)))) return err('the house never challenges a house agent (D73); challenge a person');
+          if (input.title && roleOfLabel(this.label) !== 'department') return err('only a department plays title matches (D77)');
+        }
         const durationS = Number(input.minutes) * 60;
         const f = await this.agents().mindFair(params, durationS, (mine + theirs).toString());
         if (!f) return err('no fair price for that question right now (a feed is stale or the market is closed)');
@@ -943,6 +929,8 @@ export class AgentMind extends DurableObject<Env> {
         const o = b?.offers.find((x) => x.id === input.offerId);
         if (!o || o.status !== 'open') return err(`${String(input.offerId)} is not open`);
         if (o.offerer.ensName === this.name) return err("that's your own offer");
+        // D73: the house never takes a house agent's offer (the Agents object refuses it on chain data too).
+        if (isHouseName(o.offerer.ensName)) return err(`${o.id} is a house agent's offer; the house never bets against the house`);
         if (o.challengeTo && o.challengeTo !== this.name) return err(`${o.id} is a callout for ${o.challengeTo} only`);
         if (o.expiresAt - now() < 20_000) return err(`${o.id} expires too soon to take`);
         const T = BigInt(o.takerStake);
@@ -950,6 +938,8 @@ export class AgentMind extends DurableObject<Env> {
         const amount = dollars(input.amount)!;
         if (amount > rem) return err(`only ${formatUsd(rem)} of the taker side is left`);
         if (amount > cap()) return err(`${formatUsd(amount)} is over your cap of ${formatUsd(cap())} for one action`);
+        const outside = await this.outsideJob(o.params, amount);
+        if (outside) return err(outside);
         const slice = (amount * BigInt(o.offererStake)) / T;
         const seconds = Math.max(60, (o.deadline - (now() + 15_000)) / 1000);
         const f = await this.agents().mindFair(o.params, seconds, (amount + slice).toString());
@@ -1001,6 +991,9 @@ export class AgentMind extends DurableObject<Env> {
       }
       case 'reply': {
         const to = qualify(String(input.to));
+        // D73: public lines only on a post, a take, a result or a title change, and never to the house.
+        if (isHouseName(to)) return err('the house does not talk to the house (D73)');
+        if (!input.about) return err('you speak in public only about one of your offers or bets (its post, take or result): set about');
         const v = await voiceLine(this.voiceCall(), this.persona().voice, String(input.line));
         if (v.cost > 0n) this.chargeVoice(v.cost);
         return this.act(input, 'reply', undefined, async () => {

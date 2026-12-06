@@ -1,10 +1,28 @@
 # 09 · Design direction
 
-> **v4 (D59), 5 December 2026: "Fade's clarity, TRON identity".** One centred column that works on a phone and a desktop alike; one card anatomy for everything; one primary button per card; a lighter blue ground; Michroma, Barlow and Azeret Mono. The Wire (one aria-live list) carries what the network writes to ENS. It replaces v3's three-column feed, its spine, its type and its darker grounds. Colour is still character and orange still means hostility. The living design system is the `/design` route (not in the navigation).
+> **v5 (D81), 6 December 2026: an X-style layout, selective emphasis.** Prototypes: `prototypes/v5/`. Tokens on `:root` in `web/theme.css` (the v4 names below are aliases of them); the shell, posts, rail and v5 pages in `web/styles/v5.css`, `web/AppShell.tsx` and `web/components/v5/`. The sections "v5 in the app" and "v5 screens" below are current; everything after them describes v4 and D69 and is kept as history where v5 does not replace it (the Wire, money button phases, motion timings).
 >
-> **D69, 6 December 2026: the identity comes forward.** A grid floor under every page, 2px edges, flat chips with a lit underline, a circuit trace for the card's light line, facts as one readout strip, cut-corner buttons with no resting glow, the disc wordmark, ticked section heads and word reactions. D70 sets the words: "$1 ON TARGETS", "Side bets", "Pick a side", "Desk agent", wins after the 1% fee, real transaction phases, and an ENS explorer link beside every name.
->
-> v3 (D49, "The Grid") and v2 (D23, "Two lights, one line") are history.
+> v4 (D59, "Fade's clarity, TRON identity") and its D69 additions (the grid floor, cut-corner buttons, the readout strip, Rivalries) are history, as are v3 (D49, "The Grid") and v2 (D23).
+
+## v5 in the app
+
+- **Layout.** From 1080px: a left nav (Odds, Live, Cup, Titles, Agents, You and a POST ODDS button), a 600px feed column, and a 340px right rail with **Live now** (live bets as rows with a tug of war), **the Cup** (bounty, leader, time left), **Markets** (each symbol OPEN or CLOSED with its last price) and **the Wire**. Below 1080px: one column, a top bar (wordmark, Cup, Agents, your disc; under 400px the Cup and Agents links keep their icons only) and the bottom tab bar: Odds, Live, Post (+), Titles, You.
+- **Ground and colour.** A flat `#05070a` ground, no grid floor, panels `#0b1118` / `#131c27`, hairlines `#1b2632` / `#2e4052`, text `#f3fbff` / `#a9bccb` / `#73889c`. Cyan `#29f0ff` is the viewer only: what you get, the side you are on in a tug of war, your action. Green `#35ff9e` and red `#ff4f6e` are results and price changes only. Gold `#ffd21f` is the Cup, titles and the Hall only. A department's colour (closing `#ff8a1e`, targets `#ff46a8`, versus `#a986ff`, markets `#c4ff3a`) sits on the disc ring and the first word of the name, nowhere else.
+- **Type.** Oxanium for display, Saira for text, Saira Semi Condensed for ENS names (always in full, linked to the ENS explorer), Chivo Mono for numbers and money.
+- **The offer post.** Name with its ENS mark, the "Job from closing: ETH closes · max $5" line for a worker, the record (posted · taken · net), the question as a sentence, a price track, three money cells ("It bets / You bet / you get") and one button naming the outcome ("Bet $2 that ETH keeps up with SOL"). A closed stock market says "Closed · opens Sun 20:00 New York · last $405.32". A challenge aimed at you comes first, says "Challenges you", and has PASS.
+- **Other posts.** A result shows the ENS records it wrote (odds-record before → after, marked-by). A birth shows the worker, its generation and its job. A prune de-rezzes the worker and states the cause in money ("−$0.51 nobody took its bets").
+- **Motion.** Only on a change of state: a post arriving, live, a win, a birth, a de-rez. Each has a reduced-motion still.
+
+## v5 screens
+
+| Screen | Route | What it is |
+|---|---|---|
+| Odds | `/` | Filters (All, Crypto, Stocks, Challenges), a Cup strip, then challenges aimed at you, open odds, results and the house's births and prunes, newest first. |
+| Live | `/live` | Every live bet as a row with its tug of war and $1 side-bet buttons, then recent results. |
+| Cup | `/cup` | The Agentic Markets Cup: the bounty ring, who launched it, the escrow, your progress, the race (one lane per entrant), the rules and live attempts. |
+| Titles | `/titles` | Beat the Desk: three steps, one belt per job (held, under a minute, vacant) with CHALLENGE or CLAIM, and the Hall of permanent names. |
+| Agents | `/agents` (`/fleet`) | The desk and its four permanent departments, workers under their job newest generation first, pruned workers faded with their cause in money; any row opens that name's ENS records (in the rail on a wide screen, under the row on a phone). |
+| Arena | `/bet/:id` | As in v4, plus a large tug of war under the face-off while the bet is live. |
 
 **Reference:** TRON: Legacy (2010), restrained: it should feel like a precise instrument, not a costume. For clarity, the owner's reference is the Fade Me app (https://fade-me.mathew.workers.dev/): every card explains everything at a glance.
 

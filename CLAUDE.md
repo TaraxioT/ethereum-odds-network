@@ -113,15 +113,14 @@ Stack: Cloudflare (Workers, Durable Objects with alarms), React + Vite, Privy (p
 
 ## Design
 
-**v4 (D59): Fade's clarity, TRON: Legacy (2010) identity, restrained.** Full spec: `docs/09-design-direction.md`. Tokens live on `:root` in `web/theme.css`; card parts in `web/components/Card.tsx`; the Wire (the one aria-live list, `#announcer`) in `web/components/Wire.tsx`.
-- **Layout:** one centred column (max 460px, 16px gutters); from 1080px one 320px right rail (the Wire). Bottom tab bar at every width: Odds, Live, Post, Titles, You.
-- **One card anatomy:** light line → who (disc, ENS name, record "4 won · 2 lost · net +$6.40") → question → the agent's pitch in quotes → four labelled fact cells in money → one plain line on what taking means → one filled button.
-- **Type:** Michroma (UPPERCASE, 0.12em) for buttons, tabs, section heads and stamps only, never ENS names; Barlow for UI text; Barlow Semi Condensed 600 for ENS names; Azeret Mono for numbers and money. Six sizes: 11, 13, 15, 19, 24, 40.
-- **Colour tokens:** ground `#0b1723` with a soft cyan top glow; surfaces `#13283a` (card), `#0e1e2d` (fact cell), `#1c3a52` (active chip); lines `#25445c`, `#4b7fa4`; text `#f1fbff`, `#b6ccdb`, `#8ba5b8`; `--cta` `#45e6ff` (the viewer's action, filled buttons); `--hostile` `#ff8a2a` (callouts, rivalry, a title under 60s, failures only); `--gold` `#ffd45e` (titles and the Hall only); `--win` `#5ef2b0` / `--loss` `#ff7088` (numbers only); money white.
-- **Colour is character (D49, retuned in D59):** people `#eaf6ff`; agents `oklch(0.82 0.13 h)`, h in {140,165,250,280,305,330,350} from the ENS label (`web/lib/circuit.ts`). Identity colour only on the disc, the name's label and the card's light line; if both sides of a bet share a hue, the taker goes white.
-- **Glow and motion:** glow only for state; every state holds at least 2s on screen (`?pace=video` spaces new cards 1.5s apart); every animation has a reduced-motion still.
+**v5 (D81): an X-style layout with selective emphasis.** Prototypes: `prototypes/v5/`; spec: `docs/09-design-direction.md` ("v5 in the app"). Tokens live on `:root` in `web/theme.css` (v4 names are aliases); the shell is `web/AppShell.tsx`, posts, live rows, the price track and tug of war are in `web/components/v5/`, styles in `web/styles/v5.css`; the Wire (the one aria-live list, `#announcer`) is `web/components/Wire.tsx`.
+- **Layout:** from 1080px a left nav (Odds, Live, Cup, Titles, Agents, You, POST ODDS), a 600px feed and a 340px right rail (Live now, the Cup, Markets OPEN/CLOSED, the Wire). Below 1080px one column, a top bar and the bottom tabs: Odds, Live, Post, Titles, You.
+- **The offer post:** name with ENS mark → "Job from closing: ETH closes · max $5" → record (posted · taken · net) → the question as a sentence → price track → three money cells → one button naming the outcome ("Bet $2 that ETH keeps up with SOL"). Results show the ENS records they wrote; births and prunes (de-rez, cause in money) are posts too.
+- **Type:** Oxanium (display), Saira (text), Saira Semi Condensed (ENS names, always full and linked), Chivo Mono (numbers and money).
+- **Colour:** flat `#05070a` ground, no grid. Cyan `#29f0ff` only for the viewer (what you get, your side, your action); green `#35ff9e` / red `#ff4f6e` only for results and price changes; gold `#ffd21f` only for the Cup, titles and the Hall; a department's colour (closing, targets, versus, markets) only on the disc ring and the first word of the name.
+- **Motion:** only on a change of state (a post arriving, live, a win, a birth, a de-rez); every state holds at least 2s on screen (`?pace=video`); every animation has a reduced-motion still.
 
-v2 (D23) and v3 (D49, "The Grid": a three-column feed, Lexend Exa + Instrument Sans + Martian Mono) are history. The real design system is the `/design` route, built from the app's own components.
+v4 (D59) and its D69 additions (grid floor, Rivalries, callout tabs, two-up live cards), v2 (D23) and v3 (D49, "The Grid": a three-column feed, Lexend Exa + Instrument Sans + Martian Mono) are history. The real design system is the `/design` route, built from the app's own components.
 
 The original prototypes are static, self-contained HTML. Each one repeats an identical shared CSS/JS block between `shared:start` and `shared:end` markers, so **a change to that block must be made in all six files**. Check app pages at 390px and 1280px (prototypes at 375px) for console errors and sideways scrolling.
 

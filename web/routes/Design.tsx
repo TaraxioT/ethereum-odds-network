@@ -109,7 +109,7 @@ export function DesignPage() {
           ))}
         </ul>
         <p className="card-note">
-          Cyan is the viewer only; other people and the desk are white. The four departments sit one tier dimmer, about oklch(0.74 0.14 h) at 50°, 335°, 300° and 265°: hues that no
+          Cyan is the viewer only; other people and the desk are white. The four departments sit one tier dimmer, about oklch(0.80 0.14 h) at 50°, 335°, 300° and 265°: hues that no
           meaning colour (cyan, green, red, gold) uses.
         </p>
       </section>

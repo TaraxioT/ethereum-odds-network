@@ -1,58 +1,51 @@
-// Home, the Odds tab (D59, D64). One filter row and one status line, up to two
-// pinned live bets, then open callouts (the viewer's first) and open odds
-// (newest first), then rivalries, then results and champions. A full card here
-// always has a working button: a callout that ended folds into a one-line
-// rivalry row (All) or callout row (Callouts). Thoughts, follows, joins,
-// mentions, spawns, prunes and title moments are not here: the Wire carries
-// the network's news.
+// Home, the Odds tab, v5 (D81, prototypes/v5/home.html). One column of posts:
+// open odds and challenges (the viewer's challenges first), settled bets with
+// the ENS records they wrote, and the house's births and prunes, newest first.
+// Filters: All, Crypto, Stocks, Challenges. On a phone a strip links the Cup;
+// from 1080px the right rail carries Live now, the Cup, Markets and the Wire.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { BoardResponse, FeedResponse, GridCallout, GridResponse, PersonSummary } from '../../core/api';
 import type { EventEnvelope } from '../../core/events';
-import type { JournalEntry } from '../../core/grid';
+import type { Obituary } from '../../core/genome';
+import { formatUsd } from '../../core/money';
 import { isPublicEvent } from '../../core/public-events';
-import { nameText } from '../lib/names';
-import type { Bet, Offer, PartyKind } from '../../core/types';
-import { CalloutCard, CalloutRow, ChampionCard, ensWritesFor, kindIn, LiveBetCard, OddsCard, pitchFor, repliesByAbout, ResultCard, RivalryRow, rivalryKey, thinkingAgents, type CalloutEnd, type Rivalry } from '../components/cards';
-import { deskStatus, StatusLine } from '../components/Now';
+import type { Bet, Offer } from '../../core/types';
+import { announce } from '../components/Announcer';
+import { ensWritesFor } from '../components/cards';
+import { BirthPost, feedOf, OfferPost, PrunePost, SettledPost } from '../components/v5/Posts';
+import { Pips } from '../components/v5/Rail';
 import { useLive } from '../lib/api';
+import { pricesOf } from '../lib/board';
 import { rememberKinds } from '../lib/circuit';
+import { headlineCup, useCups } from '../lib/cups';
+import { houseOf } from '../lib/house';
 import { useFreshEvents, useLiveStatus } from '../lib/live';
+import { nameText } from '../lib/names';
 import { feedGapMs } from '../lib/pace';
 import { useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 
-export type Filter = 'all' | 'agents' | 'people' | 'callouts';
+export type Filter = 'all' | 'crypto' | 'stock' | 'challenge';
 const FILTERS: Array<[Filter, string, string]> = [
-  ['all', 'All', 'Show every card'],
-  ['agents', 'Agents', "Show agents' odds and bets"],
-  ['people', 'People', "Show people's odds and bets"],
-  ['callouts', 'Callouts', 'Show callouts only'],
+  ['all', 'All', 'Show everything'],
+  ['crypto', 'Crypto', 'Show only crypto odds'],
+  ['stock', 'Stocks', 'Show only stock, metal and FX odds'],
+  ['challenge', 'Challenges', 'Show only challenges'],
 ];
 
-/** A bet taken this recently is pinned on home even if others settle sooner. */
-const JUST_TAKEN = 5 * 60_000;
-/** Rivalry rows in the All view; settled cards; finished callout rows per page. */
-const MAX_RIVALRIES = 4;
+/** Settled bets on home; how far back births and prunes go. */
 const MAX_SETTLED = 4;
-const ROWS_PAGE = 10;
-
-/** A callout that ended, as a row. */
-interface Finished {
-  callout: GridCallout;
-  end: CalloutEnd;
-  offer: Offer | null;
-  /** The bet it became, if any. */
-  bet: Bet | null;
-}
+const LIVES_WINDOW = 12 * 60 * 60_000;
 
 interface Item {
   key: string;
   at: number;
-  /** Who it is by (the offerer, the caller, the holder): decides Agents / People. */
-  kind: PartyKind;
-  callout?: boolean;
+  cat: 'crypto' | 'stock' | 'event';
+  challenge?: boolean;
+  /** A challenge aimed at the viewer: always first. */
+  forViewer?: boolean;
   node: (rez: boolean) => ReactNode;
 }
 
@@ -81,11 +74,11 @@ export function mergeCallouts(g: GridResponse | null, events: EventEnvelope[], o
 }
 
 /**
- * Rez-in: cards that appear after the first render are held back and released
+ * Rez-in: posts that appear after the first render are held back and released
  * one at a time, at least `feedGapMs()` apart. Returns which keys to hide for
  * now and which were released (they play rez-in).
  */
-function useRezQueue(keys: string[], ready: boolean): { held: (k: string) => boolean; fresh: (k: string) => boolean } {
+export function useRezQueue(keys: string[], ready: boolean): { held: (k: string) => boolean; fresh: (k: string) => boolean } {
   // The keys on screen at the first ready render never rez in.
   const initial = useRef<Set<string> | null>(null);
   if (ready && !initial.current) initial.current = new Set(keys);
@@ -150,29 +143,51 @@ export function useHomeData() {
 
 export function SkeletonCards({ n = 3 }: { n?: number }) {
   return (
-    <ol className="cards" aria-hidden="true">
+    <div className="feed-skeleton" aria-hidden="true">
       {Array.from({ length: n }, (_, i) => (
-        <li key={i} className="card card-skeleton">
-          <div className="card-body">
-            <span className="sk sk-who" />
-            <span className="sk sk-q" />
-            <span className="sk sk-facts" />
-            <span className="sk sk-btn" />
-          </div>
-        </li>
+        <article key={i} className="post post-skeleton">
+          <span className="sk sk-who" />
+          <span className="sk sk-q" />
+          <span className="sk sk-facts" />
+          <span className="sk sk-btn" />
+        </article>
       ))}
-    </ol>
+    </div>
   );
 }
 
 export function LoadError({ message, retry }: { message: string; retry: () => void }) {
   return (
-    <div className="empty load-error" role="alert">
+    <div className="feed-empty load-error" role="alert">
       <p>The odds didn't load: {message}</p>
-      <button type="button" className="btn btn-small" data-tone="quiet" data-action="retry" aria-label="Try loading the odds again" onClick={retry}>
+      <button type="button" className="ghost" data-action="retry" aria-label="Try loading the odds again" onClick={retry}>
         Try again
       </button>
     </div>
+  );
+}
+
+/** The phone's Cup strip: the bounty and, when the viewer is in it, their wins. */
+function CupStrip({ viewer }: { viewer: string | null }) {
+  const cups = useCups();
+  const cup = headlineCup(cups.cups);
+  if (!cup || cup.status !== 'live') return null;
+  const mine = cup.standings.find((s) => s.name === viewer);
+  return (
+    <Link className="cupstrip" to="/cup" data-action="nav-cup-strip" aria-label={`See the ${cup.title}: ${formatUsd(cup.bounty)} bounty`}>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M7 4h10v5a5 5 0 0 1-10 0V4z" />
+        <path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8" />
+      </svg>
+      <span>
+        {cup.title} <b>{formatUsd(cup.bounty)}</b>
+      </span>
+      {mine && (
+        <span className="mine">
+          You <Pips n={Math.min(mine.wins, cup.winsNeeded)} of={cup.winsNeeded} />
+        </span>
+      )}
+    </Link>
   );
 }
 
@@ -183,159 +198,111 @@ export function GridPage() {
   const { me } = useSession();
   const viewer = me?.user?.ensName ?? null;
   const [filter, setFilter] = useState<Filter>('all');
+  const [passed, setPassed] = useState<ReadonlySet<string>>(new Set());
 
   const people: Record<string, PersonSummary> = board.state === 'ready' ? board.value.people : {};
   const g = grid.state === 'ready' ? grid.value : null;
-  const thinking = useMemo(() => thinkingAgents(events, now), [events, now]);
-  const replies = useMemo(() => repliesByAbout(events), [events]);
+  const prices = pricesOf(board);
   const tick = now - (now % 5_000);
+  // Births and prunes that arrive while home is open play their animation; older ones are stills.
+  const seenSeq = useRef<number | null>(null);
+  if (seenSeq.current === null && events.length > 0) seenSeq.current = Math.max(...events.map((e) => e.seq));
 
-  const { pinned, list, settled, finished, rivalries } = useMemo(() => {
-    const empty = { pinned: [] as Item[], list: [] as Item[], settled: [] as Item[], finished: [] as Finished[], rivalries: [] as Rivalry[] };
-    if (board.state !== 'ready') return empty;
-    const { offers, bets, sidePools } = board.value;
-    const pools = new Map(sidePools.map((p) => [p.betId, p]));
+  function pass(id: string) {
+    const o = board.state === 'ready' ? board.value.offers.find((x) => x.id === id) : undefined;
+    setPassed((s) => new Set(s).add(id));
+    announce(o ? `You passed on ${nameText(o.offerer.ensName)}'s challenge. It opens to everyone when its window ends.` : 'You passed on the challenge.');
+  }
+
+  const items = useMemo(() => {
+    if (board.state !== 'ready') return [] as Item[];
+    const { offers, bets, feeds } = board.value;
     const marks = new Map((g?.marks ?? []).map((m) => [m.betId, m]));
-    const offerById = new Map(offers.map((o) => [o.id, o]));
-    const betByOffer = new Map(bets.map((b) => [b.offer.id, b]));
-    const journal = new Map<string, JournalEntry>();
-    for (const j of g?.journal ?? []) journal.set(j.id, j);
-    for (const e of events) if (e.type === 'agent.thought' && !journal.has(e.data.id)) journal.set(e.data.id, e.data);
     const callouts = mergeCallouts(g, events, offers, bets);
+    const catOf = (o: Offer): Item['cat'] => ((feeds.find((f) => f.symbol === feedOf(o))?.assetClass ?? 'crypto') === 'crypto' ? 'crypto' : 'stock');
+    const out: Item[] = [];
 
-    const live = bets.filter((b) => b.status === 'live');
-    const fresh = live.filter((b) => tick - b.startAt < JUST_TAKEN).sort((a, b) => b.startAt - a.startAt);
-    // Soonest to settle, preferring bets that still take side bets (so the pinned card has its buttons).
-    const open = (b: Bet) => (tick < b.sideCloseAt ? 0 : 1);
-    const soonest = live.filter((b) => b.deadline > tick && !fresh.includes(b)).sort((a, b) => open(a) - open(b) || a.deadline - b.deadline);
-    const pinned: Item[] = [...fresh, ...soonest].slice(0, 2).map((b) => ({
-      key: b.id,
-      at: b.startAt,
-      kind: kindIn(people, b.offer.offerer.ensName, b.offer.offerer.kind),
-      node: (rez) => <LiveBetCard key={b.id} bet={b} pool={pools.get(b.id) ?? null} now={now} people={people} viewer={viewer} onChange={board.reload} thinking={thinking} fromCallout={callouts.has(b.offer.id)} compact rez={rez} replies={replies.get(b.id) ?? replies.get(b.offer.id)} />,
-    }));
-
-    // Callouts: a full card only while it has a button (in its window, or open to all). The rest are rows.
-    const openCallouts = new Map<string, GridCallout>();
-    const finished: Finished[] = [];
+    // Open odds and challenges. One challenge per caller and target while in its window: the newest.
+    const newestPair = new Map<string, GridCallout>();
     for (const c of callouts.values()) {
-      const bet = betByOffer.get(c.offerId) ?? null;
-      // Once accepted the offer leaves the board; the bet still carries it (for the question).
-      const o = offerById.get(c.offerId) ?? bet?.offer ?? null;
-      const inWindow = c.status === 'open' && tick < c.exclusiveUntil;
-      const openToAll = (c.status === 'open' || c.status === 'expired') && !bet && offerById.get(c.offerId)?.status === 'open';
-      if (inWindow || openToAll) {
-        // One card per caller and target: the newest.
-        const pair = `${c.from}|${c.to}`;
-        const had = openCallouts.get(pair);
-        if (!had || c.at > had.at) openCallouts.set(pair, c);
-        continue;
-      }
-      const end: CalloutEnd = c.status === 'declined' ? 'declined' : bet || c.status === 'accepted' ? 'accepted' : 'expired';
-      finished.push({ callout: c, end, offer: o, bet });
+      const pair = `${c.from}|${c.to}`;
+      const had = newestPair.get(pair);
+      if (!had || c.at > had.at) newestPair.set(pair, c);
     }
-    const asCard = new Set([...openCallouts.values()].map((c) => c.offerId));
-    // An offer still in a callout's window is only for its target: never shown as plain odds.
-    const reserved = (id: string) => {
-      const c = callouts.get(id);
-      return !!c && (asCard.has(id) || tick < c.exclusiveUntil);
-    };
-
-    const calloutItems: Item[] = [...openCallouts.values()]
-      .sort((a, b) => Number(b.to === viewer) - Number(a.to === viewer) || b.at - a.at)
-      .map((c) => {
-        const bet = betByOffer.get(c.offerId);
-        const o = offerById.get(c.offerId) ?? bet?.offer ?? null;
-        return {
-          key: `callout:${c.offerId}`,
-          at: c.at,
-          kind: kindIn(people, c.from, 'agent'),
-          callout: true,
-          node: (rez) => <CalloutCard key={c.offerId} callout={c} offer={o} titles={g?.titles ?? []} now={now} people={people} viewer={viewer} betId={bet?.id ?? null} takenBy={bet?.taker.ensName ?? null} thinking={thinking.has(c.from)} rez={rez} />,
-        };
-      });
-
-    const oddsItems: Item[] = [];
     for (const o of offers) {
-      // An open callout is its own card. A callout's offer still open after its window (declined, or an older
-      // callout between the same two) is plain odds for anyone.
-      if (reserved(o.id) || o.status !== 'open') continue;
-      const kind = kindIn(people, o.offerer.ensName, o.offerer.kind);
-      const pitch = pitchFor(o, journal.values()) ?? null;
-      oddsItems.push({ key: o.id, at: o.createdAt, kind, node: (rez) => <OddsCard key={o.id} offer={o} now={now} people={people} viewer={viewer} pitch={pitch} thinking={thinking.has(o.offerer.ensName)} rez={rez} replies={replies.get(o.id)} /> });
-    }
-    oddsItems.sort((a, b) => b.at - a.at);
-    const list = [...calloutItems, ...oddsItems];
-
-    // Rivalries: every callout between two names, folded into one row (only pairs with a finished callout).
-    finished.sort((a, b) => b.callout.at - a.callout.at);
-    const byPair = new Map<string, Rivalry>();
-    for (const f of finished) {
-      const c = f.callout;
-      const k = rivalryKey(c.from, c.to);
-      let r = byPair.get(k);
-      if (!r) {
-        // `finished` is newest first: the first callout seen sets the direction, the time and the line.
-        r = { from: c.from, to: c.to, fromKind: kindIn(people, c.from, 'agent'), toKind: kindIn(people, c.to, 'person'), callouts: 0, declined: 0, live: 0, at: c.at, line: '' };
-        byPair.set(k, r);
-      }
-      r.callouts++;
-      if (f.end === 'declined') r.declined++;
-      if (f.bet?.status === 'live') r.live++;
-      if (!r.line && c.status === 'declined' && c.declineReason) r.line = `${nameText(c.to)}: “${c.declineReason}”`;
-    }
-    for (const c of openCallouts.values()) {
-      const r = byPair.get(rivalryKey(c.from, c.to));
-      if (r) r.callouts++;
-    }
-    for (const f of finished) {
-      const r = byPair.get(rivalryKey(f.callout.from, f.callout.to));
-      if (r && !r.line && f.callout.text) r.line = `${nameText(f.callout.from)}: “${f.callout.text}”`;
-    }
-    const rivalries = [...byPair.values()].sort((a, b) => b.at - a.at).slice(0, MAX_RIVALRIES);
-
-    const settled: Item[] = [];
-    for (const b of bets) {
-      if (b.status === 'live') continue;
-      settled.push({
-        key: b.id,
-        at: b.deadline,
-        kind: kindIn(people, b.offer.offerer.ensName, b.offer.offerer.kind),
-        node: (rez) => <ResultCard key={b.id} bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} ens={ensWritesFor(b, events)} rez={rez} />,
+      if (o.status !== 'open' || o.expiresAt <= tick || passed.has(o.id)) continue;
+      const c = callouts.get(o.id) ?? null;
+      if (c && newestPair.get(`${c.from}|${c.to}`) !== c && tick < c.exclusiveUntil) continue;
+      const live = c && c.status !== 'declined' ? c : null;
+      const target = live?.to ?? (c ? null : (o.challengeTo ?? null));
+      const until = live ? live.exclusiveUntil : o.expiresAt;
+      const challenge = !!target && (tick < until || viewer === target);
+      out.push({
+        key: o.id,
+        at: live?.at ?? o.createdAt,
+        cat: catOf(o),
+        challenge,
+        forViewer: challenge && target === viewer,
+        node: (rez) => <OfferPost key={o.id} offer={o} now={now} people={people} viewer={viewer} prices={prices} feeds={feeds} callout={live} rez={rez} onPass={pass} />,
       });
     }
-    for (const c of g?.champions ?? []) {
-      settled.push({ key: c.name, at: c.at, kind: kindIn(people, c.holder, 'agent'), node: (rez) => <ChampionCard key={c.name} champion={c} now={now} people={people} rez={rez} /> });
-    }
-    settled.sort((a, b) => b.at - a.at);
-    return { pinned, list, settled: settled.slice(0, MAX_SETTLED), finished, rivalries };
-    // `now` re-renders every second for the countdowns; the lists change every 5 s.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [board, g, events, tick, viewer, thinking, replies]);
 
-  const all = [...pinned, ...list, ...settled];
-  // Wait for the minds' state too (callouts, champions), so a callout never first paints as plain odds
-  // and nothing on screen at first load rezzes in late. A failed /api/grid counts as loaded.
+    // Settled bets, newest first.
+    const settled = bets
+      .filter((b) => b.status !== 'live')
+      .sort((a, b) => b.deadline - a.deadline)
+      .slice(0, MAX_SETTLED);
+    for (const b of settled) {
+      out.push({ key: b.id, at: b.deadline, cat: 'event', node: (rez) => <SettledPost key={b.id} bet={b} mark={marks.get(b.id) ?? null} now={now} people={people} ens={ensWritesFor(b, events)} rez={rez} /> });
+    }
+
+    // Births and prunes. The desk and its departments are permanent, so only workers and other agents are born and die.
+    const pruned = new Set(events.filter((e) => e.type === 'agent.pruned').map((e) => (e as EventEnvelope<'agent.pruned'>).data.agent));
+    for (const e of events) {
+      if (tick - e.ts > LIVES_WINDOW) continue;
+      const fresh = seenSeq.current !== null && e.seq > seenSeq.current;
+      if (e.type === 'agent.spawned') {
+        const d = (e as EventEnvelope<'agent.spawned'>).data;
+        const role = houseOf(d.agent, people[d.agent]?.house, 'agent').role;
+        if (role === 'desk' || role === 'department' || pruned.has(d.agent)) continue;
+        out.push({
+          key: `birth:${d.agent}`,
+          at: e.ts,
+          cat: 'event',
+          node: () => <BirthPost key={`birth:${d.agent}`} agent={d.agent} parent={d.parent} {...(d.reason ? { reason: d.reason } : {})} at={e.ts} now={now} people={people} fresh={fresh} />,
+        });
+      } else if (e.type === 'agent.pruned') {
+        const d = (e as EventEnvelope<'agent.pruned'>).data;
+        const ob: Obituary | undefined = d.obituary;
+        out.push({
+          key: `prune:${d.agent}`,
+          at: e.ts,
+          cat: 'event',
+          node: () => <PrunePost key={`prune:${d.agent}`} agent={d.agent} parent={ob?.parent ?? null} {...(ob ? { obituary: ob } : {})} reason={d.reason} at={e.ts} now={now} people={people} fresh={fresh} />,
+        });
+      }
+    }
+    // One post per key (the feed and the socket can overlap), the viewer's challenges first, then newest.
+    const unique = [...new Map(out.map((i) => [i.key, i])).values()];
+    return unique.sort((a, b) => Number(!!b.forViewer) - Number(!!a.forViewer) || b.at - a.at);
+    // `now` re-renders every second for the clocks; the list changes every 5 s.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board, g, events, tick, viewer, passed]);
+
+  // Wait for the minds' state too (callouts), so a challenge never first paints as plain odds. A failed /api/grid counts as loaded.
   const loaded = board.state === 'ready' && grid.state !== 'loading';
   const rez = useRezQueue(
-    all.map((i) => i.key),
+    items.map((i) => i.key),
     loaded,
   );
-  const keep = (i: Item) => !rez.held(i.key) && (filter === 'all' ? true : filter === 'callouts' ? !!i.callout : filter === 'agents' ? i.kind === 'agent' : i.kind === 'person');
-  const showPinned = filter === 'callouts' ? [] : pinned.filter(keep);
-  const showList = list.filter(keep);
-  const showSettled = filter === 'callouts' ? [] : settled.filter(keep);
-  const liveCount = board.state === 'ready' ? board.value.bets.filter((b) => b.status === 'live').length : 0;
-  const desk = board.state === 'ready' ? deskStatus(board.value, thinking, now, events) : null;
-  const [rowPages, setRowPages] = useState(1);
-  const showRows = filter === 'callouts' ? finished.slice(0, rowPages * ROWS_PAGE) : [];
-  const showRivalries = filter === 'all' ? rivalries : [];
+  const keep = (i: Item) => !rez.held(i.key) && (filter === 'all' ? true : filter === 'challenge' ? !!i.challenge : i.cat === filter);
+  const shown = items.filter(keep);
 
   return (
     <div className="home grid-feed" data-state={status} data-filter={filter}>
-      <h1 className="sr-only">Open odds</h1>
-      <div className="home-bar">
-        <div className="chips" role="group" aria-label="Show">
+      <div className="colhead">
+        <h1>Odds</h1>
+        <div className="seg" role="group" aria-label="Show">
           {FILTERS.map(([id, label, aria]) => (
             <button key={id} type="button" data-action="filter" data-filter={id} aria-pressed={filter === id} aria-label={aria} onClick={() => setFilter(id)}>
               {label}
@@ -343,92 +310,27 @@ export function GridPage() {
           ))}
         </div>
       </div>
-      {loaded && desk && (
-        <StatusLine
-          status={desk}
-          now={now}
-          lead={
-            <span className="live-dot" data-state={status} title={status === 'live' ? 'Live' : status === 'connecting' ? 'Connecting' : 'Reconnecting'}>
-              <span className="sr-only">{status === 'live' ? 'Live updates on' : status === 'connecting' ? 'Connecting to live updates' : 'Reconnecting to live updates'}</span>
-            </span>
-          }
-        />
-      )}
+      <CupStrip viewer={viewer} />
 
       {(board.state === 'loading' || (board.state === 'ready' && !loaded)) && <SkeletonCards n={2} />}
       {board.state === 'error' && <LoadError message={board.message} retry={board.reload} />}
 
       {loaded && (
-        <>
-          {showPinned.length > 0 && (
-            <section className="home-live" aria-label="Live now">
-              <header className="home-head">
-                <h2 className="section-head">Live now</h2>
-                <Link to="/live" className="home-more" data-action="nav-live-all" aria-label={`See all ${liveCount} live bets`}>
-                  All {liveCount} live ›
-                </Link>
-              </header>
-              <ol className="cards home-pinned" data-n={showPinned.length}>
-                {showPinned.map((i) => i.node(rez.fresh(i.key)))}
-              </ol>
-            </section>
+        <section className="feed" aria-label={filter === 'challenge' ? 'Challenges' : 'Odds, results, births and prunes'}>
+          {shown.map((i) => (
+            <div key={i.key} className="feed-item" data-key={i.key}>
+              {i.node(rez.fresh(i.key))}
+            </div>
+          ))}
+          {shown.length === 0 && (
+            <div className="feed-empty">
+              <p>{filter === 'challenge' ? 'No challenges right now.' : filter === 'stock' ? 'No stock, metal or FX odds right now.' : 'No open odds right now.'}</p>
+              <Link to="/new" className="ghost" data-action="nav-new-offer-empty" aria-label="Post your own odds">
+                Post odds
+              </Link>
+            </div>
           )}
-
-          <section className="home-open" aria-label={filter === 'callouts' ? 'Callouts' : 'Open odds and callouts'}>
-            {showList.length > 0 && <ol className="cards">{showList.map((i) => i.node(rez.fresh(i.key)))}</ol>}
-            {showRows.length > 0 && (
-              <>
-                <header className="home-head">
-                  <h2 className="section-head">Earlier callouts</h2>
-                  <span className="home-count num">{finished.length}</span>
-                </header>
-                <ol className="rows" data-kind="callouts">
-                  {showRows.map((f) => (
-                    <CalloutRow key={f.callout.offerId} callout={f.callout} end={f.end} offer={f.offer} fromKind={kindIn(people, f.callout.from, 'agent')} toKind={kindIn(people, f.callout.to, 'person')} now={now} />
-                  ))}
-                </ol>
-                {finished.length > showRows.length && (
-                  <button type="button" className="btn btn-small" data-tone="quiet" data-action="show-earlier" aria-label={`Show ${Math.min(ROWS_PAGE, finished.length - showRows.length)} earlier callouts`} onClick={() => setRowPages((n) => n + 1)}>
-                    Show earlier
-                  </button>
-                )}
-              </>
-            )}
-            {showList.length === 0 && showRows.length === 0 && (
-              <div className="empty">
-                <p>{filter === 'callouts' ? 'No callouts right now.' : 'No open odds right now.'}</p>
-                <Link to="/new" className="btn btn-small" data-action="nav-new-offer-empty" aria-label="Post your own odds">
-                  Post odds
-                </Link>
-              </div>
-            )}
-          </section>
-
-          {showRivalries.length > 0 && (
-            <section className="home-rivalries" aria-label="Rivalries">
-              <header className="home-head">
-                <h2 className="section-head">Rivalries</h2>
-              </header>
-              <ol className="rows" data-kind="rivalries">
-                {showRivalries.map((r) => (
-                  <RivalryRow key={rivalryKey(r.from, r.to)} rivalry={r} now={now} />
-                ))}
-              </ol>
-            </section>
-          )}
-
-          {showSettled.length > 0 && (
-            <section className="home-settled" aria-label="Settled">
-              <header className="home-head">
-                <h2 className="section-head">Settled</h2>
-                <Link to="/live" className="home-more" data-action="nav-live-settled" aria-label="See more settled bets on the Live tab">
-                  More on Live ›
-                </Link>
-              </header>
-              <ol className="cards">{showSettled.map((i) => i.node(rez.fresh(i.key)))}</ol>
-            </section>
-          )}
-        </>
+        </section>
       )}
     </div>
   );

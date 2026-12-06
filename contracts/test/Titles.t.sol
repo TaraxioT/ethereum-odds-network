@@ -339,7 +339,7 @@ contract TitlesTest is Base {
     /// operation, so `msg.sender` at the book is the wallet's own address. Titles needs no change for it: the
     /// holder is just an address, the name token stays with Titles, and nothing ever calls the holder. Here the
     /// department's code is INVALID, so any call to it (a callback, a token hook) would revert the test.
-    function test_title_departmentWalletWithCodeHoldsDefendsAndIsCrowned() public {
+    function test_title_departmentWalletWithCodeHoldsDefendsAndRetakes() public {
         address dept = makeAddr("closing.agent");
         vm.etch(dept, hex"fe");
         MockResolver deptResolver = new MockResolver();

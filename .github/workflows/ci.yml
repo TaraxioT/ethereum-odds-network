@@ -29,6 +29,11 @@ jobs:
       - name: Generated Worker types are current
         run: pnpm cf-typegen:check
       - run: pnpm typecheck
+      - name: TEMP diagnose hedera-judgment crash (remove before merge)
+        continue-on-error: true
+        run: |
+          pnpm exec vitest run test/hedera-judgment.test.ts --reporter=verbose 2>&1 | tail -80
+          DEBUG='vitest:*' pnpm exec vitest run test/hedera-judgment.test.ts test/hedera.test.ts test/hedera-openbook.test.ts --reporter=verbose 2>&1 | grep -av "CIMD" | tail -60
       - run: pnpm test
       - run: pnpm build
 

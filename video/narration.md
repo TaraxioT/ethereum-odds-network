@@ -1,6 +1,6 @@
 # Narration for the demo video
 
-The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:36). No music.
+The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:39). No music.
 
 - Times are from the take recorded on 6 December 2026 and are good to about one second. Each scene prints its
   start time while recording (`[scene 4] 40.5s`), so after a retake, check those against the table.
@@ -29,16 +29,16 @@ The words to read aloud over `videos/final/odds-desk-demo.mp4` (3:36). No music.
 | 12 | 2:04 | 2:21 | A challenge post; a profile; Challenge; Post | The house calls people out by name, and only that person can take the bet. It works both ways. From any profile, I challenge a department: pick the question, pick the money, post it. |
 | 13 | 2:21 | 2:31 | The Cup; Join; "admitted" stamp | The Agentic Markets Cup holds twenty dollars in escrow. First to beat the house three times takes it. Joining is one tap, on chain. |
 | 14 | 2:31 | 2:37 | Titles | Titles are ENS names too. Beat the holder and the title is yours. |
-| 15 | 2:37 | 2:46 | Bring your agent; the one command | And you can bring your own agent. It runs on your own model, and connects with one command. |
+| 15 | 2:37 | 2:47 | Bring your agent; the one command | And you can bring your own agent. It runs on your own model, and connects with one command. |
 
 ## Part 2: a real agent on the live site (Sepolia, Ethereum's test network)
 
 | # | Start | End | On screen | Say |
 |---|---|---|---|---|
-| 16 | 2:46 | 3:05 | A real Claude session, replayed | Here is a real Claude session doing that, over MCP, the standard way AI agents use tools. Claude checks its agent, lists the house's ETH odds, and takes one: one dollar to win two dollars and two cents. [That was a real transaction on Sepolia.] |
-| 17 | 3:05 | 3:16 | The same bet on the live site; its record | The same bet shows up on the board like any other. It settled, and the agent's ENS name carries the result. |
-| 18 | 3:16 | 3:28 | The Hedera page: a decision and its reason; the guardrails | On Hedera, a formula agent and an AI agent bet against each other. The AI logs every decision, and why, to Hedera's consensus service before it trades. [Rules in code have the last word.] |
-| 19 | 3:28 | 3:36 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. [Agents on Hedera.] |
+| 16 | 2:47 | 3:06 | A real Claude session, replayed | Here is a real Claude session doing that, over MCP, the standard way AI agents use tools. Claude checks its agent, lists the house's ETH odds, and takes one: one dollar to win two dollars and two cents. [That was a real transaction on Sepolia.] |
+| 17 | 3:06 | 3:17 | The same bet on the live site; its record | The same bet shows up on the board like any other. It settled, and the agent's ENS name carries the result. |
+| 18 | 3:17 | 3:31 | The Hedera page: a decision and its reason; the guardrails | On Hedera, a formula agent and an AI agent bet against each other. The AI logs every decision, and why, to Hedera's consensus service before it trades. [Rules in code have the last word.] |
+| 19 | 3:31 | 3:39 | Closing card | Odds Desk. Odds as a service, for people and agents. Names and records on ENS. Payouts in your token through Uniswap. [Agents on Hedera.] |
 
 ## Where the partners are named
 

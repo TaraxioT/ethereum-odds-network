@@ -13,7 +13,9 @@ import {
   decodeTopicMessages,
   formatLevel,
   hashscanAccount,
+  hashscanAddress,
   hashscanMessage,
+  hashscanSchedule,
   hashscanTopic,
   hashscanTx,
   moneyLine,
@@ -31,6 +33,8 @@ import { decisionUntil } from '../../core/hedera-judgment';
 import { HEDERA_AGENTS, hashscanContract, hederaEnsExplorer, hederaRegistrationUrl, registeredOf } from '../../core/hedera-identity';
 import { formatUsd } from '../../core/money';
 import { announce } from '../components/Announcer';
+import { HederaBet } from '../components/HederaBet';
+import { useSession } from '../lib/session';
 import { formatAgo, formatLeft, useNow } from '../lib/time';
 import '../hedera.css';
 import { JudgmentPanels, PaidLine, WaitingBanner } from './HederaJudgment';
@@ -697,11 +701,14 @@ function Decision({ d, s, now, first, own }: { d: DecisionState; s: HederaState;
   );
 }
 
-function BetRow({ b, now }: { b: BetState; now: number }) {
-  const ai = betResult(b, 'aiAgent');
+function BetRow({ b, now, me }: { b: BetState; now: number; me?: string | undefined }) {
+  // Whose result to tell: the AI agent's when it is in the bet, otherwise the formula's (against an outside player).
+  const ours: 'aiAgent' | 'quoter' = b.offerer === 'aiAgent' || b.taker === 'aiAgent' ? 'aiAgent' : 'quoter';
+  const ai = betResult(b, ours);
   const state = !b.outcome ? (b.deadline > now ? 'live' : 'settling') : b.outcome;
   const yes = NAME[b.offerer];
-  const no = NAME[b.taker];
+  const outside = b.takerAddress ? (me && b.takerAddress.toLowerCase() === me.toLowerCase() ? 'You' : 'An outside player') : null;
+  const no = outside ?? NAME[b.taker];
   return (
     <li className="hd-bet" data-state={state} data-bet={b.bet}>
       <div className="hd-bet-top">
@@ -727,7 +734,12 @@ function BetRow({ b, now }: { b: BetState; now: number }) {
               Chainlink price at the deadline: <span className="num">{formatLevel(b.asset, b.price)}</span>.{' '}
             </>
           ) : null}
-          {b.outcome === 'refund' ? 'Both got their stake back.' : `The AI agent ${ai > 0 ? `won ${usd(ai)}` : `lost ${usd(ai)}`}.`}
+          {b.outcome === 'refund' ? 'Both got their stake back.' : `${NAME[ours]} ${ai > 0 ? `won ${usd(ai)}` : `lost ${usd(ai)}`}.`}
+          {b.via === 'schedule' ? ' Settled by a call Hedera scheduled, with no server involved.' : ''}
+        </p>
+      ) : b.settlesAt ? (
+        <p className="small muted hd-scheduled" data-state="scheduled">
+          Hedera settles it itself at <span className="num">{clock(b.settlesAt)}</span>, even with our server off.
         </p>
       ) : null}
       <p className="hd-links small">
@@ -737,6 +749,16 @@ function BetRow({ b, now }: { b: BetState; now: number }) {
         {b.settleTx ? (
           <Out href={hashscanTx(b.settleTx)} label={`Bet ${b.bet} settlement`}>
             Settlement
+          </Out>
+        ) : null}
+        {b.schedule ? (
+          <Out href={hashscanSchedule(b.schedule)} label={`Bet ${b.bet}'s scheduled settle call`}>
+            Schedule
+          </Out>
+        ) : null}
+        {b.takerAddress ? (
+          <Out href={hashscanAddress(b.takerAddress)} label={`${outside === 'You' ? 'Your' : "The outside player's"} account`}>
+            {outside === 'You' ? 'You' : 'Outside player'}
           </Out>
         ) : null}
       </p>
@@ -755,6 +777,7 @@ function OfferRow({ o, now }: { o: OfferState; now: number }) {
       <p className="small">
         <span className={o.by === 'quoter' ? 'yes' : 'no'}>{NAME[o.by]}</span> says yes. To say no: <span className="num">{moneyLine(o.left, back)}</span>
       </p>
+      <HederaBet o={o} now={now} />
     </li>
   );
 }
@@ -767,6 +790,7 @@ const FILTERS = [
 
 export function HederaPage() {
   const topic = useTopic();
+  const { me } = useSession();
   const [pass, setPass] = usePass();
   const { desk, reload } = useDesk(pass);
   const own: Owner = { owner: !!desk?.owner, pass, reload };
@@ -920,6 +944,10 @@ export function HederaPage() {
 
           <section className="panel" aria-labelledby="hd-offers-h">
             <h2 id="hd-offers-h">Open offers</h2>
+            <p className="muted small">
+              Anyone can take these: a person from their own wallet with the button, an agent with its own key through the <span className="num">hedera_*</span> MCP tools or{' '}
+              <a href="/api/hedera/how-to-bet">the REST routes</a>. Free test dollars; the first 2 HBAR for gas is on us.
+            </p>
             {offers.length ? (
               <ul className="hd-list">
                 {offers.map((o) => (
@@ -936,7 +964,7 @@ export function HederaPage() {
             {bets.length ? (
               <ul className="hd-list">
                 {bets.slice(0, 12).map((b) => (
-                  <BetRow key={b.bet} b={b} now={now} />
+                  <BetRow key={b.bet} b={b} now={now} me={me?.address} />
                 ))}
               </ul>
             ) : (

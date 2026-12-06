@@ -10,15 +10,15 @@
 
 import { PrivyProvider, getEmbeddedConnectedWallet, useLogin, usePrivy, useSendTransaction, useWallets } from '@privy-io/react-auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPublicClient, custom } from 'viem';
-import { sepolia } from 'viem/chains';
+import { createPublicClient, custom, http } from 'viem';
+import { hederaTestnet, sepolia } from 'viem/chains';
 import type { SessionResponse, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { sentBy, userOps } from '../../core/userop';
 import { announce } from '../components/Announcer';
 import { onSignOut, useSession } from '../lib/session';
 import type { OnProgress, TxProgress } from './progress';
-import { ACTION_STEP, type LoginMethod, type WalletApi } from './wallet';
+import { ACTION_STEP, type HederaSignStep, type LoginMethod, type WalletApi } from './wallet';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -30,7 +30,8 @@ export default function PrivyRoot({ appId, onApi }: { appId: string; onApi: (api
         loginMethods: ['passkey', 'google', 'twitter', 'wallet'],
         // No wallet pop-ups: our own button is the consent, and gas is sponsored (D50).
         embeddedWallets: { ethereum: { createOnLogin: 'all-users' }, showWalletUIs: false },
-        supportedChains: [sepolia],
+        // Hedera testnet (D89) only for the bet button on /hedera; everything else stays on Sepolia.
+        supportedChains: [sepolia, hederaTestnet],
         defaultChain: sepolia,
         appearance: { theme: 'dark', accentColor: '#4fdff0', walletChainType: 'ethereum-only' },
       }}
@@ -188,6 +189,39 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
     [sendSteps, sendOne],
   );
 
+  /**
+   * Hedera testnet (D89): plain transactions from the embedded wallet, paid in HBAR (no sponsor on Hedera), legacy
+   * type with the gas limit the server set (Hedera bills at least 80% of the limit), one after another.
+   */
+  const sendHedera = useCallback(
+    async (steps: HederaSignStep[], gasPrice: string, onStep?: (n: number, total: number, label: string) => void): Promise<Hex[]> => {
+      const wallet = getEmbeddedConnectedWallet(walletsRef.current);
+      if (!wallet) throw new Error('your wallet is not ready yet');
+      await wallet.switchChain(hederaTestnet.id);
+      const pc = createPublicClient({ chain: hederaTestnet, transport: http() });
+      const hashes: Hex[] = [];
+      for (const [i, step] of steps.entries()) {
+        onStep?.(i + 1, steps.length, step.label);
+        let hash: Hex;
+        try {
+          hash = (
+            await sendTxRef.current(
+              { to: step.to, data: step.data, chainId: hederaTestnet.id, gasLimit: BigInt(step.gas), gasPrice: BigInt(gasPrice), type: 0 },
+              { address: wallet.address, uiOptions: { showWalletUIs: false } },
+            )
+          ).hash as Hex;
+        } catch (err) {
+          throw new Error(`${step.label}: ${readable(err)}`);
+        }
+        const receipt = await pc.waitForTransactionReceipt({ hash, pollingInterval: 2_000, timeout: 90_000 });
+        if (receipt.status !== 'success') throw new Error(`${step.label} failed (${hash})`);
+        hashes.push(hash);
+      }
+      return hashes;
+    },
+    [],
+  );
+
   // Privy's login/logout change identity on every render; read them through refs so
   // the API handed to the app only changes when ready/busy change (no render loop).
   const loginRef = useRef(login);
@@ -202,8 +236,9 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
       logout: () => logoutRef.current(),
       send,
       sendSteps: (chainId, steps, onProgress) => sendSteps(chainId, steps, onProgress),
+      sendHedera,
     });
-  }, [ready, busy, send, sendSteps, onApi]);
+  }, [ready, busy, send, sendSteps, sendHedera, onApi]);
 
   useEffect(() => onSignOut(() => logoutRef.current()), []);
   useEffect(() => () => onApi(null), [onApi]);

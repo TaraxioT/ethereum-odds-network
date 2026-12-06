@@ -7,7 +7,8 @@
   "contracts": {
     "testUsd": "0x5d490422fbbd290c0a418b83279ec1f522c5501f",
     "oddsBook": "0x047ee15f28ec981c1f924d6af3fd2d6b8a6fe5f1",
-    "chainlinkAtTimeSource": "0x1194ed9dd78e59a98f8b3a4e962e9a884c7957ea"
+    "chainlinkAtTimeSource": "0x1194ed9dd78e59a98f8b3a4e962e9a884c7957ea",
+    "scheduledSettler": "0xb088ff7327239337818e93e844ba6ea07c788042"
   },
   "feeds": {
     "HBAR/USD": "0x59bC155EB6c6C415fE43255aF66EcF0523c92B4a",
@@ -40,7 +41,9 @@
     "mint aiAgent": "0x9aac503ebaacdcec3cabceb1d47f3ac1452b9e5bc60dc041cb4ef44d11e32d43",
     "approve aiAgent": "0x92c087e4fb56d1fbf6dffdfb180a873ace3f95fb13929d5aeb0598a1225baa39",
     "top up quoter": "0x4827c4c882b6ce52179642b3ec8b4dec8cc12a7136aecc8933540406650afc60",
-    "top up aiAgent": "0x69f6444e5fbc104110b4595a124914a8797e8937aad612cbb74b44756a536d4b"
+    "top up aiAgent": "0x69f6444e5fbc104110b4595a124914a8797e8937aad612cbb74b44756a536d4b",
+    "deploy ScheduledSettler": "0x800b833ad31e824db24178a8d34919eef404734060556dfa2b949bfed43ecf42",
+    "fund ScheduledSettler 2026-12-06T15:47": "0x48bf79b9a272256983b5f8b3718500c2d392ddc8f2d77dc428a1c3818f10072d"
   },
   "owner": {
     "address": "0xAf48db85270C1040d5a4C275a6C6b8d187F9c2Ae",

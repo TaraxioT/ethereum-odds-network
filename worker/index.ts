@@ -53,7 +53,7 @@ import { getCupMe, postCupJoin } from './cups/join';
 
 import { AGENTS_NAME } from './durable/agents';
 import { HEDERA_DESK_NAME } from './durable/hedera';
-import { adminCheck, adminDesk, adminNames, getDesk, getIdentity, getRegistration, postOwner } from './hedera/routes';
+import { adminCheck, adminDesk, adminNames, getDesk, getHederaBet, getHederaDecisions, getHederaHowTo, getHederaOffers, getIdentity, getRegistration, postHederaPlayer, postHederaTx, postOwner } from './hedera/routes';
 import { adminX402Check, fairOdds, getScorecard } from './hedera/paid';
 export { Agents } from './durable/agents';
 export { AgentMind } from './durable/mind';
@@ -211,6 +211,13 @@ const routes: Route[] = [
   route('GET', '/api/hedera/scorecard', (_req, env) => getScorecard(env)),
   route('POST', '/admin/hedera/x402-check', (req, env) => adminX402Check(req, env)),
   route('POST', '/api/hedera/owner/:action', (req, env, _ctx, p) => postOwner(req, env, p.action!)),
+  // The open Hedera book (D89): reads and unsigned transactions for outside agents, and a person's gas top-up.
+  route('GET', '/api/hedera/offers', (req, env) => getHederaOffers(req, env)),
+  route('GET', '/api/hedera/bets/:id', (_req, env, _ctx, p) => getHederaBet(env, p.id!)),
+  route('GET', '/api/hedera/decisions', (req, env) => getHederaDecisions(req, env)),
+  route('GET', '/api/hedera/how-to-bet', () => getHederaHowTo()),
+  route('POST', '/api/hedera/tx', (req, env) => postHederaTx(req, env)),
+  route('POST', '/api/hedera/player', (req, env) => postHederaPlayer(req, env)),
   route('POST', '/admin/hedera/desk', (req, env) => adminDesk(req, env)),
   route('GET', '/admin/hedera/check', (req, env) => adminCheck(req, env)),
   route('GET', '/api/hedera/agents/:leaf/registration.json', (_req, _env, _ctx, p) => getRegistration(decodeURIComponent(p.leaf!))),

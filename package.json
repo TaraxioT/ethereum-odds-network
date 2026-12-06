@@ -22,6 +22,7 @@
     "uniswap:demo": "npx tsx scripts/uniswap-demo.ts",
     "hedera:deploy": "forge build --root contracts && tsx scripts/hedera/deploy.ts",
     "hedera:smoke": "tsx scripts/hedera/smoke.ts",
+    "hedera:settler": "forge build --root contracts && tsx scripts/hedera/settler.ts",
     "smoke": "tsx scripts/smoke.ts"
   },
   "dependencies": {

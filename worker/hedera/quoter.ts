@@ -10,7 +10,8 @@ import { parseEventLogs } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
 import { ASSETS, HEDERA, Kind, claimText, encodeChainlinkAtTime, level18, levelUsd, moneyLine, type Asset, type HederaState, type KindName } from '../../core/hedera';
 import { offerStakes, offererEdge, takerEdge } from '../agents/pricing';
-import { ZERO, book, formulaChance, getOffer, history, now, say, send, settleDue, type Actor, type Round } from './chain';
+import { ZERO, book, formulaChance, getOffer, history, now, say, send, settleDue, short, type Actor, type Round } from './chain';
+import { ARM_FUEL_HBAR, armBets, recordOutsideTakes, type OpenBookMemory } from './openbook';
 
 /** How far ahead an offer's deadline is, and how long before the deadline it stops being takeable. */
 export const HORIZON = 20 * 60;
@@ -32,7 +33,7 @@ const pick = <T>(xs: readonly T[]) => xs[Math.floor(Math.random() * xs.length)]!
 const shuffled = <T>(xs: readonly T[]) => [...xs].sort(() => Math.random() - 0.5);
 
 /** What the quoter remembers between turns. The desk stores it, so a restart doesn't repeat work. */
-export interface QuoterMemory {
+export interface QuoterMemory extends OpenBookMemory {
   /** The AI agent's offers it has already looked at. */
   handled: number[];
   /** Offers it closed or replaced whose closing the mirror node may not show yet. */
@@ -165,6 +166,13 @@ export async function quoterTurn(a: Actor, state: HederaState, mem: QuoterMemory
   } finally {
     mem.settled = trim([...settled]);
   }
+  // The open book (D89) and scheduled settlement (D90): a failure here never stops the formula's own work.
+  try {
+    await recordOutsideTakes(a, state, mem);
+  } catch (e) {
+    a.log(`could not read takes from the contract: ${short(e)}`);
+  }
+  if (hbar === null || hbar >= ARM_FUEL_HBAR) await armBets(a, state, mem);
   try {
     await takeAiOffers(a, state, mem);
     if (hbar !== null && hbar < LOW_FUEL_HBAR) a.log(`low on fuel (${hbar.toFixed(1)} HBAR): no new offers until it is topped up`);

@@ -21,6 +21,8 @@ import { buy } from '../hedera/x402';
 import { buildPayment } from '../hedera/x402-sign';
 import { hbarBalance, makeActor, short, TopicReader, type Actor, type AgentRole, type TopicStore } from '../hedera/chain';
 import { publish } from '../hedera/hcs';
+import { dripTo, type DripResult } from '../hedera/drip';
+import { snapshot, type BookSnapshot } from '../hedera/public';
 import { emptyQuoterMemory, LOW_FUEL_HBAR, quoterTurn, type QuoterMemory } from '../hedera/quoter';
 
 export const HEDERA_DESK_NAME = 'desk';
@@ -87,6 +89,7 @@ export class HederaDesk extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS topic (seq INTEGER PRIMARY KEY, raw TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS lines (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS drips (sub TEXT PRIMARY KEY, address TEXT NOT NULL UNIQUE, tx TEXT NOT NULL, at INTEGER NOT NULL);
     `);
     const store: TopicStore = {
       load: () => this.sql.exec<{ raw: string }>('SELECT raw FROM topic ORDER BY seq').toArray().map((r) => JSON.parse(r.raw) as MirrorMessage),
@@ -308,6 +311,36 @@ export class HederaDesk extends DurableObject<Env> {
     } catch (e) {
       return { ok: false, error: short(e) };
     }
+  }
+
+  // ---- the open book (D89) ------------------------------------------------------------------------
+
+  private bookCache: { at: number; snap: BookSnapshot } | null = null;
+
+  /** The topic replayed, for the public read routes and MCP tools. Cached 3 s so a busy caller can't flood the mirror node. */
+  async book(): Promise<BookSnapshot> {
+    if (this.bookCache && Date.now() - this.bookCache.at < 3_000) return this.bookCache.snap;
+    const { state } = await this.reader.read();
+    const snap = snapshot(state);
+    this.bookCache = { at: Date.now(), snap };
+    return snap;
+  }
+
+  /**
+   * A person's one-time 2 HBAR for gas on Hedera, from the desk account (D89): once per Privy user and per address,
+   * never when the desk would drop under its floor. The row is written before the send, so two clicks can't pay twice.
+   */
+  async drip(sub: string, address: Hex): Promise<DripResult> {
+    const before = this.sql.exec<{ tx: string }>('SELECT tx FROM drips WHERE sub = ? OR address = ?', sub, address.toLowerCase()).toArray()[0];
+    if (before) return { ok: true, sent: false, tx: before.tx || null, reason: 'already' };
+    const key = this.env.HEDERA_DESK_KEY;
+    if (!key) return { ok: false, error: 'HBAR for new players is not set up on this server yet' };
+    this.sql.exec('INSERT INTO drips (sub, address, tx, at) VALUES (?, ?, ?, ?)', sub, address.toLowerCase(), '', Date.now());
+    const r = await dripTo(key, address);
+    if (!r.ok || !r.sent) this.sql.exec('DELETE FROM drips WHERE sub = ?', sub);
+    else this.sql.exec('UPDATE drips SET tx = ? WHERE sub = ?', r.tx ?? '', sub);
+    if (r.ok && r.sent) this.line('desk', `sent 2 HBAR to a new player, ${address}, for gas`);
+    return r;
   }
 
   /** Run a turn as soon as possible (after an owner's answer). */

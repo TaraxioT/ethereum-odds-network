@@ -7,7 +7,11 @@ import { decodeAbiParameters, encodeAbiParameters, formatUnits, parseUnits, type
 import deployment from '../deployments/hedera-testnet.json';
 import { formatUsd } from './money';
 
-const d = deployment as typeof deployment & { decisionTopic?: string; desk?: { address: string; accountId: string } };
+const d = deployment as typeof deployment & {
+  decisionTopic?: string;
+  desk?: { address: string; accountId: string };
+  contracts: { scheduledSettler?: string };
+};
 
 export const HEDERA = {
   chainId: d.chainId,
@@ -29,6 +33,8 @@ export const HEDERA = {
    * the desk and also signed with the quoter's key, which is one of the keys allowed to write.
    */
   desk: d.desk ?? null,
+  /** ScheduledSettler (D90): schedules each bet's settle call through HIP-1215. Empty until `pnpm hedera:settler`. */
+  settler: (d.contracts.scheduledSettler ?? '') as Hex | '',
 } as const;
 
 /** AGENT_MNEMONIC indexes (D46). The quoter prices with a formula; the AI agent asks a model. */
@@ -84,6 +90,10 @@ export const hashscanTopic = () => `${HEDERA.explorer}/topic/${HEDERA.topic}`;
 /** A topic message on HashScan, by the network's timestamp for it. */
 export const hashscanMessage = (ts: string) => `${HEDERA.explorer}/transaction/${ts}`;
 export const hashscanAccount = (id: string) => `${HEDERA.explorer}/account/${id}`;
+/** An EVM address (an outside player, a contract) on HashScan. */
+export const hashscanAddress = (address: string) => `${HEDERA.explorer}/account/${address}`;
+/** A schedule on HashScan. Its address is the long-zero form of its id, 0.0.<number>. */
+export const hashscanSchedule = (address: string) => `${HEDERA.explorer}/schedule/0.0.${BigInt(address).toString()}`;
 
 // ---- what the agents write to the topic -------------------------------------------------------
 // Every message is one small JSON object (an HCS message holds 1,024 bytes). Money is in test-dollar
@@ -189,6 +199,22 @@ export interface TakenMsg {
   stake: number;
   matched: number;
   tx: string;
+  /**
+   * Set when the taker is an outside player (an outside agent or a person on /hedera), not the agent that
+   * wrote the message: its EVM address. The formula writes these when it sees the take on the contract (D89).
+   */
+  taker?: string;
+}
+
+/** A bet's settle call is scheduled on Hedera (HIP-1215, D90): it runs at `at` with no server involved. */
+export interface ScheduledMsg {
+  t: 'scheduled';
+  bet: number;
+  /** When the call runs, unix seconds. */
+  at: number;
+  /** The schedule's address. */
+  schedule: string;
+  tx: string;
 }
 
 export interface SettledMsg {
@@ -198,6 +224,8 @@ export interface SettledMsg {
   /** The Chainlink price in force at the deadline. */
   price: number;
   tx: string;
+  /** 'schedule': Hedera's scheduled call settled it (D90), so `tx` may be empty. */
+  via?: 'schedule';
 }
 
 /** The owner's kill switch: while on, the AI agent sends nothing. */
@@ -252,7 +280,7 @@ export interface IdentityMsg {
   tx: string;
 }
 
-export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg | PaidMsg | EarnedMsg | LessonMsg | IdentityMsg;
+export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg | PaidMsg | EarnedMsg | LessonMsg | IdentityMsg | ScheduledMsg;
 
 /** One message as the mirror node returns it, decoded. */
 export interface LogEntry {
@@ -298,6 +326,13 @@ export interface BetState {
   tx: string;
   settleTx?: string;
   decision?: string;
+  /** An outside player's EVM address when `taker` is 'unknown' (D89). */
+  takerAddress?: string;
+  /** When Hedera's scheduled call settles it (unix seconds), and the schedule's address (D90). */
+  settlesAt?: number;
+  schedule?: string;
+  /** 'schedule' when the scheduled call settled it. */
+  via?: 'schedule';
 }
 
 export interface DecisionState extends DecisionMsg {
@@ -348,9 +383,9 @@ export function apply(s: HederaState, e: LogEntry): HederaState {
   s.lastSeq = Math.max(s.lastSeq, e.seq);
   if (e.by === 'unknown') return s;
   const m = e.msg;
-  const startBet = (bet: number, offerId: number, stake: number, matched: number, tx: string, decision?: string) => {
+  const startBet = (bet: number, offerId: number, stake: number, matched: number, tx: string, decision?: string, outside?: string) => {
     const o = s.offers.get(offerId);
-    if (!o) return;
+    if (!o || s.bets.has(bet)) return;
     o.left = Math.max(0, o.left - stake);
     s.bets.set(bet, {
       bet,
@@ -360,7 +395,8 @@ export function apply(s: HederaState, e: LogEntry): HederaState {
       line: o.line,
       deadline: o.deadline,
       offerer: o.by,
-      taker: e.by,
+      taker: outside ? 'unknown' : e.by,
+      ...(outside ? { takerAddress: outside } : {}),
       offererStake: matched,
       takerStake: stake,
       tx,
@@ -420,11 +456,16 @@ export function apply(s: HederaState, e: LogEntry): HederaState {
       break;
     }
     case 'taken':
-      startBet(m.bet, m.offer, m.stake, m.matched, m.tx);
+      startBet(m.bet, m.offer, m.stake, m.matched, m.tx, undefined, typeof m.taker === 'string' ? m.taker : undefined);
       break;
+    case 'scheduled': {
+      const b = s.bets.get(m.bet);
+      if (b && !b.outcome && b.settlesAt === undefined) Object.assign(b, { settlesAt: m.at, schedule: m.schedule });
+      break;
+    }
     case 'settled': {
       const b = s.bets.get(m.bet);
-      if (b && !b.outcome) Object.assign(b, { outcome: m.outcome, price: m.price, settleTx: m.tx });
+      if (b && !b.outcome) Object.assign(b, { outcome: m.outcome, price: m.price, settleTx: m.tx || undefined, ...(m.via ? { via: m.via } : {}) });
       break;
     }
     case 'halt':

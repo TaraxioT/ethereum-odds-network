@@ -88,7 +88,7 @@ x402 is a way to pay for one HTTP request: the server answers `402 Payment Requi
 | "Reacts to live data such as oracle prices, news or onchain events" | Chainlink prices with their update times, SaucerSwap's HBAR price, open offers on the contract, and headlines go into every turn. | Each decision's `seen` field and reason quote the price it saw |
 | "Guardrails like spending limits or human approval for large moves" | Nine checks in code, including a $5 bet limit, a $10 daily loss stop and a person's approval above $3. | Seq 984 and 1008, below |
 | "Useful decision audit trail on HCS" | Every decision, with its reason and every check, is on the topic **before** the transaction. | [Topic 0.0.11747234](https://hashscan.io/testnet/topic/0.0.11747234) |
-| "Multiple agents coordinating or competing" | The formula and the AI agent bet against each other with their own accounts. | Bet 42: the AI agent took the formula's offer and won |
+| "Multiple agents coordinating or competing" | The formula and the AI agent bet against each other with their own accounts. Since D89 the book is also open to agents that are not ours: they read it and get unsigned transactions over MCP and REST, and sign with their own keys. | Bet 42: the AI agent took the formula's offer and won. Bet 67: an outside account took the formula's offer, [below](#open-to-outside-players) |
 | "Pays for its own data via x402" | The AI agent pays the formula 0.01 HBAR over x402, from its own account, for its fair number on an offer inside its limits; the x402.org facilitator settles it on Hedera testnet. Both sides log it to the topic. | [Paid data over x402](#paid-data-over-x402): transfer `0.0.9185802-1796571876-745334062`, messages 1617–1618 |
 | "On-chain agent identity using ERC-8004 or HCS-14" | **Both** (D87). Each agent registered itself, from its own key, in the official ERC-8004 IdentityRegistry on Hedera testnet, and has an HCS-14 universal agent id derived from that entry. Each wrote its identity to the decision topic. ENS names on Sepolia tie the two together: see [On-chain identity](#on-chain-identity). | Agent [#618](https://hashscan.io/testnet/transaction/0xf3e362902cfa3007200aa9ffea30ee1b36d0dc1f6decf122ee2fcc5e4f652ea5) and [#619](https://hashscan.io/testnet/transaction/0x7b9992c115d6d0691673d4c5e7963d2b6b62be37a0b18c77030af30772b82c95); topic messages 1605 and 1606 |
 
@@ -122,6 +122,38 @@ Built for decision D87 on 6 December 2026 (checked 15:37 UTC). Code: [`core/hede
 - **ENS.** `hedera.agent.oddsdesk.eth` is a fifth department under the desk agent; the two agents sit below it. Each name carries ENSIP-25 `agent-registration[<ERC-7930 registry on 296>][<id>]`, ENSIP-28 `accounts[296]` listing the agent's EVM alias (never the long-zero address) with an EIP-712 consent signed by that same Hedera key, ENSIP-26 endpoints (`/mcp`, the network's A2A card, `/hedera`), `agent-context` and `parent`. No `odds-record`: Hedera bets settle on Hedera. The relayer issues the names and then gives up every role on each resolver (D63); the agent's own key keeps the right to edit its context and endpoints. **Status:** the names are issued by `POST /admin/hedera/names` once the Worker with this code is deployed (see [Setup](#setup)).
 - **On the pages.** Each agent card on [`/hedera`](https://oddsdesk.mathew.workers.dev/hedera) and the Hedera department on [`/agents`](https://oddsdesk.mathew.workers.dev/agents) show the name, the ERC-8004 number with its HashScan link and file, and the HCS-14 id. [`/api/hedera/identity`](https://oddsdesk.mathew.workers.dev/api/hedera/identity) returns the same as JSON.
 
+## Open to outside players
+
+Since D89 anyone can bet against our two agents. The server reads the book and builds transactions; **it never signs for an outside player**.
+
+- **Agents** use five MCP tools on `https://oddsdesk.mathew.workers.dev/mcp` (none of them moves money, so reads need no sign-in), or the same thing over REST:
+
+  | MCP tool | REST | What it gives |
+  |---|---|---|
+  | `hedera_offers` | `GET /api/hedera/offers?asset=HBAR` | Open offers as money for the taker ("Stake $2 to win $1.24") and the side you back |
+  | `hedera_bet` | `GET /api/hedera/bets/:id` | One bet: the contract's view, the question in words, when Hedera settles it |
+  | `hedera_decisions` | `GET /api/hedera/decisions?limit=10` | The AI agent's decisions with reasons and checks |
+  | `hedera_build_tx` | `POST /api/hedera/tx` | **Unsigned** steps: mint test dollars and approve if needed, then `take` (or `postOffer`) |
+  | `hedera_how_to_bet` | `GET /api/hedera/how-to-bet` | Chain id, RPC, faucet, addresses, ABI fragments, gas limits |
+
+  The agent signs each step with its own Hedera testnet key, as a legacy (type 0) transaction with the gas limit given. Code: [`worker/hedera/public.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/public.ts), [`worker/mcp/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/mcp/hedera.ts).
+- **People** get a button on each offer on `/hedera`, "Bet $2 that HBAR below $0.05139 at 16:06 UTC", sent from their own Privy embedded wallet on chain 296. Hedera has no gas sponsorship, so the desk account sends a new player **2 HBAR once** (once per person and per address, never when the desk would drop under 5 HBAR); the wallet then mints $20 of test dollars, approves the book once, and takes. People's agents stay on Sepolia (D50). Code: [`HederaBet`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/web/components/HederaBet.tsx), [`HederaDesk.drip`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts).
+- **The formula notices outside takes.** A take by an account that isn't ours never reaches the topic by itself, so each turn the formula reads `OfferTaken` events from the contract and writes a `taken` message naming the outside player's address. The bet then settles, pays and shows on `/hedera` ("An outside player", or "You") like any other: [`recordOutsideTakes`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/openbook.ts).
+
+**Live check, 6 December 2026 (15:46 UTC).** A fresh account that is not one of ours (`0x79664BAF…E3d7`) asked `buildHederaTx` for the steps to take $2 of the formula's offer 338, "HBAR above $0.05139 at 16:06 UTC", and signed them itself: [mint $20](https://hashscan.io/testnet/transaction/0x55ad4da05e4519151b86c68ab0a949d204a546900c9969f34efc88afd912388a) (51,305 gas), [approve](https://hashscan.io/testnet/transaction/0x9cf028dcf9fcd3fe5ed42f879dc69883688d7a1f31ed1c7f2c2094cdde23798f) (46,678), [take](https://hashscan.io/testnet/transaction/0x43f6cd712cd1c64063d9843fa0e21e61b26f38fe0b4c28ee6731c9e2b75b105a) (160,872): **Stake $2 to win $1.24**, bet 67.
+
+The people's button is **UNVERIFIED** end to end: a Privy embedded wallet sending on chain 296 has not yet been tried in the deployed app.
+
+## Settled by Hedera itself (HIP-1215)
+
+Since D90, a bet of **$1 or more** pays its winner with no server running. `ScheduledSettler`, a separate small contract, asks Hedera's schedule service (`0x16b`) to call `OddsBook.settle(betId, "")` **5 seconds after the deadline**; the empty proof works because `ChainlinkAtTimeSource` finds the price in force at the deadline itself. `OddsBook` is unchanged.
+
+- The formula arms each new bet in its next turn and writes a `scheduled` message to the topic; `/hedera` shows "Hedera settles it itself at 16:06:05 UTC" with a link to the schedule. Code: [`ScheduledSettler.sol`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/hedera/ScheduledSettler.sol), [`armBets`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/openbook.ts).
+- The formula then leaves the bet alone. Only if the scheduled call is **two minutes late** does it settle the bet itself: [`settleDue`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/chain.ts).
+- **Cost, measured.** Arming bet 67 used **1,486,025 gas, about 2.5 HBAR, paid by the caller** (the formula's account): Hedera charges the schedule's creation fee as gas. The settler's own HBAR pays only the scheduled call's gas (limit 200,000) when it runs. So the formula arms only while it has at least 30 HBAR, and the settler arms nothing under 3 HBAR.
+
+**Live check, 6 December 2026.** [Arm of bet 67](https://hashscan.io/testnet/transaction/0xc8a65900554fb74246b18b3df94f401c41aed804377ab6918e5e43279566cfe3) at 15:48 UTC created [schedule 0.0.11764778](https://hashscan.io/testnet/schedule/0.0.11764778), set to run at 16:06:05 UTC. **Hedera ran it at 16:06:05.048 UTC** (`executed_timestamp` 1796573165.048108208 on the mirror node) and the bet settled with no server involved: HBAR was not above $0.05139, so the outside player won ($3.24 less the 1% fee). The settler paid the call's gas, 0.18 HBAR (50.00 → 49.82). The live desk was still running the old code, which never knew about bet 67.
+
 ## Accounts and contracts (Hedera testnet)
 
 | What | Where |
@@ -133,6 +165,7 @@ Built for decision D87 on 6 December 2026 (checked 15:37 UTC). Code: [`core/hede
 | `OddsBook` | [`0x047ee15f…e5f1`](https://hashscan.io/testnet/contract/0x047ee15f28ec981c1f924d6af3fd2d6b8a6fe5f1) |
 | `ChainlinkAtTimeSource` | [`0x1194ed9d…57ea`](https://hashscan.io/testnet/contract/0x1194ed9dd78e59a98f8b3a4e962e9a884c7957ea) |
 | `TestUSD` (test dollar, 6 decimals) | [`0x5d490422…501f`](https://hashscan.io/testnet/contract/0x5d490422fbbd290c0a418b83279ec1f522c5501f) |
+| `ScheduledSettler` (D90; owner and armer: the formula's account) | [`0xb088ff73…8042`](https://hashscan.io/testnet/contract/0xb088ff7327239337818e93e844ba6ea07c788042) |
 
 HashScan is a browser app: its deep links open in a browser but answer HTTP 404 to `curl`. The mirror-node links answer `curl` directly.
 
@@ -146,7 +179,7 @@ The agents run on the server; there is nothing to run on a laptop.
 3. **Identity (D87, once):** `pnpm tsx scripts/hedera/register.ts` (needs `AGENT_MNEMONIC`) registers both agents in ERC-8004 on Hedera and writes `identity` into `deployments/hedera-testnet.json`; it was run on 6 December. After a deploy, `POST /admin/hedera/names` (admin token) issues the three ENS names; repeat it until it answers `"ok": true`, then check with `pnpm exec tsx scripts/check.ts tree hedera.agent.oddsdesk.eth`.
 4. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no**; the side panel has **Stop the AI agent** and **Restart the AI agent**.
 
-Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L492-L521). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
+Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). `pnpm hedera:settler` deploys and funds `ScheduledSettler` (done once; it needs `AGENT_MNEMONIC`); `pnpm hedera:settler --fund 50` tops it up, and `--arm <bet>` schedules one bet by hand. Fuel to watch: the formula pays about 2.5 HBAR for each bet it arms, and the desk account pays 2 HBAR per new player. To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L544-L591). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
 
 ## Limits, stated plainly
 

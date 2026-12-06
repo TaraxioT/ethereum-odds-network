@@ -1,6 +1,8 @@
 # Narration for the demo video (v5: one bet, start to finish)
 
-The video is `videos/final/odds-desk-demo.mp4` (2:03, 1920×1080, silent track for the voice-over). No music.
+The video is `videos/final/odds-desk-demo.mp4` (2:03, 1920×1080, silent track for the voice-over). No music. The voiced cut,
+`videos/final/odds-desk-demo-voiced.mp4` (2:13), is built from the owner's recording by `scripts/video-voice.py`, which
+holds a still frame where a line runs long (scenes 0, 5 and 8 most).
 
 The story: within ten seconds, "let me show you how it works". A visible pointer then takes one worker's offer, the
 same bet settles, the worker's record ticks on its ENS name, its records are opened, and the review prunes and

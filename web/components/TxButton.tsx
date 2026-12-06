@@ -1,22 +1,22 @@
 // A money action's button (D59): FILLED, never outlined. It shows the real
-// TxProgress of the wallet layer (web/live/progress.tsx, decision D50) on the
-// button itself: preparing, gas covered by the network, submitted, mining
-// (with an Etherscan link under it), confirmed, or failed with the reason.
-// No modals and no wallet pop-ups. The button keeps its outcome aria-label
-// and data-action; data-state carries the phase, and a light line along its
-// foot draws further at each phase. After `confirmed`, `heldLabel` keeps a
-// visible state ("Opening the Arena") until the caller moves on.
+// TxProgress of the wallet layer (web/live/progress.tsx, D50, Plan 08 C) on the
+// button itself: CHECKING, SIGNING, REQUESTING GAS, SENT · 4s, WAITING FOR A
+// BLOCK, CONFIRMED, or FAILED, and under it the phase's detail: the user
+// operation, the transaction (an Etherscan link), the block and the gas the
+// sponsor paid, or the reason it failed. No modals and no wallet pop-ups. The
+// button keeps its outcome aria-label and data-action; data-state carries the
+// phase, and a light line along its foot draws further at each phase. After
+// `confirmed`, `heldLabel` keeps a visible state ("Opening the Arena") until the
+// caller moves on.
 
 import type { CSSProperties, ReactNode } from 'react';
 import type { TxPhase, TxProgress } from '../../core/grid';
-import { PHASE_WORDS, isRunning } from '../live/progress';
+import { PhaseDetail, isRunning, useButtonWords } from '../live/progress';
 
 export { useTxProgress } from '../live/progress';
 /** One action's progress handle (progress, onProgress, fail, reset, running). */
 export type TxHandle = ReturnType<typeof import('../live/progress').useTxProgress>;
 export type { OnProgress } from '../live/progress';
-
-const ETHERSCAN = 'https://sepolia.etherscan.io/tx/';
 
 /** How far the foot line has drawn at each phase. */
 const PHASE_AT: Record<TxPhase, number> = {
@@ -51,7 +51,8 @@ export function TxButton({ progress, action, label, onClick, disabled, className
   const phase = progress?.phase;
   const busy = isRunning(progress) || (phase === 'confirmed' && !!heldLabel);
   const dataAttrs = Object.fromEntries(Object.entries(data ?? {}).map(([k, v]) => [`data-${k}`, v]));
-  const words = !progress ? null : phase === 'failed' ? 'Failed' : phase === 'confirmed' && heldLabel ? heldLabel : PHASE_WORDS[progress.phase];
+  const phaseWords = useButtonWords(progress);
+  const words = !progress ? null : phase === 'confirmed' && heldLabel ? heldLabel : phaseWords;
   return (
     <span className="tx-wrap" data-state={phase ?? 'ready'} data-block={block ? 'true' : undefined}>
       <button
@@ -81,14 +82,9 @@ export function TxButton({ progress, action, label, onClick, disabled, className
         )}
         <i className="tx-line" aria-hidden="true" />
       </button>
-      {(progress?.txHash || (progress?.phase === 'failed' && progress.error)) && (
-        <span className="tx-foot">
-          {progress?.phase === 'failed' && progress.error && <span className="tx-why">{progress.error}</span>}
-          {progress?.txHash && (
-            <a className="tx-link num" href={`${ETHERSCAN}${progress.txHash}`} target="_blank" rel="noreferrer" data-action="open-tx" aria-label={`Open transaction ${progress.txHash.slice(0, 10)} on Etherscan`}>
-              {progress.phase === 'confirmed' ? 'Confirmed' : 'Mining'} · {progress.txHash.slice(0, 10)}… on Etherscan
-            </a>
-          )}
+      {progress && (
+        <span className="tx-foot" data-state={progress.phase} role="status">
+          <PhaseDetail progress={progress} />
         </span>
       )}
     </span>

@@ -7,9 +7,12 @@
 // sponsored, as one batch (swap, approve once, the call) and answers LiveTxResponse.
 // Privy sessions: the Worker answers { sign } and the browser sends each step
 // sponsored with no wallet pop-up, then reports the hash to POST /api/tx.
+// A request that accepts application/x-ndjson gets the answer streamed: each real
+// TxProgress phase of the send as it happens, then the result (worker/live/stream.ts).
 
 import { encodeFunctionData, parseEventLogs } from 'viem';
 import type { LiveAction, LiveTxResponse, SignRequest, TxReport } from '../../core/api';
+import type { TxProgress } from '../../core/grid';
 import { oddsBookAbi } from '../../core/abi';
 import { bookFor, SEPOLIA } from '../../core/chain';
 import type { Hex, Party } from '../../core/types';
@@ -23,6 +26,16 @@ import { checkSwapTx, payRoute } from './pay';
 import { sendFrom, testUserLabel } from '../wallets';
 import { approvalCalls, revertReason, type Call } from './tx';
 import { isUserOpTx, sentBy } from '../../core/userop';
+import { streamed, wantsStream, type Outcome } from './stream';
+
+/** The progress label for each action (the browser shows its own words; agents read these). */
+const ACTION_LABEL: Record<LiveAction, string> = {
+  post: 'Post the offer',
+  take: 'Take the bet',
+  cancel: 'Cancel the offer',
+  side: 'Side bet',
+  claim: 'Claim',
+};
 
 interface Planned {
   action: LiveAction;
@@ -104,21 +117,34 @@ export async function describeTx(env: Env, hash: Hex, from?: Hex): Promise<LiveT
   return out;
 }
 
-/** Plan -> run (test user) or hand to the browser (Privy). */
+/** Plan -> run (test user) or hand to the browser (Privy); streamed when the client asks for NDJSON. */
 async function execute(request: Request, env: Env, plan: (user: Party) => Promise<Planned>): Promise<Response> {
+  if (wantsStream(request)) return streamed((emit) => run(request, env, plan, emit));
+  const out = await run(request, env, plan);
+  return json(out.body, { status: out.status });
+}
+
+const refused = (status: number, message: string): Outcome => ({ status, body: { ok: false, error: message } });
+
+async function run(request: Request, env: Env, plan: (user: Party) => Promise<Planned>, emit?: (p: TxProgress) => void): Promise<Outcome> {
   try {
     const { session, user } = signedIn(request, env);
+    // "Checking it against the contract": planning reads the chain, and the send simulates the call.
+    emit?.({ phase: 'preparing', step: 1, total: 1, label: 'Checking', at: Date.now() });
     const p = await plan(user);
+    const label = ACTION_LABEL[p.action];
     const pc = publicClient(env);
     // null: pay in USDC; otherwise swap ETH to exactly the stake first.
     const swap = p.spend > 0n ? await payRoute(env, user, p.spend) : null;
     const approve = await approvalCalls(env, user.address, p.spend);
 
     if (session.k === 'test') {
-      const sent = await sendFrom(env, testUserLabel(session.n), [...(swap ? [swap.call] : []), ...approve, p.call]);
+      // One user operation however many calls it holds (swap, approve, the call): one step for the person.
+      const onProgress = emit ? (x: TxProgress) => emit({ ...x, step: 1, total: 1, label }) : undefined;
+      const sent = await sendFrom(env, testUserLabel(session.n), [...(swap ? [swap.call] : []), ...approve, p.call], onProgress);
       const body = await describeTx(env, sent.at(-1)!.hash);
       if (swap) body.swap = { ...swap.info, txHash: sent[0]!.hash };
-      return json(body, { status: p.action === 'post' || p.action === 'take' || p.action === 'side' ? 201 : 200 });
+      return { status: p.action === 'post' || p.action === 'take' || p.action === 'side' ? 201 : 200, body };
     }
 
     // Privy: simulate when no approval is pending (with one pending, the call would fail on allowance).
@@ -126,7 +152,7 @@ async function execute(request: Request, env: Env, plan: (user: Party) => Promis
       try {
         await pc.call({ account: user.address, to: p.call.to, data: p.call.data });
       } catch (err) {
-        return error(409, friendly(revertReason(err)));
+        return refused(409, friendly(revertReason(err)));
       }
     }
     const sign: SignRequest = {
@@ -137,13 +163,13 @@ async function execute(request: Request, env: Env, plan: (user: Party) => Promis
       ...(approve[0] ? { approve: { to: approve[0].to, data: approve[0].data } } : {}),
       ...(swap ? { steps: [swap.step], swap: swap.info } : {}),
     };
-    return json({ ok: true, sign });
+    return { status: 200, body: { ok: true, sign } };
   } catch (err) {
-    if (err instanceof BadRequest) return error(err.status, err.message);
+    if (err instanceof BadRequest) return refused(err.status, err.message);
     const reason = chainMessage(err);
-    if (reason in FRIENDLY || /^[A-Z][A-Za-z0-9]+$/.test(reason)) return error(409, friendly(reason));
+    if (reason in FRIENDLY || /^[A-Z][A-Za-z0-9]+$/.test(reason)) return refused(409, friendly(reason));
     console.error(JSON.stringify({ msg: 'live write failed', path: new URL(request.url).pathname, error: String(err).slice(0, 400) }));
-    return error(502, `the transaction did not go through: ${reason.slice(0, 200)}`);
+    return refused(502, `the transaction did not go through: ${reason.slice(0, 200)}`);
   }
 }
 

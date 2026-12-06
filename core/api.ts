@@ -465,6 +465,16 @@ export interface LiveTxResponse {
   sidePool?: null;
 }
 
+/**
+ * A money action's streamed answer (POST with `Accept: application/x-ndjson`, Plan 08 C): one JSON
+ * object per line, each a TxProgress, then this last. `status` is the HTTP status the plain answer
+ * would have had.
+ */
+export type TxStreamEnd = { result: unknown; status: number } | { error: string; status: number };
+
+/** One line of the streamed answer. */
+export type TxStreamLine = TxProgress | TxStreamEnd;
+
 /** POST /api/tx: the browser reports a hash it sent so the Worker can check and describe it. */
 export interface TxReport {
   action: LiveAction;

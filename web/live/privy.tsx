@@ -14,7 +14,7 @@ import { createPublicClient, custom } from 'viem';
 import { sepolia } from 'viem/chains';
 import type { SessionResponse, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
-import { sentBy } from '../../core/userop';
+import { sentBy, userOps } from '../../core/userop';
 import { announce } from '../components/Announcer';
 import { onSignOut, useSession } from '../lib/session';
 import type { OnProgress, TxProgress } from './progress';
@@ -118,7 +118,12 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
   const sendTxRef = useRef(sendTransaction);
   sendTxRef.current = sendTransaction;
 
-  /** One sponsored transaction, with its phases: preparing, signing, sponsoring, mining, confirmed (or failed). */
+  /**
+   * One sponsored transaction, with its phases: preparing, signing, sponsoring (Privy's request in
+   * flight), mining (the hash is known), confirmed with the block and the sponsor's gas from the
+   * receipt (or failed). Privy does not expose the user operation before the hash here, so there is
+   * no "submitted" phase on this path.
+   */
   const sendOne = useCallback(
     async (chainId: number, step: Pick<SignStep, 'to' | 'data' | 'value' | 'label'>, n: number, total: number, onProgress?: OnProgress): Promise<Hex> => {
       const say = (phase: TxProgress['phase'], extra: Partial<TxProgress> = {}) => onProgress?.({ phase, step: n, total, label: step.label, ...extra });
@@ -144,7 +149,13 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
         say('failed', { txHash: hash, error: 'the transaction reverted' });
         throw new Error(`${step.label} failed (${hash})`);
       }
-      say('confirmed', { txHash: hash });
+      const op = userOps(receipt).find((o) => o.sender.toLowerCase() === account.toLowerCase());
+      say('confirmed', {
+        txHash: hash,
+        blockNumber: receipt.blockNumber.toString(),
+        ...(op ? { gasPaid: op.actualGasCost.toString() } : {}),
+        ...(op && !/^0x0{40}$/i.test(op.paymaster) ? { paymaster: op.paymaster as Hex } : {}),
+      });
       return hash;
     },
     [walletFor],

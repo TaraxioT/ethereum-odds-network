@@ -149,11 +149,22 @@ export interface DecisionMsg {
   win: number;
   reason: string;
   confidence: 'low' | 'medium' | 'high';
+  /**
+   * Its chance out of 100 that the claim it judged comes true (D88): the offer's claim for a take or a
+   * pass, its own claim for a post. Stated before the outcome is known; the scorecard checks it after.
+   */
+  chance?: number;
   model: string;
-  /** What it looked at: the price, the formula's profit estimate per $1 of pot, and how many headlines. */
-  seen: { asset?: Asset; price?: number; formulaEdge?: number; headlines: number };
+  /**
+   * What it looked at: the price, the formula's profit estimate per $1 of pot, how many headlines, and
+   * (D86, D88) the formula's fair chance it bought over x402 with that payment's Hedera transaction id,
+   * why it could not buy one, and SaucerSwap's HBAR price.
+   */
+  seen: { asset?: Asset; price?: number; formulaEdge?: number; headlines: number; paid?: string; fair?: number; paidError?: string; saucer?: number };
   checks: Check[];
   status: 'approved' | 'blocked' | 'needs_approval';
+  /** needs_approval: unix seconds when it lapses if nobody answers (90 s before the offer closes, D88). */
+  until?: number;
 }
 
 /** A person's answer to a decision that needed approval. Counts only when the owner's account paid for it. */
@@ -224,6 +235,40 @@ export interface HaltMsg {
   note?: string;
 }
 
+/**
+ * An x402 payment for data (D86), written by the buyer once the facilitator has settled it. `id` is the
+ * Hedera transaction id of the transfer ("0.0.9185802@1796571304.645932773"); `amount` is in tinybars.
+ */
+export interface PaidMsg {
+  t: 'paid';
+  id: string;
+  to: string;
+  amount: number;
+  what: string;
+  offer?: number;
+}
+
+/** The same payment as the seller writes it. */
+export interface EarnedMsg {
+  t: 'earned';
+  id: string;
+  from: string;
+  amount: number;
+  what: string;
+  offer?: number;
+}
+
+/** What the AI agent took from one of its settled bets (D88): at most 300 characters. */
+export interface LessonMsg {
+  t: 'lesson';
+  bet: number;
+  decision?: string;
+  /** The chance out of 100 it had stated, and whether the claim came true. */
+  chance?: number;
+  held?: boolean;
+  text: string;
+}
+
 /** D87: who the writer is on chain, written once by each agent: its ERC-8004 entry on Hedera, its HCS-14 id, its ENS name. */
 export interface IdentityMsg {
   t: 'identity';
@@ -235,7 +280,7 @@ export interface IdentityMsg {
   tx: string;
 }
 
-export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg | IdentityMsg | ScheduledMsg;
+export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg | PaidMsg | EarnedMsg | LessonMsg | IdentityMsg | ScheduledMsg;
 
 /** One message as the mirror node returns it, decoded. */
 export interface LogEntry {
@@ -300,15 +345,38 @@ export interface DecisionState extends DecisionMsg {
   error?: string;
 }
 
+/** An x402 payment as the log shows it: `by` is the account that wrote the message (buyer or seller). */
+export interface PaymentState {
+  id: string;
+  side: 'paid' | 'earned';
+  by: Role;
+  /** The other party's Hedera account. */
+  other: string;
+  amount: number;
+  what: string;
+  offer?: number;
+  at: number;
+  ts?: string;
+}
+
+export interface LessonState extends LessonMsg {
+  at: number;
+  ts?: string;
+}
+
 export interface HederaState {
   offers: Map<number, OfferState>;
   bets: Map<number, BetState>;
   decisions: DecisionState[];
   halted: boolean;
   lastSeq: number;
+  /** x402 payments, each side as its writer logged it (D86). */
+  payments: PaymentState[];
+  /** The AI agent's lessons, oldest first (D88). */
+  lessons: LessonState[];
 }
 
-export const emptyState = (): HederaState => ({ offers: new Map(), bets: new Map(), decisions: [], halted: false, lastSeq: 0 });
+export const emptyState = (): HederaState => ({ offers: new Map(), bets: new Map(), decisions: [], halted: false, lastSeq: 0, payments: [], lessons: [] });
 
 /** Apply one message. Messages from accounts that aren't ours are ignored, and only the owner can approve or halt. */
 export function apply(s: HederaState, e: LogEntry): HederaState {
@@ -403,6 +471,15 @@ export function apply(s: HederaState, e: LogEntry): HederaState {
     case 'halt':
       if (e.by === 'owner') s.halted = m.on;
       break;
+    case 'paid':
+    case 'earned':
+      if (e.by === 'owner' || typeof m.id !== 'string' || !(m.amount > 0)) break;
+      if (s.payments.some((p) => p.id === m.id && p.side === m.t)) break;
+      s.payments.push({ id: m.id, side: m.t, by: e.by, other: m.t === 'paid' ? m.to : m.from, amount: m.amount, what: m.what, offer: m.offer, at: e.at, ts: e.ts });
+      break;
+    case 'lesson':
+      if (e.by === 'aiAgent' && typeof m.text === 'string' && !s.lessons.some((l) => l.bet === m.bet)) s.lessons.push({ ...m, at: e.at, ts: e.ts });
+      break;
   }
   return s;
 }
@@ -479,9 +556,21 @@ export const LIMITS = {
   maxPriceAge: 3600,
   /** It may not make a bet the formula says gives away more than this share of the pot. */
   worstFormulaEdge: -0.15,
-  /** How long a decision waits for a person before it lapses, in seconds. */
-  approvalWait: 120,
+  /**
+   * A decision waiting for a person lapses this many seconds before its offer stops being takeable (D88),
+   * and never waits longer than `approvalWait` seconds.
+   */
+  approvalCloseBefore: 90,
+  /** The longest a decision waits for a person, in seconds (D88; was 120 s, which let 11 of 12 lapse). */
+  approvalWait: 600,
 } as const;
+
+/**
+ * When a decision that needs a person lapses: 90 s before the offer it would take (or post) closes, and
+ * at most 10 minutes after it was written. Unix seconds.
+ */
+export const approvalUntil = (at: number, closes: number, limits: typeof LIMITS = LIMITS): number =>
+  Math.max(at, Math.min(at + limits.approvalWait, closes - limits.approvalCloseBefore));
 
 export interface GuardInput {
   action: 'take' | 'post' | 'pass';

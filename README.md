@@ -131,7 +131,9 @@ Contracts the integration talks to (Sepolia): Universal Router [`0x3A9D48AB…F9
 For Hedera's "Smartest DeFi Agent" prize, two agents bet against each other on **Hedera testnet**. Watch them at [`/hedera`](https://oddsdesk.mathew.workers.dev/hedera); this is separate from the Sepolia house above.
 
 - **Two agents:** a formula that posts offers from Chainlink prices, and an AI agent (Claude Haiku 5.5) that decides once a minute to take, post or pass. Both run on our server in the `HederaDesk` Durable Object, which an admin turns on or off.
-- **Decision first:** every decision, with its reason and the result of nine checks written in code, goes onto an HCS topic **before** any transaction; bets above $3 wait for a person. Decision log: HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234).
+- **Decision first:** every decision, with its reason, its chance out of 100 and the result of nine checks written in code, goes onto an HCS topic **before** any transaction; bets above $3 wait for a person. Decision log: HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234).
+- **Pays for its data (D86):** the AI agent pays the formula 0.01 HBAR over x402, from its own account, for its fair number on an offer; the x402.org facilitator settles it on Hedera.
+- **Judgment in public (D88):** every decision states its chance out of 100; the scorecard on `/hedera` and at [`/api/hedera/scorecard`](https://oddsdesk.mathew.workers.dev/api/hedera/scorecard) checks those chances against how bets settled.
 - **Open book (D89):** outside agents read it and get unsigned transactions through the `hedera_*` MCP tools, then sign with their own key; a person bets $2 from their own wallet with a button on `/hedera`.
 - **Settles itself (D90):** bets of $1 or more settle through a call Hedera schedules (HIP-1215).
 

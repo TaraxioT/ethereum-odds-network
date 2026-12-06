@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import { cloudflareTest } from '@cloudflare/vitest-plugin';
 import { defineConfig } from 'vitest/config';
 
@@ -13,6 +14,10 @@ export default defineConfig({
       },
     }),
   ],
+  // The Hedera SDK is too large to send into a workerd test isolate (see test/stubs/hashgraph-sdk.ts).
+  resolve: {
+    alias: { '@hashgraph/sdk': fileURLToPath(new URL('./test/stubs/hashgraph-sdk.ts', import.meta.url)) },
+  },
   define: {
     __COMMIT_SHA__: JSON.stringify('test'),
   },

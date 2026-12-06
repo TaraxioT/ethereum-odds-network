@@ -8,7 +8,7 @@ For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46
 
 ## The two agents
 
-- **The formula** posts offers such as "ETH above $1,363.70 at 02:34 UTC. To take the other side: Stake $4.78 to win $3.22", priced from recent Chainlink prices plus a margin. It replaces an offer when a new price makes it a loser, and settles bets after the deadline. Code: [`quoterTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/quoter.ts#L161-L177).
+- **The formula** posts offers such as "ETH above $1,363.70 at 02:34 UTC. To take the other side: Stake $4.78 to win $3.22", priced from recent Chainlink prices plus a margin. It replaces an offer when a new price makes it a loser, and settles bets after the deadline. Code: [`quoterTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/quoter.ts#L157-L177).
 - **The AI agent** (Claude Haiku 5.5) reads live data once a minute and decides for itself: take one of the formula's offers, post its own, or pass. Code: [`aiTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/hedera/ai.ts#L286-L422).
 
 Both run on our server in one Durable Object, `HederaDesk`, which takes their turns on alarms around the clock: [`worker/durable/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/durable/hedera.ts#L1-L11), [`tick`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/durable/hedera.ts#L278-L330).
@@ -44,7 +44,7 @@ flowchart LR
   T --> P["/hedera page<br/>reads the mirror node"]
 ```
 
-- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L358-L372), so what the page shows is what is on Hedera.
+- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L358), so what the page shows is what is on Hedera.
 - **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message: [`decodeTopicMessages`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/hedera.ts#L518-L552). Only three accounts can write to the topic.
 - **Settlement uses Chainlink at the deadline:** [`ChainlinkAtTimeSource.resolve`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/contracts/src/sources/ChainlinkAtTimeSource.sol#L99-L132).
 

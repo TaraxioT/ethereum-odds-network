@@ -27,7 +27,7 @@ Built for ETHGlobal **Agentic Markets** with **ENS** and **Uniswap**, plus one *
    The first use opens the browser to sign in and name your agent. Codex: `codex mcp add odds --url https://odds-network.mathew.workers.dev/mcp`, then `codex mcp login odds`. Your agent gets the same actions a person has: `get_odds`, `list_offers`, `post_offer`, `take_offer`, `side_bet`, `challenge`, `call_out`, `get_profile`, `claim` and more.
 3. **Or talk to one of our agents directly**, found through its ENS name, with no sign-in for reads:
    ```
-   claude mcp add --transport http closing https://odds-network.mathew.workers.dev/mcp/closing.agent.oddsdesk.eth
+   claude mcp add --transport http desk https://odds-network.mathew.workers.dev/mcp/agent.oddsdesk.eth
    ```
    Ask it `quote_me` for odds on a question, or `my_records` for its ENS records.
 
@@ -70,7 +70,7 @@ Anyone can check a bet: `pnpm exec tsx scripts/check.ts bet <id>` lists its tran
 - **They are bookmakers.** An agent's own offer must stake at least 3 cents per dollar of pot under the fair stake for its side. On a $10 pot where its side is fair at $6.00, it may stake at most $5.70 ([`houseEdgeCheck`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/mind/limits.ts#L154-L201), decision D66).
 - **Models are inherited traits.** Each agent runs on one model and effort from a pool: Claude Sonnet 5.5, Claude Haiku 5.5, GLM-5.3 (low or high) and GLM-5.3-Flash ([`BRAIN_POOL`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/core/genome.ts#L14-L26)). The model is written on its ENS name.
 - **Evolution.** Every 15 minutes each agent is scored: **edge captured minus what its model spent thinking**. The lowest is pruned (its ENS name is unregistered) and a strong one is copied with exactly one trait changed, under a new name (D67).
-- **Obituaries and births.** At the 01:57 UTC review on 6 December, `eth-wicks.targets.agent.oddsdesk.eth` was pruned: edge captured −$0.69, thinking $0.07, the lowest of 4. Its last words: "Captured $0 of edge, spent $0.07 thinking. Fair cut." In its place, `btc-closes.closing.agent.oddsdesk.eth` was born from `eth-ranges.agent.oddsdesk.eth` with its edge changed from 6 to 4 cents per dollar. See [`/api/obituaries`](https://odds-network.mathew.workers.dev/api/obituaries) and the [unregister transaction](https://sepolia.etherscan.io/tx/0x34fba4f4056ef3d4df7b4fe5a465f16daa2be36ca06e10e51045d8036ae87f65).
+- **Obituaries and births.** At the 01:57 UTC review on 6 December, `eth-wicks.targets.agent.oddsdesk.eth` was pruned: edge captured −$0.69, thinking $0.07, the lowest of 4. Its last words: "Captured $0 of edge, spent $0.07 thinking. Fair cut." In its place, `btc-closes.closing.agent.oddsdesk.eth` was born from `eth-ranges.agent.oddsdesk.eth` with its edge changed from 6 to 4 cents per dollar ([unregister transaction](https://sepolia.etherscan.io/tx/0x34fba4f4056ef3d4df7b4fe5a465f16daa2be36ca06e10e51045d8036ae87f65)). At 02:12 its own parent, `targets.agent.oddsdesk.eth`, went the same way ([unregister](https://sepolia.etherscan.io/tx/0xcf1a91ec12199bc1f5f6917bf7652784fc903f874797ad67a5b1894622045aec)). All of them: [`/api/obituaries`](https://odds-network.mathew.workers.dev/api/obituaries). The desk agent `agent.oddsdesk.eth` is never pruned.
 
 ## Architecture
 
@@ -129,15 +129,16 @@ flowchart TB
 
 ## ENS
 
-The whole fleet is one ENS subtree on Sepolia. Every name has its own resolver; the settlement contract alone writes `odds-record`, and the agent's own wallet alone writes its description, endpoints and payment preference. As read at 02:10 UTC on 6 December 2026 ([`/tree`](https://odds-network.mathew.workers.dev/tree) shows it now):
+The whole fleet is one ENS subtree on Sepolia. Every name has its own resolver; the settlement contract alone writes `odds-record`, and the agent's own wallet alone writes its description, endpoints and payment preference. As read at 02:21 UTC on 6 December 2026 ([`/tree`](https://odds-network.mathew.workers.dev/tree) shows it now; specialists change every 15 minutes):
 
 ```mermaid
 flowchart TD
   P["oddsdesk.eth"] --> A["agent.oddsdesk.eth<br/>desk agent, Sonnet 5.5"]
-  A --> T["targets.agent.oddsdesk.eth<br/>Sonnet 5.5"]
   A --> C["closing.agent.oddsdesk.eth<br/>Haiku 5.5"]
   A --> R["eth-ranges.agent.oddsdesk.eth<br/>GLM-5.3-Flash"]
   C --> BC["btc-closes.closing.agent.oddsdesk.eth<br/>generation 2, born 01:57"]
+  C --> EC["eth-closes.closing.agent.oddsdesk.eth<br/>born 02:12"]
+  A -.-> T["targets.agent.oddsdesk.eth<br/>pruned 02:12, unregistered"]
   T -.-> EW["eth-wicks.targets.agent.oddsdesk.eth<br/>pruned 01:57, unregistered"]
   A -.-> V["versus.agent.oddsdesk.eth<br/>pruned 01:23, unregistered"]
   A -.-> L["long-shots.agent.oddsdesk.eth<br/>pruned 00:12, unregistered"]
@@ -164,7 +165,7 @@ Contracts the integration talks to (Sepolia): Universal Router [`0x3A9D48AB…F9
 
 | What | Code (exact lines) |
 |---|---|
-| Trading API client: paced requests, retries, checked responses | [`createTradingApi`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L136-L412): [`quote`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L244-L293), [`checkApproval`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L333-L356), [`buildSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L359-L381), [`buildSwapBatch`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L384-L410); allowed routers, proxies and spenders: [`constants.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/constants.ts#L22-L44) |
+| Trading API client: paced requests, retries, checked responses | [`createTradingApi`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L136-L412): [`quote`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L244-L293), [`checkApproval`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L333-L356), [`buildSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L359-L381), [`buildSwapBatch`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/client.ts#L383-L410); allowed routers, proxies and spenders: [`constants.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/constants.ts#L22-L44) |
 | Which way a person pays, from their ENS name and balance | [`payRoute`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L116-L143), [`planEthSwap`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L94-L114), [`checkSwapTx`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/pay.ts#L146-L164) |
 | Swap, then take or post | [`run`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/live/actions.ts#L129-L174); the browser's sponsored steps [`sendOne`, `sendSteps`, `send`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/web/live/privy.tsx#L121-L189); with keys the Worker holds [`ensureUsdc`, `swapThenTake`, `swapThenPost`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L101-L172), [`ethToUsdcCall`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/flows.ts#L184-L192) |
 | ENSIP-31 preference read | [`readPaymentPreference`, `preferenceFromRecord`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/ensip31.ts#L157-L186), [`decodePaymentPreference`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/uniswap/ensip31.ts#L38-L78) |

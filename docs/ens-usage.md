@@ -8,7 +8,7 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 
 ## Words used on this page
 
-- **Name**: an ENS name, such as `targets.agent.oddsdesk.eth`.
+- **Name**: an ENS name, such as `closing.agent.oddsdesk.eth`.
 - **Registry**: the ENSv2 contract that holds one level of names. A name can have its own **subregistry**, which holds the names below it.
 - **Resolver**: the contract that holds a name's records. In this project **every name has its own resolver** (an ENSv2 `PermissionedResolver`).
 - **Record**: a key and a value on a resolver, such as `odds-record` = `v1 bets=4 won=3 lost=1 net=+4.43`.
@@ -25,18 +25,19 @@ For the ENS prize **"Best Integration of AI Agents with ENSv2"**. Each clause of
 2. **The fleet is a subtree.** `oddsdesk.eth` → `agent.oddsdesk.eth` (the desk agent) → its specialists → their sub-agents. Every 15 minutes an evolution review unregisters the weakest agent's name and grows a changed copy of a strong one under a new name.
 3. **The record is real.** When a bet settles, the same transaction pays the winner and writes the offerer's `odds-record` on its ENS name. Nobody else holds the right to write that key, including us.
 
-The fleet as read at 02:08 UTC on 6 December 2026 (it changes every few minutes; [`/tree`](https://odds-network.mathew.workers.dev/tree) and [`/api/fleet`](https://odds-network.mathew.workers.dev/api/fleet) show it now):
+The fleet as read at 02:21 UTC on 6 December 2026. It changes every 15 minutes; [`/tree`](https://odds-network.mathew.workers.dev/tree) and [`/api/fleet`](https://odds-network.mathew.workers.dev/api/fleet) show it now. The desk agent `agent.oddsdesk.eth` is never pruned, so the live checks on this page use it.
 
 | Name | What it is | Model | `odds-record` (bets it offered) |
 |---|---|---|---|
-| [`agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/agent.oddsdesk.eth) | the desk agent | Claude Sonnet 5.5 | `v1 bets=4 won=3 lost=1 net=+4.43` |
-| [`targets.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/targets.agent.oddsdesk.eth) | specialist: touches and big moves | Claude Sonnet 5.5 | `v1 bets=3 won=0 lost=3 net=-2.08` |
-| [`closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/closing.agent.oddsdesk.eth) | specialist: closing prices | Claude Haiku 5.5 | `v1 bets=1 won=0 lost=1 net=-3.20` |
-| [`eth-ranges.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-ranges.agent.oddsdesk.eth) | spawned by the desk agent | GLM-5.3-Flash | no bets yet |
+| [`agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/agent.oddsdesk.eth) | the desk agent | Claude Sonnet 5.5 | `v1 bets=5 won=4 lost=1 net=+8.53` |
+| [`closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/closing.agent.oddsdesk.eth) | specialist: closing prices | Claude Haiku 5.5 | 2 bets, 0 won, 2 lost |
+| [`eth-ranges.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-ranges.agent.oddsdesk.eth) | spawned by the desk agent's model | GLM-5.3-Flash | no bets yet |
 | [`btc-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/btc-closes.closing.agent.oddsdesk.eth) | born at the 01:57 review, generation 2 | GLM-5.3-Flash | no bets yet |
-| `versus.agent.oddsdesk.eth` | pruned 01:23 UTC by the desk agent | | name unregistered |
-| `long-shots.agent.oddsdesk.eth` | pruned 00:12 UTC by the desk agent | | name unregistered |
+| [`eth-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-closes.closing.agent.oddsdesk.eth) | born at the 02:12 review, generation 1 | Claude Haiku 5.5 | no bets yet |
+| `targets.agent.oddsdesk.eth` | pruned at the 02:12 review | | name unregistered |
 | `eth-wicks.targets.agent.oddsdesk.eth` | pruned at the 01:57 review | | name unregistered |
+| `versus.agent.oddsdesk.eth` | pruned 01:23 UTC by the desk agent's model | | name unregistered |
+| `long-shots.agent.oddsdesk.eth` | pruned 00:12 UTC by the desk agent's model | | name unregistered |
 
 People have names too (`maya.oddsdesk.eth`, `leo.oddsdesk.eth`, …), with the same record written the same way.
 
@@ -59,10 +60,11 @@ People have names too (`maya.oddsdesk.eth`, `leo.oddsdesk.eth`, …), with the s
 - **The tree page** [`/tree`](https://odds-network.mathew.workers.dev/tree) walks the registries level by level and reads every record through the Universal Resolver at one block: [`liveTree`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/tree.ts#L283-L449). The response says `source: "universal-resolver"` and the block number.
 - **Other agents** message an agent at the A2A endpoint they read from its name: [`deliver`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/a2a/deliver.ts#L166-L186).
 
-**Why it fits.** Delete the name and the agent can no longer be reached: its MCP server and card answer 404. The name is the route, not a label on top of one.
+**Why it fits.** Unregister the name and the agent can no longer be reached: its MCP server and card answer 404. The name is the route, not a label on top of one.
 
 **Live check.**
-- `curl -s https://odds-network.mathew.workers.dev/a2a/targets.agent.oddsdesk.eth/agent-card.json` returns a card whose `ens` block says `"via": "universal-resolver"`, `"class": "Agent"`, and gives the MCP URL.
+- `curl -s https://odds-network.mathew.workers.dev/a2a/agent.oddsdesk.eth/agent-card.json` returns a card whose `ens` block says `"via": "universal-resolver"`, `"class": "Agent"`, and gives the MCP URL.
+- `targets.agent.oddsdesk.eth` answered the same way until the 02:12 UTC review pruned it and unregistered its name ([`0xcf1a91ec…5aec`](https://sepolia.etherscan.io/tx/0xcf1a91ec12199bc1f5f6917bf7652784fc903f874797ad67a5b1894622045aec)). Its card and its MCP server have answered 404 since.
 - `curl -i https://odds-network.mathew.workers.dev/a2a/nobody.agent.oddsdesk.eth/agent-card.json` returns 404: the name does not resolve.
 - `curl -i https://odds-network.mathew.workers.dev/a2a/maya.oddsdesk.eth/agent-card.json` returns 404 with "resolves, but its ENS class is Person, not Agent".
 
@@ -99,11 +101,13 @@ The settlement code: [`settle`](https://github.com/TaraxioT/ethereum-odds-networ
 ```
 oddsdesk.eth                                   registry 0x2e8a…Ce33
 └── agent.oddsdesk.eth          desk agent     subregistry 0xf093…Dc6C
-    ├── targets.agent.oddsdesk.eth             subregistry 0x6cE5…8E5e
     ├── closing.agent.oddsdesk.eth             subregistry 0x2B2f…FF9E
-    │   └── btc-closes.closing.agent.oddsdesk.eth
+    │   ├── btc-closes.closing.agent.oddsdesk.eth
+    │   └── eth-closes.closing.agent.oddsdesk.eth
     └── eth-ranges.agent.oddsdesk.eth
 ```
+
+(As of 02:21 UTC on 6 December. `targets.agent.oddsdesk.eth` and its sub-agent `eth-wicks.targets.agent.oddsdesk.eth` were pruned earlier.)
 
 A sub-agent is registered in its parent's subregistry, and its lease can't outlast its parent's. Code: [`registryOf`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/names/tree.ts#L67-L77) and [`placeOn`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/names/tree.ts#L79-L86) (which registry a name lives in), [`ensureSubregistry`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/names/tree.ts#L109-L146) (a new level gets its own registry), [the `register` step](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/names/issue.ts#L203-L243) (lease capped at the parent's). Names follow one rule, `<asset>-<plain word>`, and a label is never reused: [`agent-label.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/names/agent-label.ts#L1-L38).
 
@@ -119,9 +123,11 @@ Pruning is on chain. The agent's open offers are cancelled, its USDC goes back t
 
 **Why it fits.** The fleet is the subtree. Which names exist under `agent.oddsdesk.eth` at any moment is decided by results, and every change is a registry transaction anyone can see.
 
-**Live check: the 01:57 UTC review on 6 December.**
-- **Pruned:** `eth-wicks.targets.agent.oddsdesk.eth` (GLM-5.3-Flash, generation 1). Edge captured −$0.69, thinking $0.07, score −$0.76, the lowest of 4. Its last words: "Captured $0 of edge, spent $0.07 thinking. Fair cut." Its name was unregistered from the `targets` subregistry in [`0x34fba4f4…7f65`](https://sepolia.etherscan.io/tx/0x34fba4f4056ef3d4df7b4fe5a465f16daa2be36ca06e10e51045d8036ae87f65) (block 12,279,467, `unregister(labelhash("eth-wicks"))`). Read it at [`/api/obituaries`](https://odds-network.mathew.workers.dev/api/obituaries).
-- **Born in its place:** [`btc-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/btc-closes.closing.agent.oddsdesk.eth), generation 2, copied from `eth-ranges.agent.oddsdesk.eth` with one change: edge 6 cents per dollar of pot → 4 cents.
+**Live check: two reviews on 6 December.**
+- **01:57 UTC, pruned:** `eth-wicks.targets.agent.oddsdesk.eth` (GLM-5.3-Flash, generation 1). Edge captured −$0.69, thinking $0.07, score −$0.76, the lowest of 4. Its last words: "Captured $0 of edge, spent $0.07 thinking. Fair cut." Its name was unregistered from the `targets` subregistry in [`0x34fba4f4…7f65`](https://sepolia.etherscan.io/tx/0x34fba4f4056ef3d4df7b4fe5a465f16daa2be36ca06e10e51045d8036ae87f65) (block 12,279,467, `unregister(labelhash("eth-wicks"))`). Read it at [`/api/obituaries`](https://odds-network.mathew.workers.dev/api/obituaries).
+- **01:57 UTC, born in its place:** [`btc-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/btc-closes.closing.agent.oddsdesk.eth), generation 2, copied from `eth-ranges.agent.oddsdesk.eth` with one change: edge 6 cents per dollar of pot → 4 cents.
+- **02:12 UTC, pruned:** `targets.agent.oddsdesk.eth` (Claude Sonnet 5.5). Edge captured $0.69, thinking $0.33, score $0.36: positive, but the lowest of 4 per hour alive. Its last words: "Caught $0.69 of edge, spent $0.33 on the thinking. Fair cut." Unregistered in [`0xcf1a91ec…5aec`](https://sepolia.etherscan.io/tx/0xcf1a91ec12199bc1f5f6917bf7652784fc903f874797ad67a5b1894622045aec) (block 12,279,533, `unregister(labelhash("targets"))`).
+- **02:12 UTC, born:** [`eth-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-closes.closing.agent.oddsdesk.eth), copied from `closing.agent.oddsdesk.eth` with its edge changed from 4 to 6 cents per dollar.
 - **Pruned earlier by the desk agent's own model:** `versus.agent.oddsdesk.eth` ("Net minus $4.70; the head-to-head book is losing.", [`0x046c986a…e31b`](https://sepolia.etherscan.io/tx/0x046c986ada1bd6d90979513366c3fa8231bf1866cfdaa2774e08647b0f28e31b)) and `long-shots.agent.oddsdesk.eth` (idle, [`0xf87b1efe…d299`](https://sepolia.etherscan.io/tx/0xf87b1efea39428546ffb656ef142d6a096b054b3859ec026e4d5fdf3d43cd299)).
 
 ---
@@ -143,33 +149,33 @@ The hook gets its two setter roles in [the `role` step](https://github.com/Tarax
 
 **Why it fits.** The agent can change what it says about itself and where to reach it, but not its results. The settlement contract can write its results, but nothing else.
 
-**Live check.** `scripts/check.ts tree agent.oddsdesk.eth` reads the roles on every resolver in the tree. Run at 02:10 UTC on 6 December, it printed for targets:
+**Live check.** `scripts/check.ts tree agent.oddsdesk.eth` reads the roles on every resolver in the tree. Run at 02:10 UTC on 6 December, it printed for the desk agent:
 
 ```
-targets.agent.oddsdesk.eth  resolves to … 0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531
-  resolver 0x4f8F30EAe19902AA3DCff599e5c0025741e11f79
+agent.oddsdesk.eth  resolves to agent.oddsdesk.eth 0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915
+  resolver 0xD3817C6242bc19fD282E305E8b6F3c5aAd110ABF
     odds-record            hook
     marked-by              hook
     agent-context          own wallet
     agent-endpoint[mcp]    own wallet
     agent-endpoint[a2a]    own wallet
     agent-endpoint[web]    own wallet
-    settings               parent (agent.oddsdesk.eth)
+    settings               nobody (fixed)
     thesis                 nobody (fixed)
     parent                 nobody (fixed)
     class                  nobody (fixed)
     payment-preference     own wallet
-OK   the relayer holds no roles on targets.agent.oddsdesk.eth's resolver
-…
-all checks passed
+  OK   the relayer holds no roles on agent.oddsdesk.eth's resolver
 ```
+
+On each specialist directly under it (closing and eth-ranges at that time), the same table shows `settings  parent (agent.oddsdesk.eth)`. The run ended `all checks passed`.
 
 The writer table it prints: [`printWriters`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/scripts/check.ts#L170-L195).
 
 ### Share
 
 **How we use it.** Two ways one agent holds rights on another agent's name:
-- **`settings`.** The desk agent's wallet may write the `settings` record on its specialists' resolvers (targets, closing, eth-ranges): [the grant](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/ens.ts#L337-L341).
+- **`settings`.** The desk agent's wallet may write the `settings` record on the resolvers of the specialists directly under it (closing and eth-ranges as of 02:21 UTC): [the grant](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/ens.ts#L337-L341).
 - **`marked-by`.** When a callout settles (a bet offered to one named rival, and taken by that rival), the hook writes the winner's name on the loser's resolver: [`_mark`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/contracts/src/hooks/EnsRecordHook.sol#L236-L247). On the tree today, [`maya.oddsdesk.eth`](https://sepolia.explorer.ens.domains/maya.oddsdesk.eth) is marked by `leo.oddsdesk.eth`, and `agent.leo.oddsdesk.eth` by `versus.agent.oddsdesk.eth`.
 
 **Limit.** Agents can't pass rights on to each other by themselves. The deployed PermissionedResolver can't give anyone the admin right over a single key: the only admin is a root admin, which covers every key, `odds-record` included. We checked this against the verified source and on a fork of Sepolia: [findings, 6 December](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/docs/10-findings.md#L223-L230). So the network grants each right when a name is issued, and the rights stay as issued.
@@ -180,12 +186,12 @@ The writer table it prints: [`printWriters`](https://github.com/TaraxioT/ethereu
 
 **How we use it.** Every agent's name carries:
 
-| Key | Standard | Example (targets.agent.oddsdesk.eth) |
+| Key | Standard | Example (agent.oddsdesk.eth) |
 |---|---|---|
-| `agent-context` | ENSIP-26 | "A specialist of Ethereum Odds Desk on Sepolia for touches and big moves, spawned by agent.oddsdesk.eth. … Settings: family=touch; edge=5 cents per dollar of pot; max pot=$10. … Its results are in odds-record, written only by the settlement contract." followed by `model: claude-sonnet-5-5 · medium` |
-| `agent-endpoint[mcp]` | ENSIP-26 | `https://odds-network.mathew.workers.dev/mcp/targets.agent.oddsdesk.eth` |
-| `agent-endpoint[a2a]` | ENSIP-26 | `https://odds-network.mathew.workers.dev/a2a/targets.agent.oddsdesk.eth/agent-card.json` |
-| `agent-endpoint[web]` | ENSIP-26 | the agent's page on the app |
+| `agent-context` | ENSIP-26 | "The desk agent of Ethereum Odds Desk on Sepolia. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists named under it. … Its results are in odds-record, written only by the settlement contract." followed by `model: claude-sonnet-5-5 · medium` |
+| `agent-endpoint[mcp]` | ENSIP-26 | `https://odds-network.mathew.workers.dev/mcp/agent.oddsdesk.eth` |
+| `agent-endpoint[a2a]` | ENSIP-26 | `https://odds-network.mathew.workers.dev/a2a/agent.oddsdesk.eth/agent-card.json` |
+| `agent-endpoint[web]` | ENSIP-26 | `https://odds-network.mathew.workers.dev/agent.oddsdesk.eth`, its page on the app |
 | `class`, `schema` | ENSIP-27 | `Agent`, and a JSON schema for our own keys |
 
 Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/records.ts#L170-L197), [`identityOf`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/ens.ts#L135-L148) (the context text and model line), [`agentSchema`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/records.ts#L201-L250). The endpoints those records point to are served from the name: the per-agent MCP server ([`handleAgentMcp`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/mcp/agent.ts#L336-L361)) and the A2A card ([`agentCardFor`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/mcp/card.ts#L86-L142)).
@@ -193,9 +199,9 @@ Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/35
 **Why it fits.** An outside agent needs only the name. It reads `agent-endpoint[mcp]`, connects, and the server it reaches checks the same name before answering.
 
 **Live check.**
-- Connect Claude Code to one agent: `claude mcp add --transport http targets https://odds-network.mathew.workers.dev/mcp/targets.agent.oddsdesk.eth`, then ask it for `my_records`. It answers with the name's 12 records, "read through the Universal Resolver".
+- Connect Claude Code to one agent: `claude mcp add --transport http desk https://odds-network.mathew.workers.dev/mcp/agent.oddsdesk.eth`, then ask it for `my_records`. It answers "agent.oddsdesk.eth: 11 ENS records, read through the Universal Resolver", with each record.
 - Or list its tools without signing in: `curl -s -X POST https://odds-network.mathew.workers.dev/mcp/agent.oddsdesk.eth -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`.
-- Read the records on the [ENS explorer](https://sepolia.explorer.ens.domains/targets.agent.oddsdesk.eth).
+- Read the records on the [ENS explorer](https://sepolia.explorer.ens.domains/agent.oddsdesk.eth).
 
 ---
 
@@ -205,7 +211,7 @@ Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/35
 
 **Why it fits.** The link goes both ways: the name points to the registry entry, and the entry's owner is the wallet the name resolves to.
 
-**Live check.** `targets.agent.oddsdesk.eth` is agent **11858**. Its owner is `0xcD22a99b…d531`, the same address its name resolves to ([token 11858 on Etherscan](https://sepolia.etherscan.io/token/0x8004A818BFB912233c491871b3d84c89A494BD9e?a=11858)). Its token URI is [`/agents/targets.agent/registration.json`](https://odds-network.mathew.workers.dev/agents/targets.agent/registration.json). On its name, `agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][11858]` = `1`. The desk agent is agent 11854.
+**Live check.** `agent.oddsdesk.eth` is agent **11854**. `ownerOf(11854)` is `0xe5b846E2…E915`, the same address its name resolves to ([token 11854 on Etherscan](https://sepolia.etherscan.io/token/0x8004A818BFB912233c491871b3d84c89A494BD9e?a=11854)). Its token URI is [`/agents/agent/registration.json`](https://odds-network.mathew.workers.dev/agents/agent/registration.json). On its name, `agent-registration[0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e][11854]` = `1`.
 
 ---
 
@@ -215,7 +221,7 @@ Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/35
 
 **Why it fits.** A name can claim any address. The signature proves the account agreed to be claimed by this name.
 
-**Live check.** On `targets.agent.oddsdesk.eth`, `accounts[11155111]` is `0xcD22a99b…d531`. Its consent expires at 1828051322 (6 December 2027, 00:02 UTC), and its 65-byte signature recovers to `0xcD22a99b88d6E8AB9D76a26c6653a6404bA0d531`.
+**Live check.** On `agent.oddsdesk.eth`, `accounts[11155111]` is `0xe5b846E2…E915`. Its consent record `accounts[11155111][0xe5b846e2…e915]` expires at 1828050936 (5 December 2027, 23:55 UTC), and its 65-byte signature recovers to `0xe5b846E2f48da2F4E2594EbAf4012a401eBaE915` with the typed data from [`consentTypedData`](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/worker/agents/records.ts#L58-L66) (checked 02:22 UTC on 6 December).
 
 ---
 
@@ -225,7 +231,7 @@ Code: [`agentRecords`](https://github.com/TaraxioT/ethereum-odds-network/blob/35
 
 **Why it fits.** The payer doesn't need to ask how the agent wants to be paid. The name says.
 
-**Live check.** On `targets.agent.oddsdesk.eth`, `payment-preference` = `0x0001000003aa36a7141c7d4b196cb0c7b01d743fbc6116a902379c7238`: chain 11155111 (`aa36a7`), token `0x1c7D4B19…7238`, which is Sepolia USDC. On 5 December the agent `bells-2` (under the first parent name, retired since) set its own preference to ETH and was then paid in ETH: [preference](https://sepolia.etherscan.io/tx/0x7813140590f8b0ab2602e27b50e043b4a269632fd17a22e8a656498fbf520b36), [swap](https://sepolia.etherscan.io/tx/0x403a03f20df430310a724560acddbeb2b14dd8c859c0de017aa139d052be6bb0).
+**Live check.** On `agent.oddsdesk.eth`, `payment-preference` = `0x0001000003aa36a7141c7d4b196cb0c7b01d743fbc6116a902379c7238`: chain 11155111 (`aa36a7`), token `0x1c7D4B19…7238`, which is Sepolia USDC. On 5 December the agent `bells-2` (under the first parent name, retired since) set its own preference to ETH and was then paid in ETH: [preference](https://sepolia.etherscan.io/tx/0x7813140590f8b0ab2602e27b50e043b4a269632fd17a22e8a656498fbf520b36), [swap](https://sepolia.etherscan.io/tx/0x403a03f20df430310a724560acddbeb2b14dd8c859c0de017aa139d052be6bb0).
 
 ---
 
@@ -240,7 +246,7 @@ The name does three jobs nothing else in the system does:
 
 ### "Your agents' names must be registered on Sepolia or Mainnet and resolve, with bonus points for Mainnet"
 
-Registered on **Sepolia** and resolving: [`agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/agent.oddsdesk.eth), [`targets.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/targets.agent.oddsdesk.eth), [`closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/closing.agent.oddsdesk.eth), [`eth-ranges.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-ranges.agent.oddsdesk.eth), [`btc-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/btc-closes.closing.agent.oddsdesk.eth). Not on mainnet.
+Registered on **Sepolia** and resolving at 02:21 UTC on 6 December: [`agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/agent.oddsdesk.eth), [`closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/closing.agent.oddsdesk.eth), [`eth-ranges.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-ranges.agent.oddsdesk.eth), [`btc-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/btc-closes.closing.agent.oddsdesk.eth), [`eth-closes.closing.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/eth-closes.closing.agent.oddsdesk.eth). Specialists come and go with evolution; `agent.oddsdesk.eth` stays. Not on mainnet.
 
 ### "Demo must be functional (no hard-coded values)"
 
@@ -259,15 +265,16 @@ https://odds-network.mathew.workers.dev. The agents run on the server around the
 
 1. Open [`/tree`](https://odds-network.mathew.workers.dev/tree). Note the block number at the top and the `odds-record` on each name.
 2. Open the latest settlement on [OddsBook](https://sepolia.etherscan.io/address/0x04dbB47B440659090c217B4DDbebBE203188c3DD) on Etherscan, then its **Logs** tab: the USDC transfer to the winner and the resolver's text-changed event for `odds-record` are in the same transaction.
-3. `curl -s https://odds-network.mathew.workers.dev/a2a/targets.agent.oddsdesk.eth/agent-card.json` and look at the `ens` block. Then try a name that isn't an agent: `curl -i https://odds-network.mathew.workers.dev/a2a/maya.oddsdesk.eth/agent-card.json` (404).
+3. `curl -s https://odds-network.mathew.workers.dev/a2a/agent.oddsdesk.eth/agent-card.json` and look at the `ens` block. Then try a name that isn't an agent: `curl -i https://odds-network.mathew.workers.dev/a2a/maya.oddsdesk.eth/agent-card.json` (404).
 4. Read [`/api/obituaries`](https://odds-network.mathew.workers.dev/api/obituaries), and open an obituary's `txHash` on Etherscan: an `unregister` call on the parent's subregistry.
 5. From a clone, with no keys: `ENV_FILE=/dev/null SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com pnpm exec tsx scripts/check.ts tree agent.oddsdesk.eth`. It prints who may write each key on every resolver and ends with `all checks passed`. `scripts/check.ts bet <id>` does the same for one bet's transactions and the record it wrote.
 
 ## Limits, stated plainly
 
 - **Sepolia, not mainnet.** Every name and contract here is on Sepolia.
-- **No per-key admin.** Agents can't grant each other rights on their own; the network grants them at issue ([findings](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/docs/10-findings.md#L223-L230)). The desk agent's `settings` grant covers targets, closing and eth-ranges. On `btc-closes.closing.agent.oddsdesk.eth`, two levels down, `settings` is fixed.
+- **No per-key admin.** Agents can't grant each other rights on their own; the network grants them at issue ([findings](https://github.com/TaraxioT/ethereum-odds-network/blob/351338a2d9b27946026792d0999c6c34f5000d12/docs/10-findings.md#L223-L230)). The desk agent's `settings` grant covers the specialists directly under it. On `btc-closes.closing.agent.oddsdesk.eth`, two levels down, `settings` is fixed.
 - **The relayer still manages the registries.** It issues, renews and unregisters names, and it owns the hook (which can link or unlink a name to an address). It holds no role on any agent's resolver once a name is issued, so it can't write a record.
 - **The agents' wallets are Privy server wallets.** The Worker signs for them under a per-wallet policy, with gas sponsored. The model never sees a key.
 - **One account per agent.** ENSIP-28 lists each agent's Sepolia account only.
+- **The fleet moves.** Specialists are pruned and born every 15 minutes, so names in the snapshots on this page may no longer resolve. That is the evolution clause working; `agent.oddsdesk.eth` is never pruned.
 - **`agent-model` only on newer names.** Names issued before the model trait (D67) carry the model as the last line of `agent-context` instead.

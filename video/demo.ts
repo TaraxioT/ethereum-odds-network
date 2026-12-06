@@ -15,6 +15,41 @@ export async function camera(page: Page) {
   });
 }
 
+/** Headless Chromium draws no pointer: this one follows real mouse events and ripples on a press. */
+export async function pointer(page: Page) {
+  await page.addInitScript(() => {
+    const boot = () => {
+      const c = document.createElement('div');
+      c.id = 'demo-cursor';
+      c.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;opacity:0;transition:transform 480ms cubic-bezier(.3,.7,.2,1),opacity 200ms';
+      c.innerHTML = '<svg width="30" height="30" viewBox="0 0 24 24" style="display:block;filter:drop-shadow(0 2px 6px #000)"><path d="M4 2l15 9-7 1.6L8.6 20z" fill="#fff" stroke="#05070a" stroke-width="1.4"/></svg>' +
+        '<i style="position:absolute;left:-20px;top:-20px;width:44px;height:44px;border-radius:50%;border:3px solid #29f0ff;opacity:0"></i>';
+      const at = (x: number, y: number) => {
+        c.style.transform = `translate(${x}px,${y}px)`;
+        c.style.opacity = '1';
+        try { sessionStorage.setItem('demoCursor', `${x},${y}`); } catch { /* file:// */ }
+      };
+      try { const v = sessionStorage.getItem('demoCursor'); if (v) { const [x, y] = v.split(',').map(Number); at(x!, y!); } } catch { /* none */ }
+      document.documentElement.appendChild(c); // after body, so it sits above #demo-fx
+      addEventListener('mousemove', (e) => at(e.clientX, e.clientY), true);
+      addEventListener('mousedown', () => c.querySelector('i')!.animate([{ opacity: 1, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(1.5)' }], { duration: 520, easing: 'ease-out' }), true);
+    };
+    if (document.body) boot(); else document.addEventListener('DOMContentLoaded', boot);
+  });
+}
+
+/** Glide the pointer to an element (the CSS transition is the glide), then optionally press it. */
+export async function tap(page: Page, target: Locator, click = true, pause = 500) {
+  const el = target.first();
+  await el.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(250);
+  const b = await el.boundingBox();
+  if (b) await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.waitForTimeout(560);
+  if (click) await el.click({ delay: 110 });
+  await page.waitForTimeout(pause);
+}
+
 /** Prints when a scene starts, in seconds from the part's first mark, so video/narration.md can be timed against a take. */
 let t0 = 0;
 export function mark(scene: string, first = false) {
@@ -120,6 +155,8 @@ export async function caption(page: Page, title: string, line = '', holdMs = 0) 
 export async function card(page: Page, big: string, small: string, holdMs: number) {
   await page.evaluate(
     ([b, s]) => {
+      const cur = document.getElementById('demo-cursor');
+      if (cur) cur.style.opacity = '0';
       const el = document.createElement('div');
       el.id = 'demo-card';
       el.style.cssText = [
@@ -162,6 +199,8 @@ export const LIFE = [
 export async function loop(page: Page, opts: { title: string; centre: string; foot?: string; hold: number; lit?: 'step' | 'all' }) {
   await page.evaluate(
     ([o, steps]) => {
+      const cur = document.getElementById('demo-cursor');
+      if (cur) cur.style.opacity = '0';
       const el = document.createElement('div');
       el.id = 'demo-card';
       el.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#05070a;color:#eef3f8;transition:opacity 400ms ease;font-family:Saira,system-ui,sans-serif';

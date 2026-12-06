@@ -10,7 +10,7 @@ const SESSION = fileURLToPath(new URL('./assets/mcp-session.html', import.meta.u
 const BET = process.env.MCP_BET ?? 'b-1000043';
 
 test('mcp', async ({ page, context }) => {
-  mark('9', true);
+  mark('6', true);
   // Load the live bet page in a second tab while the session replays: the browser cache is shared, so the cut
   // to it is not a blank screen. (The second tab records its own file, which the join script ignores.)
   const warm = (async () => {
@@ -24,7 +24,7 @@ test('mcp', async ({ page, context }) => {
   await spot(page, page.locator('.final').last(), { label: '<b>A real Claude session</b>On its owner\'s own subscription', hold: 3200, side: 'below' });
 
   await warm;
-  mark('10');
+  mark('7');
   await page.goto(`${LIVE}/bet/${BET}?pace=video`);
   await expect(page.locator('.bet-page[data-state="live"], .bet-page[data-state="settled"], .bet-page[data-state="won"]').first()).toBeVisible({ timeout: 30_000 });
   await beat(page, 600);
@@ -39,7 +39,7 @@ test('mcp', async ({ page, context }) => {
     await beat(page, 3000);
   }
 
-  mark('11');
+  mark('8');
   await caption(page, '');
   await loop(page, {
     title: 'Ethereum Odds Desk',

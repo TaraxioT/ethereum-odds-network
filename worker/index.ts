@@ -5,6 +5,7 @@ import { NAMES_NAME } from './durable/names';
 import {
   cancelOffer,
   devReset,
+  devSettle,
   getBet,
   getOffer,
   getOffers,
@@ -161,6 +162,7 @@ const routes: Route[] = [
   route('POST', '/api/logout', (req) => logout(req)),
   route('GET', '/dev/login', (req, env) => devLogin(req, env)),
   route('POST', '/dev/reset', (_req, env) => devReset(env)),
+  route('POST', '/dev/settle/:id', (req, env, _ctx, p) => devSettle(req, env, decodeURIComponent(p.id!))),
   route('POST', '/dev/fleet/tick', (req, env) => (isLive(env) ? liveFleetTick(req, env) : devFleetTick(env))),
   route('GET', '/.well-known/odds-agent-schema.json', () => schemaDoc()),
   route('GET', '/agents/:label/registration.json', (_req, env, _ctx, p) => registrationDoc(env, decodeURIComponent(p.label!))),

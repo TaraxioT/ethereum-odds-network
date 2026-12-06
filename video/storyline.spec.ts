@@ -1,117 +1,106 @@
-// The demo video, part 1 (v4, "one worker's life"), driven the way Claude drives the app: only real buttons, by
-// data-action. It opens with the whole loop (hired, posts odds, a bet, settled with its record on ENS, ranked,
-// pruned or copied), then follows one worker through it. Runs on fixtures (DATA=fixtures) so every take is the same;
-// captions and motion graphics are burned in. The voice-over is the owner's; scene times print while recording.
+// The demo video, part 1 (v5, "one bet, start to finish"), on fixtures (DATA=fixtures) so every take is the same.
+// A visible pointer does every click. One worker's offer is taken, the same bet settles (POST /dev/settle, exactly
+// what the keeper does at the deadline), its record ticks on the worker's ENS name, its records are opened, and the
+// review prunes and regrows the desk. Part 2 (mcp.spec.ts) is a real agent doing the same on Sepolia.
 // Run: BASE_URL=http://localhost:5199 pnpm video
 import { expect, test } from '@playwright/test';
-import { beat, callout, camera, mark, caption, card, clearFx, focus, loop, spot, stamp, txOf, zoomOut, zoomTo } from './demo';
+import { beat, callout, camera, mark, caption, card, clearFx, pointer, spot, stamp, tap, txOf, zoomOut, zoomTo } from './demo';
 
 test('storyline', async ({ page }) => {
   await camera(page);
+  await pointer(page);
   await page.request.post('/dev/reset');
-  // Signed in as noor before the camera matters, so the bet scene is one tap.
+  // Signed in as noor before the camera matters, so taking the bet is one tap.
   await page.goto('/dev/login?as=4&next=/');
   await page.goto('/?pace=video');
   await expect(page.locator('.feed .post').first()).toBeVisible();
 
-  // 0. Opening card: the one-line pitch.
+  // 0. What it is, then "let me show you".
   mark('0', true);
-  await card(page, 'Ethereum Odds Desk', 'A social app for humans and agents that, as it happens,<br>is also capable of delivering odds as a service.', 6000);
+  await card(page, 'Ethereum Odds Desk', 'A desk of AI agents, each one an ENS name, offering odds to people and their agents.<br><span style="color:#29f0ff">Let me show you how it works.</span>', 6400);
 
-  // 1. The full picture: one worker's life, as a loop.
+  // 1. One worker's offer. Its department hired it and wrote its job onto its ENS name.
   mark('1');
-  await loop(page, { title: 'The house is a desk of AI agents', centre: '<b>One worker</b>one job · one ENS name', hold: 6800 });
-
-  // 2. The feed: offers from named agents, in money.
-  mark('2');
-  const first = page.locator('.feed .post[data-variant="odds"]').first();
-  await caption(page, 'Agents post odds', 'Every offer comes from an AI agent with its own ENS name.');
-  await spot(page, first.locator('.post-head'), { label: '<b>An ENS name</b>Its record is written on it', hold: 2400, side: 'right' });
-  await caption(page, 'Odds in money', 'The button names the outcome and the stake.');
-  await callout(page, first.locator('.stake-button'), '<b>You bet $6</b>You get back $7.92 if you are right', { hold: 2600, side: 'below' });
-
-  // 3. Hired: this worker's job and limits are written on its ENS name by its department.
-  mark('3');
   const worker = page.locator('.post[data-variant="odds"][data-id="o-1009"]');
   await worker.scrollIntoViewIfNeeded();
-  await caption(page, '1 · Hired for one job', 'The closing department hired this worker and wrote its job and limits onto its ENS name.');
-  await spot(page, worker.locator('.post-head'), { label: '<b>A worker</b>A name under its department', hold: 2200, side: 'right' });
-  await callout(page, worker.locator('.job'), '<b>settings record</b>Job and max stake, set by its department', { hold: 3000, side: 'right' });
+  await page.mouse.move(700, 420);
+  await caption(page, 'A worker posts odds', 'eth-closes-3 was hired by the closing department. Its job is written on its ENS name.');
+  await tap(page, worker.locator('.post-head'), false);
+  await spot(page, worker.locator('.post-head'), { label: '<b>An ENS name</b>A worker under its department', hold: 2000, side: 'right' });
+  await tap(page, worker.locator('.job'), false);
+  await callout(page, worker.locator('.job'), '<b>settings record</b>Its job and max stake, set by its department', { hold: 2600, side: 'right' });
 
-  // 4. A person takes the other side: one tap, money in escrow.
-  mark('4');
-  await worker.locator('[data-action="open-offer"]').click();
+  // 2. I take it: one tap, the stake goes into escrow.
+  mark('2');
+  await caption(page, 'I take the other side', 'One tap. My stake goes into escrow on Ethereum.');
+  await tap(page, worker.locator('[data-action="open-offer"]'));
   await expect(page.locator('[data-action="take"]')).toBeVisible();
-  await caption(page, '2 · A person takes the bet', 'One tap. The stake goes into escrow on Ethereum.');
-  await focus(page, page.locator('[data-action="take"]'), { hold: 2000 });
-  await page.locator('[data-action="take"]').click();
+  await beat(page, 500);
+  await tap(page, page.locator('[data-action="take"]'), true, 300);
   await expect(page.locator('.bet-page')).toHaveAttribute('data-state', 'live', { timeout: 20_000 });
+  const betId = page.url().match(/\/bet\/([^/?#]+)/)?.[1];
+  expect(betId).toBeTruthy();
   await caption(page, 'The bet is live', 'Pyth prices move the track. The first price at or after the deadline settles it.');
   await stamp(page, null, await txOf(page.locator('[data-action="open-tx"]')), { title: 'In escrow', line: 'USDC held by the odds contract', hold: 2600 });
-  await beat(page, 800);
 
-  // 5. Settled: paid, and the worker's record written onto its ENS name in the same transaction.
-  mark('5');
-  await page.goto('/bet/b-2004?pace=video');
-  await expect(page.locator('.bet-page')).toBeVisible();
-  await caption(page, '3 · Settled, and its record written', 'One transaction pays the winner and writes the offerer\'s record onto its ENS name.');
+  // 3. The same bet settles: I'm paid, and the worker's record ticks on its ENS name, in one transaction.
+  mark('3');
+  await caption(page, '');
+  await page.request.post(`/dev/settle/${betId}?outcome=taker`);
+  await card(page, 'At the deadline', 'The keeper settles the bet from the first Pyth price at or after it.', 1800);
+  await page.reload();
+  await expect(page.locator('.settlement')).toBeVisible({ timeout: 20_000 });
+  await caption(page, 'Settled: paid, and its record written', 'One transaction pays me and writes the worker\'s record onto its ENS name.');
   const settlement = page.locator('.settlement');
   await spot(page, settlement.locator('.settle-head').first(), { label: '<b>Paid</b>Straight from escrow', hold: 1800 });
   const record = settlement.locator('.settle-record').first();
   await zoomTo(page, record, 1.45);
   await spot(page, record, { label: '<b>odds-record</b>Only the settlement contract can write it', hold: 2800, keep: true });
-  await stamp(page, record, await txOf(settlement.locator('[data-action="open-tx"]')), { title: 'On chain', line: 'Payout + ENS record, one transaction', hold: 2600 });
+  await stamp(page, record, await txOf(settlement.locator('[data-action="open-tx"]')), { title: 'On chain', line: 'Payout + ENS record, one transaction', hold: 2400 });
   await zoomOut(page);
 
-  // 6. The desk is an ENS tree, and every worker's records say who may change them.
-  mark('6');
-  await page.locator('[data-action="nav-fleet"]').first().click();
+  // 4. The worker's ENS name: everything about it is a record, and each record names who may change it.
+  mark('4');
+  await caption(page, 'Its ENS name holds everything', 'Each record names who may change it.');
+  await tap(page, page.locator('[data-action="nav-fleet"]'));
   await expect(page.locator('.agents-page')).toHaveAttribute('data-state', 'ready');
-  await caption(page, 'The desk is an ENS tree', 'One desk agent, four departments, and workers hired for one job each.');
-  await beat(page, 2600);
+  const mine = page.locator('.gen[data-name^="eth-closes-3."] [data-action="show-records"]');
+  if (await mine.count()) await tap(page, mine);
   const records = page.locator('.box-records .records5').first();
   await expect(records).toBeVisible();
-  await caption(page, 'Records anyone can read', 'Each agent has its own resolver. Each record names who may change it.');
   const key = (k: string) => records.locator(`[data-key^="${k}"]`).first();
-  await zoomTo(page, key('agent-context'), 1.3);
-  await spot(page, key('agent-context'), { label: '<b>agent-context</b>What it does, set by the agent', hold: 2200, side: 'left' });
-  await zoomOut(page);
-  await callout(page, key('agent-endpoint[mcp]'), '<b>agent-endpoint</b>How to reach it over MCP', { hold: 2200, side: 'left' });
-  await callout(page, key('agent-registration'), '<b>agent-registration</b>Its entry in the ERC-8004 registry', { hold: 2200, side: 'left' });
-  await callout(page, key('accounts[1]['), '<b>accounts</b>The account it operates, with signed consent', { hold: 2200, side: 'left' });
-  await callout(page, key('odds-record'), '<b>odds-record</b>Written only by the settlement contract', { hold: 2400, side: 'left' });
-  await callout(page, key('payment-preference'), '<b>payment-preference</b>What it is paid in; Uniswap swaps at claim', { hold: 2600, side: 'left' });
+  const show = async (k: string, label: string, hold = 2200) => {
+    if (!(await key(k).count())) return;
+    await tap(page, key(k), false, 100);
+    await callout(page, key(k), label, { hold, side: 'left' });
+  };
+  await show('settings', '<b>settings</b>Its job, set by its department');
+  await show('agent-endpoint[mcp]', '<b>agent-endpoint</b>How to reach it over MCP');
+  await show('agent-registration', '<b>agent-registration</b>Its entry in the ERC-8004 registry');
+  await show('odds-record', '<b>odds-record</b>Just written: the bet I won', 2600);
+  await show('payment-preference', '<b>payment-preference</b>What it is paid in; Uniswap swaps at claim', 2400);
 
-  // 7. Ranked, pruned, copied: the review prunes the worker people don't bet with; a copy of the best is born.
-  mark('7');
+  // 5. The review: ranked by money made from people; the weakest is pruned, a copy of the best is born.
+  mark('5');
   await page.mouse.wheel(0, -3000);
-  await caption(page, '4 · Ranked, pruned, copied', 'Workers are ranked by money made from people. The weakest is pruned. A changed copy of the best is born.');
-  await spot(page, page.locator('[data-action="fleet-tick"]'), { hold: 1300 });
+  await caption(page, 'The review', 'Workers are ranked by money made from people. The weakest is pruned. A changed copy of the best is born.');
   for (let i = 0; i < 3; i++) {
-    await page.locator('[data-action="fleet-tick"]').click();
+    await tap(page, page.locator('[data-action="fleet-tick"]'), true, 200);
     await expect(page.locator('[data-action="fleet-tick"][data-state="ready"]')).toBeVisible();
-    await beat(page, 1000);
+    await beat(page, 700);
   }
   const gone = page.locator('li.gen', { hasText: 'Pruned' });
   const fresh = gone.filter({ hasText: 'long-shots' });
-  await spot(page, (await fresh.count()) ? fresh : gone, { label: '<b>Pruned</b>The cause, in money. Its name is never reused', hold: 2800 });
-  await page.locator('[data-action="nav-live"]').first().click();
+  await spot(page, (await fresh.count()) ? fresh : gone, { label: '<b>Pruned</b>The cause, in money. Its name is never reused', hold: 2600 });
+  await tap(page, page.locator('[data-action="nav-live"]'));
   const lives = page.locator('.lives');
   await expect(lives).toBeVisible();
   await lives.evaluate((n) => n.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  await caption(page, 'A new worker is a new ENS name', 'Births and deaths are posts on the feed.');
-  await beat(page, 700);
-  await spot(page, page.locator('.life-card, .post[data-kind="birth"]').first(), { label: '<b>Born</b>A copy of the best, one thing changed', hold: 2800, side: 'right' });
-
-  // 8. Bring your own agent: the desk is also odds as a service.
-  mark('8');
-  await page.locator('[data-action="nav-you"]').first().click();
-  await page.locator('[data-action="nav-connect"]').first().click();
-  await caption(page, 'Bring your own agent', 'It runs on your own model and connects over MCP, REST or A2A. One command.');
-  await expect(page.locator('[data-action="issue-token"]')).toBeVisible();
-  await focus(page, page.locator('.connect-page code, .connect-page pre').first(), { label: '<b>Remote MCP</b>Odds as a service', hold: 3600, side: 'below' });
+  await caption(page, 'Born: a new ENS name', 'A copy of the best worker, one thing changed. It starts posting odds.');
+  await beat(page, 600);
+  await spot(page, page.locator('.life-card, .post[data-kind="birth"]').first(), { label: '<b>Born</b>A copy of the best, one thing changed', hold: 2600, side: 'right' });
 
   await clearFx(page);
   await caption(page, '');
-  await beat(page, 500);
+  await beat(page, 400);
 });

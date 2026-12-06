@@ -26,7 +26,7 @@ import { formatUsd, toBigUnits, toUnitsString, usd } from '../core/money';
 import { BASE_PRICES, isKnownSymbol, marketOpenAt, nextMarketOpen, priceSeries } from '../core/prices';
 import { feedsOf } from '../core/settle';
 import { TEMPLATE_IDS, type Bet, type Offer, type OfferParams, type Party } from '../core/types';
-import { ActionError, ensureSeeded, loadBook, mutate, startPricesOf, takeOptions, type BookState, type Timed } from './book';
+import { ActionError, ensureSeeded, loadBook, mutate, settlementEvents, startPricesOf, takeOptions, type BookState, type Timed } from './book';
 import { error, json } from './http';
 import { isFixedLine, marketTimes } from './live/params';
 import { liveBet, liveFeed, liveOffer, liveOffers, livePeople, livePrices } from './live/api';
@@ -480,6 +480,26 @@ export function sideBet(request: Request, env: Env, id: string): Promise<Respons
       };
     });
     return json({ ok: true, sidePool: pool }, { status: 201 });
+  });
+}
+
+/**
+ * POST /dev/settle/:id?outcome=taker|offerer: settle one live bet now, exactly as the keeper would at its deadline
+ * (fixtures and automation only; the demo video uses it so the bet it takes settles on camera).
+ */
+export async function devSettle(req: Request, env: Env, id: string): Promise<Response> {
+  if (!testLoginEnabled(env)) return error(404, 'not found');
+  const bad = requireFixtures(env);
+  if (bad) return bad;
+  const outcome = new URL(req.url).searchParams.get('outcome') === 'offerer' ? 'offerer' : 'taker';
+  return run(env, async () => {
+    const bet = await mutate(env, (state) => {
+      const b = state.book.bets.get(id);
+      if (!b) throw new ActionError(404, `no bet ${id}`);
+      if (b.status !== 'live') throw new ActionError(409, 'this bet is over');
+      return { events: settlementEvents(state, b, outcome, state.now), result: (book) => book.bets.get(id) ?? null };
+    });
+    return json({ ok: true, bet }, { status: 201 });
   });
 }
 

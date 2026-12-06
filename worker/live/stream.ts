@@ -15,8 +15,9 @@
 
 import type { TxStreamEnd } from '../../core/api';
 import type { TxProgress } from '../../core/grid';
+import { NDJSON } from '../../core/ndjson';
 
-export const NDJSON = 'application/x-ndjson';
+export { NDJSON };
 
 /** True when the client asked for the streamed answer. */
 export function wantsStream(request: Request): boolean {

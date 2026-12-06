@@ -17,6 +17,7 @@ import { Indexer, type EventSink } from './indexer';
 import { betKey, chainId, Directory, START_DELAY_S, toBet, toOffer, toSidePool } from './model';
 import { PriceService, type Fetcher } from './prices';
 import { isFixedLine } from './params';
+import { currentName } from '../agents/roster';
 import type { SettledBet } from '../cups/model';
 import { createLiveTables, type BetRow, type ChampionRow, type MarkRow, type OfferRow, type SideRow } from './schema';
 
@@ -400,9 +401,12 @@ export class LiveState {
       .toArray();
     return rows.map((r) => {
       const d = JSON.parse(r.data) as { title: string; holder: string; from?: string | null };
-      if (r.type === 'title.won') return { at: r.ts, kind: 'won', title: d.title, holder: d.holder, from: d.from ?? null };
-      if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder: d.holder, from: null };
-      return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: d.holder };
+      // Moments indexed before D62 name the flat holders (pairs.oddsdesk.eth): show the names they are now.
+      const holder = currentName(d.holder);
+      const from = d.from ? currentName(d.from) : null;
+      if (r.type === 'title.won') return { at: r.ts, kind: 'won', title: d.title, holder, from };
+      if (r.type === 'title.defended') return { at: r.ts, kind: 'defended', title: d.title, holder, from: null };
+      return { at: r.ts, kind: 'lapsed', title: d.title, holder: null, from: holder };
     });
   }
 

@@ -16,6 +16,7 @@ import type { Hex } from '../../core/types';
 import { ensText } from '../live/ens';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls } from '../live/tx';
+import { currentName } from '../agents/roster';
 import { liveSnapshot, snapshot } from '../snapshot';
 
 interface OnChainTitle {
@@ -65,7 +66,8 @@ export async function readTitles(env: Env): Promise<Title[]> {
       if (t.expiry * 1000 > Date.now()) {
         try {
           const [h, d] = await Promise.all([ensText(env, name, 'holder'), ensText(env, name, 'defences')]);
-          holder = h.value || null;
+          // A title won before D62 still names the flat holder on ENS (pairs.oddsdesk.eth); show the name it is now.
+          holder = h.value ? currentName(h.value) : null;
           defences = Number(d.value) || 0;
         } catch {
           holder = null; // the name does not resolve: vacant

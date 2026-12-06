@@ -34,3 +34,14 @@ describe('betState', () => {
     expect(betState(bet, 1, null)).toBe('settled');
   });
 });
+
+import { presetFromJob, presetFromTitle } from '../web/lib/challenge';
+describe('challenge presets', () => {
+  it("opens a challenge on the agent's own job or the title's question", () => {
+    expect(presetFromJob({ kind: 'closes', assets: ['ETH'] })).toEqual({ template: 'above-below', feed: 'ETH/USD' });
+    expect(presetFromJob({ kind: 'beats', assets: ['SOL', 'ETH'] })).toEqual({ template: 'head-to-head', a: 'SOL/USD', b: 'ETH/USD' });
+    expect(presetFromTitle('btc-touch.title.oddsdesk.eth')).toEqual({ template: 'touch', feed: 'BTC/USD' });
+    expect(presetFromTitle('head-to-head.title.oddsdesk.eth')).toEqual({ template: 'head-to-head' });
+    expect(presetFromTitle('top-person.title.oddsdesk.eth')).toBeNull();
+  });
+});

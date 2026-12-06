@@ -19,6 +19,7 @@ import { nameText } from '../lib/names';
 import { recordWords } from '../lib/records';
 import { useSession } from '../lib/session';
 import { formatAgo, useNow } from '../lib/time';
+import { presetFromTitle, presetQuery } from '../lib/challenge';
 
 /** Defences in a row that put a name in the Hall. */
 const HALL_AFTER = 3;
@@ -45,7 +46,7 @@ function Belt5({ title, now, people, me }: { title: Title; now: number; people: 
   const house = holder ? houseOf(holder, people[holder]?.house, kind) : null;
   const byHouse = !!house && house.role !== 'person' && house.role !== 'person-agent';
   const mine = !!me && holder === me;
-  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : holder ? `/new?challengeTo=${encodeURIComponent(holder)}` : '/new';
+  const challengeTo = title.challengeOfferId ? `/offer/${title.challengeOfferId}` : holder ? `/new?challengeTo=${encodeURIComponent(holder)}${presetQuery(presetFromTitle(title.name))}` : `/new?${presetQuery(presetFromTitle(title.name)).slice(1)}`;
   const actionLabel = title.challengeOfferId
     ? `Open the title match for ${topic}`
     : holder

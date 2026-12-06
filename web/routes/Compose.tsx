@@ -25,6 +25,8 @@ import { signInHref, useSession } from '../lib/session';
 import { syncClock, useNow } from '../lib/time';
 import { useActions } from '../live/actions';
 import { swapWords } from '../live/pay';
+import { marketOpenAt, nextMarketOpen } from '../../core/prices';
+import { presetFromJob, presetFromSearch, type Preset } from '../lib/challenge';
 
 const MINUTE = 60_000;
 const DEADLINES = [2, 5, 15, 30, 60, 120, 360, 1440];
@@ -33,6 +35,13 @@ const STAKE_CHIPS = [1, 2, 5, 10, 20];
 const MOVE_CHIPS = [100, 150, 200, 300, 500];
 const MOON_CHIPS = [500, 1000, 2000, 5000];
 const LINE_TEMPLATES: TemplateId[] = ['touch', 'above-below', 'range'];
+/**
+ * D76: a fixed-line question (above/below or a range, at a time) needs only the price at its deadline,
+ * so it may be posted while its market is closed when the deadline falls in open hours.
+ * Touch and head-to-head read the whole window and still need the market open.
+ */
+const FIXED_LINE: TemplateId[] = ['above-below', 'range'];
+const isFixedLine = (t: TemplateId) => FIXED_LINE.includes(t);
 
 function stepFor(price: number): number {
   if (price >= 10_000) return 50;
@@ -85,8 +94,10 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
   const rwa = feeds.filter((f) => f.assetClass !== 'crypto');
   const chip = (f: FeedInfo) => {
     const lineOnly = LINE_TEMPLATES.includes(template) && f.relativeOnly;
-    const disabled = !f.marketOpen || lineOnly || f.symbol === exclude;
-    const why = !f.marketOpen ? `market closed, opens ${f.nextOpen ? nyTime(f.nextOpen) : 'later'} New York time` : lineOnly ? 'priced under $1: use head-to-head, big move or moonshot' : '';
+    const closedOk = !f.marketOpen && isFixedLine(template);
+    const disabled = (!f.marketOpen && !closedOk) || lineOnly || f.symbol === exclude;
+    const opens = `opens ${f.nextOpen ? nyTime(f.nextOpen) : 'later'} New York time`;
+    const why = closedOk ? `market closed, ${opens}; settles at a deadline after it opens` : !f.marketOpen ? `market closed, ${opens}` : lineOnly ? 'priced under $1: use head-to-head, big move or moonshot' : '';
     return (
       <button
         key={f.symbol}
@@ -106,7 +117,8 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
       </button>
     );
   };
-  const closedAll = rwa.length > 0 && rwa.every((f) => !f.marketOpen);
+  // All shut and nothing can use them: one line instead of a row of dead chips (D76 keeps them for fixed-line).
+  const closedAll = rwa.length > 0 && rwa.every((f) => !f.marketOpen) && !isFixedLine(template);
   return (
     <div className="assets">
       <div className="chips" role="group" aria-label={`${label}: crypto`}>
@@ -116,11 +128,11 @@ function AssetChips({ feeds, value, onPick, template, exclude, label, action }: 
         (closedAll ? (
           <p className="compose-note" data-state="market-closed">
             Real-world assets ({rwa.map((f) => f.label).join(', ')}) are closed now
-            {rwa[0]!.nextOpen && <>; equities open {nyTime(rwa.find((f) => f.assetClass === 'us-equity')?.nextOpen ?? rwa[0]!.nextOpen)} New York time</>}.
+            {rwa[0]!.nextOpen && <>; equities open {nyTime(rwa.find((f) => f.assetClass === 'us-equity')?.nextOpen ?? rwa[0]!.nextOpen)} New York time</>}. Above or below and range questions can still use them, with a deadline after the open.
           </p>
         ) : (
           <>
-            <p className="compose-note">Real-world assets</p>
+            <p className="compose-note">Real-world assets{rwa.some((f) => !f.marketOpen) && isFixedLine(template) ? ': closed ones settle at a deadline after they open' : ''}</p>
             <div className="chips" role="group" aria-label={`${label}: real-world assets`}>
               {rwa.map(chip)}
             </div>
@@ -137,10 +149,13 @@ export function ComposePage() {
   const navigate = useNavigate();
   const now = useNow();
 
-  const [template, setTemplate] = useState<TemplateId>('head-to-head');
-  const [a, setA] = useState('SOL/USD');
-  const [b, setB] = useState('ETH/USD');
-  const [feed, setFeed] = useState('ETH/USD');
+  // A challenge (or a title) can open the composer on its own question: ?template=&feed=&a=&b=.
+  const [search] = useSearchParams();
+  const [preset] = useState<Preset | null>(() => presetFromSearch(search));
+  const [template, setTemplate] = useState<TemplateId>(preset?.template ?? 'head-to-head');
+  const [a, setA] = useState(preset?.a ?? 'SOL/USD');
+  const [b, setB] = useState(preset?.b && preset.b !== (preset?.a ?? 'SOL/USD') ? preset.b : preset?.a === 'ETH/USD' ? 'BTC/USD' : 'ETH/USD');
+  const [feed, setFeed] = useState(preset?.feed ?? 'ETH/USD');
   const [k, setK] = useState(2); // line offset in steps from the current price
   const [k2, setK2] = useState(2); // range half-width in steps
   const [direction, setDirection] = useState<'above' | 'below'>('above');
@@ -151,7 +166,6 @@ export function ComposePage() {
   const [you, setYou] = useState(8);
   const [they, setThey] = useState(2);
   // A profile's Challenge button opens the composer with ?challengeTo=<name>.
-  const [search] = useSearchParams();
   const [challenge, setChallenge] = useState<string | null>(() => search.get('challengeTo'));
   const tx = useTxProgress();
 
@@ -161,6 +175,19 @@ export function ComposePage() {
     rememberKinds(board.value.people);
   }, [board]);
 
+  // Challenging a house agent with no question in the link: ask about its own job (ETH closes -> above/below on ETH).
+  const [jobApplied, setJobApplied] = useState(false);
+  useEffect(() => {
+    if (jobApplied || preset || !challenge || board.state !== 'ready') return;
+    setJobApplied(true);
+    const p = presetFromJob(board.value.people[challenge]?.house?.job);
+    if (!p) return;
+    setTemplate(p.template);
+    if (p.feed) setFeed(p.feed);
+    if (p.a) setA(p.a);
+    if (p.b && p.b !== p.a) setB(p.b);
+  }, [board, challenge, preset, jobApplied]);
+
   const feeds = board.state === 'ready' ? board.value.feeds : [];
   const people = board.state === 'ready' ? board.value.people : {};
   const info = (s: string) => feeds.find((f) => f.symbol === s);
@@ -169,9 +196,10 @@ export function ComposePage() {
   const base = Math.round(current / step) * step;
   const toCents = (v: number) => Math.round(v * 100);
 
-  // Keep a line feed valid for line templates.
+  // Keep a line feed valid for line templates, and a closed market only for fixed-line ones (D76).
   useEffect(() => {
     if (LINE_TEMPLATES.includes(template) && info(feed)?.relativeOnly) setFeed('ETH/USD');
+    else if (!isFixedLine(template) && info(feed) && !info(feed)!.marketOpen) setFeed('ETH/USD');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [template, feeds.length]);
 
@@ -199,7 +227,8 @@ export function ComposePage() {
   const deadline = Math.ceil((now + deadlineMin * MINUTE) / MINUTE) * MINUTE;
   const expiry = Math.min(now + expiryMin * MINUTE, deadline);
   const symbols = params ? (params.template === 'head-to-head' ? [params.a, params.b] : [params.feed]) : [];
-  const closed = symbols.map(info).find((f) => f && !f.marketOpen);
+  // Fixed-line: only the deadline must fall in open hours (D76); otherwise the market must be open now.
+  const closed = symbols.map(info).find((f) => f && (isFixedLine(template) ? !marketOpenAt(f.symbol, deadline) : !f.marketOpen));
   const [chartFrom] = useState(() => Date.now() - 60 * MINUTE);
   const series = usePrices(symbols, chartFrom, null, 5_000);
   const question = params ? describeQuestion(params, deadline, now) : '';
@@ -313,6 +342,12 @@ export function ComposePage() {
             onPick={(s) => {
               setFeed(s);
               setK(template === 'touch' ? 2 : k);
+              // A closed market (fixed-line only): default the deadline to an hour into its next session.
+              const f = info(s);
+              if (f && !f.marketOpen && !marketOpenAt(s, deadline)) {
+                const opens = f.nextOpen ?? nextMarketOpen(s, Date.now());
+                if (opens) setDeadlineMin(Math.ceil((opens - Date.now()) / MINUTE / 15) * 15 + 60);
+              }
             }}
             template={template}
             label="Asset"
@@ -435,7 +470,9 @@ export function ComposePage() {
         />
         {closed && (
           <p className="compose-warn" data-state="market-closed">
-            {closed.label} market closed. Pick a crypto asset, or come back {closed.nextOpen ? nyTime(closed.nextOpen) : 'later'} New York time.
+            {isFixedLine(template)
+              ? <>{closed.label} market is closed at that deadline. Pick a deadline after it opens ({closed.nextOpen ? nyTime(closed.nextOpen) : 'later'} New York time).</>
+              : <>{closed.label} market closed. Pick a crypto asset, or come back {closed.nextOpen ? nyTime(closed.nextOpen) : 'later'} New York time.</>}
           </p>
         )}
       </Step>
@@ -527,7 +564,7 @@ export function ComposePage() {
         >
           Post <b className="num">{formatUsd(usd(you))}</b>
         </TxButton>
-        {closed && <p className="compose-warn">Market closed: this can't be posted now.</p>}
+        {closed && <p className="compose-warn">{isFixedLine(template) ? "Market closed at the deadline: this can't be posted yet." : "Market closed: this can't be posted now."}</p>}
       </section>
     </article>
   );

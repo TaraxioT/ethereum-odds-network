@@ -46,6 +46,14 @@ export const RENAMED: Record<string, string> = {
   moonshot: 'long-shots.agent',
 };
 
+/** A name as it is called now: a flat pre-D62 house name ("pairs.oddsdesk.eth") becomes its nested one (versus.agent). */
+export function currentName(name: string): string {
+  const suffix = `.${PARENT}`;
+  if (!name.endsWith(suffix)) return name;
+  const to = RENAMED[name.slice(0, -suffix.length)];
+  return to ? fullName(to) : name;
+}
+
 export const FAMILY_TOPIC: Record<Family, string> = {
   all: 'every template',
   'head-to-head': 'head-to-head pairs',

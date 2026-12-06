@@ -1876,6 +1876,7 @@ export class Agents extends DurableObject<Env> {
         }
         if (calls.length) await this.send(r, calls);
         this.setMeta(`ctxmodel:${r.label}`, want);
+        this.setMeta(`ctxmodel-try:${r.label}`, '0');
       } catch (err) {
         console.error(JSON.stringify({ msg: 'agents: model line failed', label: r.label, error: revertReason(err).slice(0, 200) }));
       }

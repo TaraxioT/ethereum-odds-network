@@ -314,7 +314,7 @@ export function FamilyTree({ people }: { people: Record<string, PersonSummary> }
           </p>
         )}
         {ready && <p className="family-bar">{fleet.value.bar}</p>}
-        {me?.testLogin && (
+        {me?.testLogin && me.data !== 'live' && (
           <button type="button" className="btn btn-small" data-tone="quiet" data-action="fleet-tick" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Run the Desk agent's review now: spawn or prune one specialist" onClick={tick}>
             {busy ? 'Reviewing' : 'Run the review now'}
           </button>

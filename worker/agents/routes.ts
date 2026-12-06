@@ -3,7 +3,6 @@
 
 import { AGENTS_NAME } from '../durable/agents';
 import { bearerMatches, error, json } from '../http';
-import { testLoginEnabled } from '../session';
 import { agentSchema } from './records';
 import { liveSnapshot, snapshot } from '../snapshot';
 
@@ -31,9 +30,12 @@ export async function liveFleet(env: Env, ctx?: ExecutionContext): Promise<Respo
   return json({ ...fleet, now: Date.now() });
 }
 
-/** POST /dev/fleet/tick in DATA=live: one forced review step (spawn, prune or copy) on the next tick. */
+/**
+ * POST /dev/fleet/tick in DATA=live: one forced review step (spawn, prune or copy) on the next tick.
+ * It spends real USDC and names, so it takes the admin bearer even while test login is on.
+ */
 export async function liveFleetTick(req: Request, env: Env): Promise<Response> {
-  if (!testLoginEnabled(env) && !(await bearerMatches(req, env.ADMIN_TOKEN))) return error(404, 'not found');
+  if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
   return json({ ok: true, ...(await agents(env).forceReview()) }, { status: 202 });
 }
 

@@ -212,7 +212,7 @@ export function AgentsPage() {
         <Link className="ghost btn-small" to="/tree" data-action="open-tree" aria-label="Open the ENS tree: every name under oddsdesk.eth, as ENS holds it">
           The whole ENS tree
         </Link>
-        {me?.testLogin && (
+        {me?.testLogin && me.data !== 'live' && (
           <button type="button" className="ghost btn-small" data-action="fleet-tick" data-state={busy ? 'busy' : 'ready'} disabled={busy} aria-label="Run the desk's review now: hire or prune one agent" onClick={tick}>
             {busy ? 'Reviewing' : 'Run the review now'}
           </button>

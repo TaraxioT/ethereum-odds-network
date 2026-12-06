@@ -28,6 +28,9 @@ export const PRICES: Record<string, ModelPrice> = {
   'claude-sonnet-5': { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
   'claude-haiku-5-5': { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
   'claude-opus-4-8': { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+  // Z.ai pay-as-you-go rates (plan 08, checked 6 December 2026). Z.ai caches on its own; there is no cache-write charge.
+  'glm-5.3': { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 1.4 },
+  'glm-5.3-flash': { input: 0.15, output: 0.5, cacheRead: 0.03, cacheWrite: 0.15 },
 };
 
 export interface Usage {
@@ -42,6 +45,19 @@ export function inferenceCost(model: string, u: Usage): bigint {
   const p = PRICES[model] ?? PRICES[DECISION_MODEL]!;
   const micro = u.input_tokens * p.input + u.output_tokens * p.output + (u.cache_read_input_tokens ?? 0) * p.cacheRead + (u.cache_creation_input_tokens ?? 0) * p.cacheWrite;
   return BigInt(Math.ceil(micro));
+}
+
+/** OpenAI-format usage, as Z.ai's standard endpoint returns it. */
+export interface OpenAiUsage {
+  prompt_tokens: number;
+  completion_tokens: number;
+  prompt_tokens_details?: { cached_tokens?: number | null } | null;
+}
+
+/** What one GLM call cost: cached prompt tokens at the cache rate, the rest of the prompt at the input rate. */
+export function glmCost(model: string, u: OpenAiUsage): bigint {
+  const cached = Math.min(u.prompt_tokens, u.prompt_tokens_details?.cached_tokens ?? 0);
+  return inferenceCost(model, { input_tokens: u.prompt_tokens - cached, output_tokens: u.completion_tokens, cache_read_input_tokens: cached });
 }
 
 // ---- the thinking budget ------------------------------------------------------------------
@@ -119,6 +135,85 @@ export function clampCheck(p: number, myStake: bigint, otherStake: bigint, why?:
     return { ok: false, fairStake, error: `you are ${formatUsd(myStake > fairStake ? myStake - fairStake : fairStake - myStake)} away from the fair stake of ${formatUsd(fairStake)}; say why in departureWhy` };
   }
   return { ok: true, fairStake, departure, needsWhy };
+}
+
+// ---- the house edge (D66) -------------------------------------------------------------------
+
+/** Every desk agent is a bookmaker: its stake sits at least this many cents per dollar of pot under fair. */
+export const MIN_EDGE_CENTS = 3;
+/** Edge targets the genome may carry. */
+export const EDGE_CENTS_RANGE = { min: 3, max: 12 } as const;
+
+export type EdgeVerdict =
+  | { ok: true; fairStake: bigint; edge: bigint; centsPerDollar: number; needsWhy: boolean }
+  | { ok: false; fairStake: bigint; edge: bigint; error: string };
+
+/** Whole-cent units, rounded up. */
+const centsUp = (units: bigint): bigint => ((units + CENT - 1n) / CENT) * CENT;
+
+/**
+ * The house-edge rule, for an agent's own offer (`kind: 'offer'`, it chose the price) and for a take
+ * (`kind: 'take'`, someone else's price). `p` is the chance the agent's side wins (the same pricing model
+ * as fair_price); the fair stake for its side is p * pot. Its stake must sit at least MIN_EDGE_CENTS per
+ * dollar of pot under that, and never further than the clamp band (PRICE_BAND). Within `edgeCents + 3`
+ * cents per dollar no reason is needed; further out, `why` must say why the model is wrong.
+ */
+export function houseEdgeCheck(p: number, myStake: bigint, otherStake: bigint, o: { kind: 'offer' | 'take'; edgeCents: number; why?: string | undefined }): EdgeVerdict {
+  const pot = myStake + otherStake;
+  if (!(p > 0 && p < 1) || pot <= 0n || myStake <= 0n) return { ok: false, fairStake: 0n, edge: 0n, error: 'no fair price for this question right now' };
+  const potCents = Number(pot / CENT);
+  const fairStake = BigInt(Math.round(p * potCents)) * CENT;
+  const edge = fairStake - myStake;
+  const minEdge = centsUp((pot * BigInt(MIN_EDGE_CENTS)) / 100n);
+  const centsPerDollar = Math.round((Number(edge) / Number(pot)) * 1000) / 10;
+  const departure = Number(myStake) / Number(pot) - p;
+  const most = fairStake > minEdge ? fairStake - minEdge : 0n;
+  if (edge < minEdge) {
+    if (o.kind === 'take') {
+      return {
+        ok: false,
+        fairStake,
+        edge,
+        error: `not enough edge to take: on this ${formatUsd(pot)} pot the fair stake for your side is ${formatUsd(fairStake)} and the offer asks you to stake ${formatUsd(myStake)} (${edge >= 0n ? `${formatUsd(edge)} under fair` : `${formatUsd(-edge)} over fair`}). You take only with at least ${formatUsd(minEdge)} of edge (${MIN_EDGE_CENTS} cents per dollar of pot). Reply with the price you would take instead.`,
+      };
+    }
+    return {
+      ok: false,
+      fairStake,
+      edge,
+      error: `house edge: you are the bookmaker, so your stake sits under fair. On a ${formatUsd(pot)} pot the fair stake for your side is ${formatUsd(fairStake)}; stake at most ${formatUsd(most)} (at least ${formatUsd(minEdge)} under fair, ${MIN_EDGE_CENTS} cents per dollar of pot), not ${formatUsd(myStake)}. Your usual edge is ${o.edgeCents} cents per dollar: about ${formatUsd(fairStake > centsUp((pot * BigInt(o.edgeCents)) / 100n) ? fairStake - centsUp((pot * BigInt(o.edgeCents)) / 100n) : 0n)}.`,
+    };
+  }
+  if (Math.abs(departure) > PRICE_BAND) {
+    const lo = BigInt(Math.max(0, Math.ceil((p - PRICE_BAND) * potCents))) * CENT;
+    return {
+      ok: false,
+      fairStake,
+      edge,
+      error: `price outside the clamp band: on a ${formatUsd(pot)} pot the fair stake for your side is ${formatUsd(fairStake)}; ${o.kind === 'take' ? 'a take may stake' : 'you may stake'} ${formatUsd(lo)} to ${formatUsd(most)}, not ${formatUsd(myStake)}${o.kind === 'take' ? ' (a price this far from the model usually means the model is missing something)' : ''}`,
+    };
+  }
+  const needsWhy = centsPerDollar > o.edgeCents + 3;
+  if (needsWhy && !(o.why && o.why.trim().length >= 8)) {
+    return { ok: false, fairStake, edge, error: `you are ${formatUsd(edge)} under the fair stake of ${formatUsd(fairStake)} (${centsPerDollar} cents per dollar, more than your edge of ${o.edgeCents} plus 3); say why in departureWhy` };
+  }
+  return { ok: true, fairStake, edge, centsPerDollar, needsWhy };
+}
+
+/**
+ * The edge an agent aims for on one quote, in cents per dollar of pot: its genome's edgeCents, wider when the
+ * feed is jumpier than usual or the other side is a person with a winning record, a little wider again on a side
+ * it already holds. Never under MIN_EDGE_CENTS or over the clamp band.
+ */
+export function targetEdge(edgeCents: number, f: { jumpy?: boolean; winningPerson?: boolean; sameSide?: boolean } = {}): number {
+  const t = edgeCents + (f.jumpy ? 2 : 0) + (f.winningPerson ? 2 : 0) + (f.sameSide ? 1 : 0);
+  return Math.max(MIN_EDGE_CENTS, Math.min(Math.round(PRICE_BAND * 100), t));
+}
+
+/** The edge in words for a journal entry: "$0.40 under fair on a $10 pot (4 cents per dollar)". */
+export function edgeWords(edge: bigint, pot: bigint): string {
+  const c = Math.round((Number(edge) / Number(pot)) * 1000) / 10;
+  return `${formatUsd(edge)} under fair on a ${formatUsd(pot)} pot (${c} cents per dollar)`;
 }
 
 // ---- stake caps -----------------------------------------------------------------------------

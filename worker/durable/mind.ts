@@ -2,8 +2,9 @@
 // memory (journal, rival files, theses, notes, thinking ledger) and an alarm.
 // It wakes on what concerns it (its offer taken, a callout or mention aimed at
 // it, a bet of its settles, a rival's record written, a price crossing a line
-// it set, its lease running low) and on a slow heartbeat, then runs one Claude
-// tool-use loop (worker/mind/brain.ts). Every action is journalled to the
+// it set, its lease running low) and on a slow heartbeat, then runs one
+// tool-use loop on its own brain (its genome's model: Claude, or GLM through
+// Z.ai; worker/mind/brain.ts, worker/mind/glm.ts). Every action is journalled to the
 // event log before its transaction is sent, and every model step is charged to
 // the agent in USDC; an agent that cannot pay sleeps. Chain actions go through
 // the Agents object (its body), which holds the wallets.
@@ -23,8 +24,12 @@ import type { Family } from '../agents/records';
 import { ensAddress } from '../live/ens';
 import { questionParams } from '../mcp/odds';
 import type { BodySnapshot } from '../mind/body';
-import { anthropicCall, think, type ModelCall, type ToolOutcome, type WakeResult } from '../mind/brain';
-import { bankrollCheck, clampCheck, dailyBudget, dollars, mayThink, shouldPay, stakeCap, utcDay } from '../mind/limits';
+import { DEFAULT_BRAIN, anthropicCall, claudeProvider, thinkWith, type ModelCall, type Provider, type ToolOutcome, type WakeResult } from '../mind/brain';
+import { glmProvider, type FetchFn } from '../mind/glm';
+import { bankrollCheck, dailyBudget, dollars, edgeWords, houseEdgeCheck, mayThink, MIN_EDGE_CENTS, shouldPay, stakeCap, targetEdge, utcDay, VOICE_MODEL } from '../mind/limits';
+import { exposure, exposureLines, sideKey } from '../mind/exposure';
+import { habitMs, modelValue, SLEEP_WORDS } from '../agents/evolution';
+import type { Genome } from '../../core/genome';
 import { childPersona, personaFor, type Persona } from '../mind/personas';
 import { systemBlocks } from '../mind/prompt';
 import { concedeTitle, listTitles } from '../mind/titles';
@@ -52,7 +57,17 @@ const DEMO = { midGap: 20_000, heartbeat: 4 * MIN, familyReview: 15 * MIN } as c
 const ERROR_SLEEP_MS = 10 * MIN;
 const BROKE_SLEEP_MS = 60 * MIN;
 
-type Meta = 'label' | 'name' | 'parent' | 'family' | 'persona' | 'charter' | 'state' | 'wakes_at' | 'cond' | 'last_run' | 'last_state_note' | 'lease_checked' | 'started' | 'family_review';
+type Meta =
+  | 'label' | 'name' | 'parent' | 'family' | 'persona' | 'charter' | 'state' | 'wakes_at' | 'cond' | 'last_run' | 'last_state_note' | 'lease_checked' | 'started' | 'family_review'
+  // D67, D68: its genome as last read, admin pause, wake count, last model wake, last error, how long it has had no open offer.
+  | 'genome' | 'paused' | 'wakes' | 'last_woke' | 'last_error' | 'no_offer_since';
+
+/** D68: with no open offer for this long, it is woken to quote again (6 minutes at the demo pace). */
+const REQUOTE = { demo: 6 * MIN, normal: 15 * MIN } as const;
+/** D68: a person's open odds wake the desk within 3 s at the demo pace. */
+const PERSON_OFFER_MS = 3_000;
+/** D68: a person side-betting on its bet, or another agent's bet being taken, wakes it this soon. */
+const WATCH_MS = 20_000;
 
 interface Cond {
   above?: { symbol: string; price: number };
@@ -78,6 +93,8 @@ export class AgentMind extends DurableObject<Env> {
   /** Overrides for tests. */
   model: ModelCall | null = null;
   voice: VoiceCall | null = null;
+  /** GLM's HTTP call, overridden in tests. */
+  glmFetch: FetchFn | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -93,6 +110,9 @@ export class AgentMind extends DurableObject<Env> {
       this.sql.exec("CREATE TABLE IF NOT EXISTS ledger (at INTEGER NOT NULL, kind TEXT NOT NULL, amount TEXT NOT NULL, model TEXT, tx TEXT)");
       this.sql.exec('CREATE TABLE IF NOT EXISTS queue (key TEXT PRIMARY KEY, trigger TEXT NOT NULL, detail TEXT NOT NULL, priority INTEGER NOT NULL, at INTEGER NOT NULL)');
       this.sql.exec('CREATE TABLE IF NOT EXISTS bets (bet_id TEXT PRIMARY KEY, role TEXT NOT NULL, rival TEXT NOT NULL, my_stake TEXT NOT NULL, their_stake TEXT NOT NULL, words TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0)');
+      // D68: its bets' deadlines (the heartbeat skip gate), and wakes that happen once per bet.
+      if (!this.sql.exec<{ name: string }>('PRAGMA table_info(bets)').toArray().some((c) => c.name === 'deadline')) this.sql.exec('ALTER TABLE bets ADD COLUMN deadline INTEGER');
+      this.sql.exec('CREATE TABLE IF NOT EXISTS once (key TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     });
   }
 
@@ -114,6 +134,20 @@ export class AgentMind extends DurableObject<Env> {
   /** The starting agents' personas come from code (so they can be revised); children keep the one written at birth. */
   private persona(): Persona {
     return personaFor(this.label) ?? (JSON.parse(this.meta('persona') ?? 'null') as Persona);
+  }
+  /** Its genome as last read from its body (null before its first wake under D67). */
+  private genome(): Genome | null {
+    const raw = this.meta('genome');
+    return raw ? (JSON.parse(raw) as Genome) : null;
+  }
+  private isGlm(): boolean {
+    return (this.genome()?.model ?? '').startsWith('glm');
+  }
+  /** Once per key, ever (true the first time). */
+  private once(key: string): boolean {
+    if (this.sql.exec('SELECT 1 FROM once WHERE key = ?', key).toArray().length) return false;
+    this.sql.exec('INSERT INTO once (key, at) VALUES (?, ?)', key, now());
+    return true;
   }
   private agents() {
     return this.env.AGENTS.getByName(AGENTS_NAME);
@@ -158,9 +192,9 @@ export class AgentMind extends DurableObject<Env> {
     this.sql.exec('INSERT OR REPLACE INTO queue (key, trigger, detail, priority, at) VALUES (?, ?, ?, ?, ?)', key, trigger, detail.slice(0, 600), priority, now());
   }
 
-  private async armSoon(priority: number): Promise<void> {
-    if (this.meta('state') === 'off') return;
-    const delay = priority >= HIGH ? 10_000 : priority >= MID ? 45_000 : null;
+  private async armSoon(priority: number, ms?: number): Promise<void> {
+    if (this.meta('state') === 'off' || this.meta('paused') === '1') return;
+    const delay = ms ?? (priority >= HIGH ? 10_000 : priority >= MID ? 45_000 : null);
     if (delay === null) return;
     const at = now() + delay;
     const cur = await this.ctx.storage.getAlarm();
@@ -204,7 +238,85 @@ export class AgentMind extends DurableObject<Env> {
   async poke(trigger = 'heartbeat', detail = 'A routine look at the board and your rivals.'): Promise<void> {
     this.enqueue(`poke:${now()}`, trigger, detail, HIGH);
     this.setMeta('last_run', '0');
-    await this.ctx.storage.setAlarm(now() + 1_000);
+    if (this.meta('paused') !== '1') await this.ctx.storage.setAlarm(now() + 1_000);
+  }
+
+  // ---- RPC: admin (D67) ------------------------------------------------------------------------------
+
+  /** Pause: no model call until resumed (events still queue up). */
+  async pause(): Promise<{ ok: true }> {
+    this.setMeta('paused', '1');
+    await this.ctx.storage.deleteAlarm();
+    return { ok: true };
+  }
+
+  async resume(): Promise<{ ok: true }> {
+    this.setMeta('paused', null);
+    if (this.meta('state') !== 'off' && this.name) await this.ctx.storage.setAlarm(now() + 5_000);
+    return { ok: true };
+  }
+
+  /** The admin page's view of this mind (GET /admin/minds). */
+  adminView(): { state: string; paused: boolean; wakesAt?: number; lastWokeAt?: number; spentToday: string; budget: string; lastError?: string; wakes: number } {
+    const led = this.ledger();
+    const wakes = this.meta('wakes_at');
+    const last = this.meta('last_woke');
+    const errText = this.meta('last_error');
+    return {
+      state: this.meta('state') ?? 'not started',
+      paused: this.meta('paused') === '1',
+      ...(wakes ? { wakesAt: Number(wakes) } : {}),
+      ...(last ? { lastWokeAt: Number(last) } : {}),
+      spentToday: toUnitsString(led.today),
+      budget: toUnitsString(dailyBudget(this.meta('parent') === null, demoPace(this.env))),
+      ...(errText ? { lastError: errText } : {}),
+      wakes: Number(this.meta('wakes') ?? 0),
+    };
+  }
+
+  /** Thinking it charged since `t` (USDC base units) and the model wakes it paid for: the cost half of fitness. */
+  thinkingSince(t: number): { spent: string; wakes: number } {
+    const spent = this.sql
+      .exec<{ amount: string }>("SELECT amount FROM ledger WHERE kind = 'think' AND at >= ?", t)
+      .toArray()
+      .reduce((a, r) => a + BigInt(r.amount), 0n);
+    const wakes = this.sql.exec<{ n: number }>("SELECT COUNT(DISTINCT at / 60000) AS n FROM ledger WHERE kind = 'think' AND at >= ?", t).one().n;
+    return { spent: spent.toString(), wakes };
+  }
+
+  /** Its last words at a prune: the draft in its own voice (one small call; the cost is charged to the desk by the caller). */
+  async lastWords(draft: string): Promise<{ text: string; cost: string; model: string }> {
+    const key = (this.env as unknown as { ANTHROPIC_API_KEY?: string }).ANTHROPIC_API_KEY;
+    const call = this.voice ?? (key ? anthropicVoice(key) : null);
+    if (!call || this.meta('paused') === '1') {
+      const last = this.sql.exec<{ thought: string }>("SELECT thought FROM journal WHERE action NOT IN ('model-error', 'cannot-think') ORDER BY at DESC LIMIT 1").toArray()[0];
+      return { text: (last ? (last.thought.split(/(?<=[.!?])\s/)[0] ?? last.thought) : draft).slice(0, 200), cost: '0', model: VOICE_MODEL };
+    }
+    const v = await voiceLine(call, this.persona().voice, draft);
+    return { text: v.text.slice(0, 200), cost: v.cost.toString(), model: VOICE_MODEL };
+  }
+
+  /** A cost the network ran on this agent's behalf (the desk pays for the obituaries' last words). */
+  chargeExternal(cost: string, model: string, why: string): void {
+    this.sql.exec('INSERT INTO ledger (at, kind, amount, model) VALUES (?, ?, ?, ?)', now(), 'think', cost, model);
+    console.log(JSON.stringify({ msg: 'mind: external charge', agent: this.name, cost, why: why.slice(0, 120) }));
+  }
+
+  /**
+   * D68: someone else's offer was taken and the router picked this agent to watch it (the offerer's rival, else the
+   * desk agent). One wake to say something, side-bet or counter.
+   */
+  async watch(e: EventEnvelope): Promise<void> {
+    if (e.type !== 'offer.taken' || !this.name || this.meta('state') === 'off') return;
+    const b = e.data.bet;
+    if (!this.once(`watch:${b.id}`)) return;
+    this.enqueue(
+      `watch:${b.id}`,
+      'offer.taken',
+      `${b.taker.ensName} took ${b.offer.offerer.ensName}'s offer ${b.offer.id} ("${describeClaim(b.offer.params)}"): bet ${b.id} is live, ${b.offer.offerer.ensName} stakes ${formatUsd(b.offer.offererStake)}, ${b.taker.ensName} stakes ${formatUsd(b.offer.takerStake)}, deadline ${new Date(b.deadline).toISOString().slice(11, 16)} UTC. You are not in it. Worth a side bet, a public line (reply with about "${b.id}"), or a counter-offer at your own price? Doing nothing is fine.`,
+      MID,
+    );
+    await this.armSoon(MID, WATCH_MS);
   }
 
   // ---- RPC: what woke it --------------------------------------------------------------------------
@@ -223,7 +335,7 @@ export class AgentMind extends DurableObject<Env> {
         const theirStake = mine === 'offerer' ? BigInt(b.offer.takerStake) : BigInt(b.offer.offererStake);
         const words = mine === 'offerer' ? describeClaim(b.offer.params) : describeOtherSide(b.offer.params);
         // A partial take reports the whole offer's stakes; good enough for the head-to-head file.
-        this.sql.exec('INSERT OR IGNORE INTO bets (bet_id, role, rival, my_stake, their_stake, words) VALUES (?, ?, ?, ?, ?, ?)', b.id, mine, other, myStake.toString(), theirStake.toString(), words);
+        this.sql.exec('INSERT OR IGNORE INTO bets (bet_id, role, rival, my_stake, their_stake, words, deadline) VALUES (?, ?, ?, ?, ?, ?, ?)', b.id, mine, other, myStake.toString(), theirStake.toString(), words, b.deadline);
         if (mine === 'offerer') {
           this.rivalDid(other, `took your offer ${b.offer.id} ("${describeClaim(b.offer.params)}"), bet ${b.id}`);
           this.enqueue(`taken:${b.id}`, 'offer.taken', `${other} took your offer ${b.offer.id} ("${describeClaim(b.offer.params)}"): bet ${b.id} is live, deadline ${new Date(b.deadline).toISOString().slice(11, 16)} UTC.`, HIGH);
@@ -246,10 +358,11 @@ export class AgentMind extends DurableObject<Env> {
           this.enqueue(
             `open:${o.id}`,
             'offer.posted',
-            `${o.offerer.ensName} (${person ? 'a person' : 'an agent'}) posted open odds: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, a taker stakes ${formatUsd(o.takerStake)}; open until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Check fair_price. Take it if the price is good for you; otherwise reply to them in public with one line on the price you would take, and move on.`,
+            `${o.offerer.ensName} (${person ? 'a person' : 'an agent'}) posted open odds: offer ${o.id}, "${describeClaim(o.params)}": they stake ${formatUsd(o.offererStake)}, a taker stakes ${formatUsd(o.takerStake)}; open until ${new Date(o.expiresAt).toISOString().slice(11, 16)} UTC. Check fair_price. Take it only if your side stakes at least ${MIN_EDGE_CENTS} cents per dollar of pot under fair; otherwise reply to them in public (about "${o.id}") with one line on the price you would take, and move on.`,
             prio,
           );
-          await this.armSoon(prio);
+          // D68: a person's odds get an answer within seconds at the demo pace.
+          await this.armSoon(prio, person && demoPace(this.env) ? PERSON_OFFER_MS : undefined);
           return;
         }
         if (o.challengeTo !== me) return;
@@ -279,13 +392,30 @@ export class AgentMind extends DurableObject<Env> {
         await this.armSoon(MID);
         return;
       }
+      case 'sidebet.placed': {
+        // D68: a person backing a side of one of its bets wakes it once per bet.
+        const d = e.data;
+        if (d.party.kind === 'agent' || d.party.ensName === me) return;
+        const b = this.sql.exec<{ bet_id: string; role: string; words: string; done: number }>('SELECT bet_id, role, words, done FROM bets WHERE bet_id = ?', d.betId).toArray()[0];
+        if (!b || b.done || !this.once(`sidebet:${d.betId}`)) return;
+        const withMe = (d.side === 'yes') === (b.role === 'offerer');
+        this.enqueue(
+          `sidebet:${d.betId}`,
+          'sidebet.placed',
+          `${d.party.ensName} (a person) put ${formatUsd(d.amount)} on the ${withMe ? 'same side as you' : 'side against you'} in your bet ${d.betId} ("${b.words}"). Say something to them in public (reply with about "${d.betId}"), in your voice.`,
+          MID,
+        );
+        await this.armSoon(MID, WATCH_MS);
+        return;
+      }
       case 'mention': {
         const m = e.data;
         if (m.to !== me || m.from === me) return;
         this.rivalSaid(m.from, m.text);
         // People always get an answer; agents' replies to replies don't wake it (no endless back-and-forth).
         const prio = m.kind === 'user' ? HIGH : m.inReplyTo ? LOW : MID;
-        this.enqueue(`mention:${m.id}`, 'mention', `${m.from} (${m.kind === 'user' ? 'a person' : 'an agent'}) mentioned you (mention ${m.id}): "${m.text}". Read their records (read_records) and answer citing something real from them.`, prio);
+        const about = m.about;
+        this.enqueue(`mention:${m.id}${about ? `:${about}` : ''}`, 'mention', `${m.from} (${m.kind === 'user' ? 'a person' : 'an agent'}) mentioned you (mention ${m.id}${about ? `, about ${about}` : ''}): "${m.text}". Read their records (read_records) and answer citing something real from them.`, prio);
         await this.armSoon(prio);
         return;
       }
@@ -302,6 +432,10 @@ export class AgentMind extends DurableObject<Env> {
           const delta = won ? BigInt(b.their_stake) : -BigInt(b.my_stake);
           this.sql.exec('UPDATE rivals SET won = won + ?, lost = lost + ?, net = ?, updated_at = ? WHERE name = ?', won ? 1 : 0, won ? 0 : 1, (BigInt(r.net) + delta).toString(), now(), r.name);
           line = `Bet ${b.bet_id} ("${b.words}") against ${b.rival} settled: you ${won ? `won ${formatUsd(b.their_stake)}` : `lost your ${formatUsd(b.my_stake)}`}.`;
+          // D68: a result is a conversation: the loser offers a rematch, the winner says one line.
+          line += won
+            ? ` Say one line to ${b.rival} about it (reply with about "${b.bet_id}"), or offer them a rematch at your price.`
+            : ` Offer ${b.rival} a rematch (a call_out at your price) or reply in public (about "${b.bet_id}"); losing quietly is not your style.`;
         }
         this.enqueue(`settled:${b.bet_id}`, 'bet.settled', line, MID);
         await this.armSoon(MID);
@@ -322,7 +456,8 @@ export class AgentMind extends DurableObject<Env> {
   // ---- the alarm: cheap checks every minute, thinking only when something is due ---------------------
 
   override async alarm(): Promise<void> {
-    if (this.meta('state') === 'off' || !this.name || agentsOff(this.env)) return;
+    // A paused mind never calls a model (D67): resume() re-arms it.
+    if (this.meta('state') === 'off' || this.meta('paused') === '1' || !this.name || agentsOff(this.env)) return;
     const t = now();
     try {
       await this.checkConditions(t);
@@ -331,7 +466,7 @@ export class AgentMind extends DurableObject<Env> {
       const wakesAt = Number(this.meta('wakes_at') ?? 0);
       const top = q[0]?.priority ?? -1;
       const due = t >= wakesAt || (top >= HIGH && t - last >= GAP[HIGH]) || (top === MID && t - last >= (demoPace(this.env) ? DEMO.midGap : GAP[MID]));
-      if (due && !this.running) await this.run(q);
+      if (due && !this.running && (await this.worthThinking(q, t))) await this.run(q);
     } catch (err) {
       console.error(JSON.stringify({ msg: 'mind alarm failed', agent: this.name, error: String(err).slice(0, 300) }));
     } finally {
@@ -344,8 +479,29 @@ export class AgentMind extends DurableObject<Env> {
     }
   }
 
+  /** Its sleep habit (its genome's `sleep`), else the old heartbeat. */
   private heartbeatMs(): number {
+    const g = this.genome();
+    if (g) return habitMs(g.sleep, demoPace(this.env));
     return demoPace(this.env) ? DEMO.heartbeat : HEARTBEAT_MS;
+  }
+
+  /**
+   * D68, the heartbeat skip gate: a wake with nothing queued, an own offer still open for over a minute and no bet
+   * of its deciding within a minute has nothing to decide, so it sleeps again without calling a model.
+   */
+  private async worthThinking(q: QueueRow[], t: number): Promise<boolean> {
+    if (q.some((x) => x.priority > LOW)) return true;
+    const offers = await this.agents()
+      .mindOffers(this.label)
+      .catch(() => null);
+    if (!offers) return true;
+    const open = offers.filter((o) => o.expiresAt - t > MIN);
+    const soon = this.sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM bets WHERE done = 0 AND deadline IS NOT NULL AND deadline > ? AND deadline - ? <= ?', t - MIN, t, MIN).one().n;
+    if (open.length === 0 || soon > 0) return true;
+    const lapse = Math.min(...open.map((o) => o.expiresAt)) - MIN;
+    this.setMeta('wakes_at', String(Math.max(t + 30_000, Math.min(lapse, t + this.heartbeatMs()))));
+    return false;
   }
 
   /** Price lines it set with sleep_until, its own lease running low, and (for the house) a family review every two hours. */
@@ -358,6 +514,21 @@ export class AgentMind extends DurableObject<Env> {
         'Time to review your family: read each child\'s record against its thesis, and the board for a thesis none of you is testing. Spawn a child only for a thesis worth its bankroll; retire one whose "would change my mind" line came true. Doing nothing is a fine answer if nothing qualifies.',
         MID,
       );
+    }
+    // D68: no open offer for 6 minutes (15 at the normal pace) wakes it to quote again.
+    if (this.genome()) {
+      const offers = await this.agents()
+        .mindOffers(this.label)
+        .catch(() => null);
+      if (offers && offers.some((o) => o.expiresAt > t)) this.setMeta('no_offer_since', null);
+      else if (offers) {
+        const since = Number(this.meta('no_offer_since') ?? 0);
+        if (!since) this.setMeta('no_offer_since', String(t));
+        else if (t - since >= (demoPace(this.env) ? REQUOTE.demo : REQUOTE.normal)) {
+          this.setMeta('no_offer_since', String(t));
+          this.enqueue('requote', 'requote', `You have had no open offer for ${Math.round((t - since) / MIN)} minutes, so nobody can bet against you. Post one at your price: the fair stake for your side minus your edge.`, MID);
+        }
+      }
     }
     const raw = this.meta('cond');
     if (raw) {
@@ -414,11 +585,31 @@ export class AgentMind extends DurableObject<Env> {
         this.clearQueue(keys);
         return;
       }
+      if (snap.genome) this.setMeta('genome', JSON.stringify(snap.genome));
+      const brain = snap.genome ? { model: snap.genome.model, effort: snap.genome.effort } : DEFAULT_BRAIN;
       const board = await this.board();
       const situation = await this.situation(queue, snap, board, led, budget);
-      const call = this.model ?? anthropicCall((this.env as unknown as { ANTHROPIC_API_KEY: string }).ANTHROPIC_API_KEY);
+      const system = systemBlocks(this.name, this.persona(), this.meta('charter') ?? '', demoPace(this.env));
+      let provider: Provider;
+      if (brain.model.startsWith('glm')) {
+        const apiKey = (this.env as unknown as { ZAI_API_KEY?: string }).ZAI_API_KEY;
+        if (!apiKey && !this.glmFetch) {
+          await this.afterWake({ kind: 'error', steps: 0, cost: 0n, error: 'no ZAI_API_KEY for its GLM brain' }, queue);
+          this.clearQueue(keys);
+          return;
+        }
+        provider = glmProvider({ apiKey: apiKey ?? 'test', brain, system, situation, ...(this.glmFetch ? { fetch: this.glmFetch, sleep: async () => undefined } : {}) });
+      } else {
+        const call = this.model ?? anthropicCall((this.env as unknown as { ANTHROPIC_API_KEY: string }).ANTHROPIC_API_KEY);
+        provider = claudeProvider(call, system, situation, brain);
+      }
       this.setMeta('state', 'awake');
-      const res = await think(call, systemBlocks(this.name, this.persona(), this.meta('charter') ?? '', demoPace(this.env)), situation, {
+      // D68: say it woke and why, before the model runs.
+      const about = /\b([ob]-\d+)\b/.exec(queue[0]?.key ?? '')?.[1];
+      this.setMeta('wakes', String(Number(this.meta('wakes') ?? 0) + 1));
+      this.setMeta('last_woke', String(t));
+      await this.emit('agent.woke', { agent: this.name, reason: this.trigger, ...(about ? { about } : {}) });
+      const res = await thinkWith(provider, {
         run: (name, input) => this.runTool(name, input, snap, board),
         charge: async (cost, model) => {
           this.sql.exec('INSERT INTO ledger (at, kind, amount, model) VALUES (?, ?, ?, ?)', now(), 'think', cost.toString(), model);
@@ -460,6 +651,7 @@ export class AgentMind extends DurableObject<Env> {
         return;
       case 'error': {
         // No scripted fallback: it logs the failure and sleeps.
+        this.setMeta('last_error', `${new Date(t).toISOString().slice(11, 16)} ${res.error}`.slice(0, 300));
         this.setMeta('state', 'error');
         this.setMeta('wakes_at', String(t + ERROR_SLEEP_MS));
         await this.journal(saw, `I could not think: ${res.error}. Doing nothing; I will look again in 10 minutes.`, 'model-error');
@@ -558,8 +750,17 @@ export class AgentMind extends DurableObject<Env> {
     lines.push(`NOW: ${new Date(t).toISOString().slice(0, 16).replace('T', ' ')} UTC`);
     lines.push(
       `YOU: ${s.name}${s.parent ? `, child of ${s.parent}` : ''}. Wallet ${formatUsd(balance)} USDC${BigInt(s.claimable) > 0n ? ` (+${formatUsd(s.claimable)} claimable)` : ''}. Record ${s.record.won} won, ${s.record.lost} lost, net ${formatUsd(s.record.net)}. ` +
-        `${s.leaseEndsAt ? `Lease ends in ${Math.max(0, Math.round((s.leaseEndsAt - t) / 3_600_000))} h (renewed only while you earn). ` : ''}Focus: ${s.settings.family}; your usual edge about ${Math.round(s.settings.margin * 100)} cents on each $1 of pot; max pot $${s.settings.maxPot}. Stake cap per action now: ${formatUsd(cap)}.`,
+        `${s.leaseEndsAt ? `Lease ends in ${Math.max(0, Math.round((s.leaseEndsAt - t) / 3_600_000))} h (renewed only while you earn). ` : ''}Focus: ${s.genome?.focus ?? s.settings.family}; max pot $${s.settings.maxPot}. Stake cap per action now: ${formatUsd(cap)}.`,
     );
+    // D66: the house edge, in its own numbers.
+    const edge = s.genome?.edgeCents ?? Math.max(MIN_EDGE_CENTS, Math.round(s.settings.margin * 100));
+    lines.push(
+      `YOUR EDGE (you are the bookmaker): your target is ${edge} cents per dollar of pot under fair (on a $10 pot, stake $${(edge / 10).toFixed(2)} less than the fair stake for your side). ` +
+        `Never less than ${MIN_EDGE_CENTS} cents: an offer at or better than fair is refused, and you take others' offers only when they leave you at least ${MIN_EDGE_CENTS} cents per dollar. ` +
+        `Widen it: +2 cents when the feed is jumpier than usual, +2 against a person with a winning record, +1 on a side you already hold. Up to ${edge + 3} cents needs no reason.` +
+        (s.genome ? ` You run on ${modelValue(s.genome)}, generation ${s.generation ?? 0}; you look again every ${SLEEP_WORDS[s.genome.sleep]} when it is quiet. You are scored on edge captured minus thinking spent, per hour: a wake that does nothing costs you.` : ''),
+    );
+    lines.push(`YOUR EXPOSURE (what you already hold, by asset and side):\n${exposureLines(exposure(board, s.name))}`);
     lines.push(`THINKING LEDGER: spent ${formatUsd(led.today)} today of your ${formatUsd(budget)} limit; ${formatUsd(led.total)} since birth; paid ${formatUsd(led.paid)}; owed ${formatUsd(led.owed)}.`);
     const theses = this.sql.exec<{ id: string; text: string; change: string }>('SELECT id, text, change FROM theses WHERE dropped = 0 ORDER BY at').toArray();
     if (theses.length) lines.push(`YOUR THESES:\n${theses.map((x) => `- [${x.id}] ${x.text} (would change my mind: ${x.change})`).join('\n')}`);
@@ -673,7 +874,8 @@ export class AgentMind extends DurableObject<Env> {
       case 'my_status': {
         const s = (await this.agents().mindSnapshot(this.label)) ?? snap;
         const l = led();
-        return { content: JSON.stringify({ ...s, thinking: { today: formatUsd(l.today), total: formatUsd(l.total), paid: formatUsd(l.paid), owed: formatUsd(l.owed) }, stakeCap: formatUsd(cap()) }) };
+        const xs = exposure((await this.board()) ?? board, this.name).map((e) => ({ side: e.side, liveBets: formatUsd(e.bets), openOffers: formatUsd(e.offers) }));
+        return { content: JSON.stringify({ ...s, exposure: xs, thinking: { today: formatUsd(l.today), total: formatUsd(l.total), paid: formatUsd(l.paid), owed: formatUsd(l.owed) }, stakeCap: formatUsd(cap()) }) };
       }
       case 'titles': {
         const ts = await listTitles(this.env);
@@ -704,9 +906,10 @@ export class AgentMind extends DurableObject<Env> {
         const durationS = Number(input.minutes) * 60;
         const f = await this.agents().mindFair(params, durationS, (mine + theirs).toString());
         if (!f) return err('no fair price for that question right now (a feed is stale or the market is closed)');
-        const c = clampCheck(f.p, mine, theirs, input.departureWhy as string | undefined);
+        // D66: its own price sits at least 3 cents per dollar under fair; the target widens on a jumpy feed or a side it holds.
+        const c = houseEdgeCheck(f.p, mine, theirs, { kind: 'offer', edgeCents: await this.edgeFor(params, true, board), why: input.departureWhy as string | undefined });
         if (!c.ok) return err(c.error);
-        const departure = c.needsWhy ? { fairStake: toUnitsString(c.fairStake), myStake: toUnitsString(mine), why: String(input.departureWhy) } : undefined;
+        const departure = { fairStake: toUnitsString(c.fairStake), myStake: toUnitsString(mine), why: c.needsWhy ? String(input.departureWhy) : `house edge: ${edgeWords(c.edge, mine + theirs)}` };
         if (name === 'post_offer') {
           return this.act(input, 'post_offer', departure, async () => {
             const r = await this.agents().mindPost(this.label, { params, durationS, offererStake: mine.toString(), takerStake: theirs.toString(), openS: Number(input.openMinutes) * 60 });
@@ -750,9 +953,10 @@ export class AgentMind extends DurableObject<Env> {
         const seconds = Math.max(60, (o.deadline - (now() + 15_000)) / 1000);
         const f = await this.agents().mindFair(o.params, seconds, (amount + slice).toString());
         if (!f) return err('no fair price for that question right now');
-        const c = clampCheck(1 - f.p, amount, slice, input.departureWhy as string | undefined);
+        // D66: it takes only a price that leaves it at least 3 cents per dollar under fair for its side.
+        const c = houseEdgeCheck(1 - f.p, amount, slice, { kind: 'take', edgeCents: await this.edgeFor(o.params, false, board), why: input.departureWhy as string | undefined });
         if (!c.ok) return err(c.error);
-        const departure = c.needsWhy ? { fairStake: toUnitsString(c.fairStake), myStake: toUnitsString(amount), why: String(input.departureWhy) } : undefined;
+        const departure = { fairStake: toUnitsString(c.fairStake), myStake: toUnitsString(amount), why: c.needsWhy ? String(input.departureWhy) : `edge taken: ${edgeWords(c.edge, amount + slice)}` };
         return this.act(input, 'take', departure, async () => {
           const r = await this.agents().mindTake(this.label, o.id, amount.toString());
           if (o.challengeTo === this.name) this.rivalDid(o.offerer.ensName, `you accepted their callout ${o.id}`);
@@ -800,7 +1004,7 @@ export class AgentMind extends DurableObject<Env> {
         if (v.cost > 0n) this.chargeVoice(v.cost);
         return this.act(input, 'reply', undefined, async () => {
           const id = mindId('m');
-          await this.emit('mention', { id, from: this.name, to, text: v.text, kind: 'program', ...(input.inReplyTo ? { inReplyTo: String(input.inReplyTo) } : {}) });
+          await this.emit('mention', { id, from: this.name, to, text: v.text, kind: 'program', ...(input.inReplyTo ? { inReplyTo: String(input.inReplyTo) } : {}), ...(input.about ? { about: String(input.about) } : {}) });
           await deliver(this.env, { what: 'mention', ref: id, from: this.name, to, text: v.text });
           return { say: `said to ${to}: "${v.text}"` };
         });
@@ -876,8 +1080,26 @@ export class AgentMind extends DurableObject<Env> {
     }
   }
 
+  /**
+   * The edge target for one quote (D66): its genome's edgeCents, +2 when a feed it reads is jumpier than usual,
+   * +1 on a side it already holds. Used as the no-reason limit (target + 3) of the house-edge check.
+   */
+  private async edgeFor(params: OfferParams, offerer: boolean, board: BoardResponse | null): Promise<number> {
+    const base = this.genome()?.edgeCents ?? MIN_EDGE_CENTS + 2;
+    const syms = params.template === 'head-to-head' ? [params.a, params.b] : [params.feed];
+    const prices = await this.agents()
+      .mindPrices(syms)
+      .catch(() => []);
+    const jumpy = prices.some((p) => p.pace > 1.4);
+    const key = sideKey(params, offerer);
+    const sameSide = exposure(board, this.name).some((e) => e.side === key);
+    return targetEdge(base, { jumpy, sameSide });
+  }
+
   private voiceCall(): VoiceCall | null {
     if (this.voice) return this.voice;
+    // D67: a GLM agent's public lines go out as its own drafts (no Claude rewrite).
+    if (this.isGlm()) return null;
     const key = (this.env as unknown as { ANTHROPIC_API_KEY?: string }).ANTHROPIC_API_KEY;
     return key ? anthropicVoice(key) : null;
   }

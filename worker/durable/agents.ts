@@ -9,13 +9,19 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import { decodeEventLog, encodeFunctionData, erc20Abi, formatEther, type Hex as ViemHex } from 'viem';
-import type { BoardResponse, FleetAgent, FleetResponse, FleetStatus } from '../../core/api';
+import type { AdminMind, BoardResponse, EvolutionState, FleetAgent, FleetResponse, FleetStatus, ReviewResult } from '../../core/api';
+import type { Birth, Fitness, Genome, Mutation, Obituary } from '../../core/genome';
 import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
 import { SEPOLIA, bookFor, stateName } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
-import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, provisionStep, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
+import { IDENTITY_REGISTRY, PROVISION_STEPS, identityAbi, provisionStep, readRecord, registryState, renewLease, resolverAbi, unregisterName, verifyAgent, type ProvisionState, type ProvisionStep, type RegistryState, type VerifyReport } from '../agents/ens';
+import { birthLabel, brainError, causeLine, defaultEvolution, fitnessOf, modelValue, mutate, patchEvolution, planEvolution, seedGenome, withModelLine, type EvoMember, type EvolutionSettings } from '../agents/evolution';
+import { MODEL_KEY } from '../agents/records';
+import { demoPace } from '../pace';
+import { describeOtherSide, shortName } from '../../core/describe';
+import type { Bet } from '../../core/types';
 import { BAR_BETS, BAR_NET, belowBar, demandByFamily, nextForcedStep, planReview, stemFor, type MemberView, type Plan } from '../agents/fleet';
 import { PriceHistory } from '../agents/history';
 import { formatSettings, parseSettings, registrationFile, registrationUrl, type AgentSettings, type Family } from '../agents/records';
@@ -99,16 +105,24 @@ type AgentRow = {
 
 type OfferRow = { offer_id: number; label: string; slot: number; params: string; duration_s: number; expires_at: number; p: number; open: number };
 
+type EvoRow = { label: string; genome: string; generation: number; born_at: number; birth: string | null; obituary: string | null; model_key: number };
+type EdgeRow = { bet_id: number; label: string; role: string; fair_stake: string; my_stake: string; edge: string; pot: string; counterparty: string; words: string; at: number };
+
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => Date.now();
+const CENT = 10_000n;
+/** The stored label of one of our names ("versus.agent" for versus.agent.oddsdesk.eth), or null. */
+const labelOfName = (name: string): string | null => (name.toLowerCase().endsWith(`.${SEPOLIA.ensParent}`) ? name.toLowerCase().slice(0, -`.${SEPOLIA.ensParent}`.length) : null);
+const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** D63: the one fresh name that proves the relayer can give up its record rights before the rest follow. */
 export const HANDOVER_PROOF = 'closing.agent';
 
-function provisionState(r: AgentRow, thesis?: string | null, handoverAll = false): ProvisionState {
+function provisionState(r: AgentRow, thesis?: string | null, handoverAll = false, model?: string | null): ProvisionState {
   return {
     handover: handoverAll || r.label === HANDOVER_PROOF,
     ...(thesis ? { thesis } : {}),
+    ...(model ? { model } : {}),
     label: r.label,
     index: r.idx,
     settings: parseSettings(r.settings)!,
@@ -153,6 +167,13 @@ export class Agents extends DurableObject<Env> {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS callouts (
         offer_id TEXT PRIMARY KEY, from_name TEXT NOT NULL, to_name TEXT NOT NULL, text TEXT NOT NULL, exclusive_until INTEGER NOT NULL,
         title TEXT, status TEXT NOT NULL, decline_reason TEXT, at INTEGER NOT NULL)`);
+      // D67: each agent's genome and generation, its birth and obituary; and the edge it captured on each take.
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS evo (
+        label TEXT PRIMARY KEY, genome TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, born_at INTEGER NOT NULL,
+        birth TEXT, obituary TEXT, model_key INTEGER NOT NULL DEFAULT 0)`);
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS edges (
+        bet_id INTEGER NOT NULL, label TEXT NOT NULL, role TEXT NOT NULL, fair_stake TEXT NOT NULL, my_stake TEXT NOT NULL, edge TEXT NOT NULL,
+        pot TEXT NOT NULL, counterparty TEXT NOT NULL, words TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (bet_id, label))`);
       const t = now();
       this.renameFleet(t);
       for (const a of CORE_AGENTS) {
@@ -350,6 +371,8 @@ export class Agents extends DurableObject<Env> {
       await Promise.all([this.trade(board), this.provision(PROVISION_BUDGET_MS)]);
       await this.retireFlat();
       await this.review(board);
+      await this.evolve().catch((err) => this.fail(HOUSE_LABEL, 'evolution review', err));
+      await this.modelLines();
       if (mindsOn(this.env)) await this.wakeMinds();
     } finally {
       this.ticking = false;
@@ -781,7 +804,7 @@ export class Agents extends DurableObject<Env> {
       while (r.step !== 'done' && now() < until) {
         const step = r.step as ProvisionStep;
         try {
-          const res = await provisionStep(this.env, step, provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all'));
+          const res = await provisionStep(this.env, step, provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all', this.birthModel(r.label)));
           const next = PROVISION_STEPS[PROVISION_STEPS.indexOf(step) + 1] ?? 'done';
           const txs = [...(JSON.parse(r.txs) as string[]), ...res.txs.map((h) => `${step}:${h}`)];
           this.sql.exec(
@@ -866,7 +889,7 @@ export class Agents extends DurableObject<Env> {
     const out: Array<{ name: string; txs: string[]; error?: string }> = [];
     for (const r of this.rows().filter((x) => x.status !== 'pruned' && x.step === 'done' && x.resolver)) {
       try {
-        const res = await provisionStep(this.env, 'agent', provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all'));
+        const res = await provisionStep(this.env, 'agent', provisionState(r, this.mindSeed(r.label)?.thesis, this.meta('handover') === 'all', this.birthModel(r.label)));
         out.push({ name: fullName(r.label), txs: res.txs });
         if (res.txs.length) {
           this.sql.exec('UPDATE agents SET txs = ? WHERE label = ?', JSON.stringify([...(JSON.parse(r.txs) as string[]), ...res.txs.map((h) => `endpoints:${h}`)]), r.label);
@@ -944,7 +967,7 @@ export class Agents extends DurableObject<Env> {
   async verify(label: string): Promise<VerifyReport | null> {
     const r = this.row(label);
     if (!r) return null;
-    const rep = await verifyAgent(this.env, provisionState(r, this.mindSeed(r.label)?.thesis));
+    const rep = await verifyAgent(this.env, provisionState(r, this.mindSeed(r.label)?.thesis, false, this.birthModel(r.label)));
     this.sql.exec('UPDATE agents SET report = ? WHERE label = ?', JSON.stringify(rep), label);
     return rep;
   }
@@ -1077,7 +1100,7 @@ export class Agents extends DurableObject<Env> {
     await this.act(HOUSE_LABEL, plan.kind === 'spawn' ? 'spawn' : 'copy', `Spawned ${fullName(label)} (${formatSettings(settings)}): ${plan.reason}`);
   }
 
-  private async prune(label: string, reason: string, m: MemberView): Promise<{ swept: bigint; unregTx: string }> {
+  private async prune(label: string, reason: string, m: MemberView, obit?: Omit<Obituary, 'diedAt' | 'txHash'>): Promise<{ swept: bigint; unregTx: string; obituary?: Obituary }> {
     // Bottom-up: its descendants go first (deepest first), so no name is left under an unregistered parent.
     const below = this.rows()
       .filter((x) => x.status !== 'pruned' && x.label.endsWith(`.${label}`))
@@ -1125,13 +1148,19 @@ export class Agents extends DurableObject<Env> {
     }
     this.nameStateCache = null;
     const kept = (await oddsRecords(this.env, [fullName(label)]).catch(() => new Map<string, ProfileRecord>())).get(fullName(label)) ?? { won: m.won, lost: m.lost };
-    await this.emit('agent.pruned', { agent: fullName(label), reason });
+    // D67: the obituary, kept with its genome row (GET /api/fleet) and sent with the event.
+    const obituary: Obituary | undefined = obit ? { ...obit, record: { won: kept.won, lost: kept.lost }, diedAt: now(), ...(unreg ? { txHash: unreg as Hex } : {}) } : undefined;
+    if (obituary) {
+      this.ensureEvo(label);
+      this.sql.exec('UPDATE evo SET obituary = ? WHERE label = ?', JSON.stringify(obituary), label);
+    }
+    await this.emit('agent.pruned', { agent: fullName(label), reason, ...(obituary ? { obituary } : {}) });
     await this.act(
       HOUSE_LABEL,
       'prune',
       `Pruned ${fullName(label)}: ${reason} Swept ${formatUsd(swept)} back to ${backTo}${unreg ? `; name unregistered (tx ${unreg.slice(0, 10)}…)` : leftUntil ? `; its name is left to expire at ${new Date(leftUntil).toISOString().slice(11, 16)} UTC` : ''}. Record kept on its name: ${kept.won} won, ${kept.lost} lost.`,
     );
-    return { swept, unregTx: unreg };
+    return { swept, unregTx: unreg, ...(obituary ? { obituary } : {}) };
   }
 
   // ---- bodies for the agents' minds (worker/mind): every action a mind takes is sent from here -------
@@ -1210,7 +1239,8 @@ export class Agents extends DurableObject<Env> {
       // A name the network stopped renewing has lapsed: that agent is out, whatever its row says.
       status: r.status === 'pruned' || (reg !== null && !reg.live && r.step === 'done') ? 'pruned' : r.spawned === 1 && r.step !== 'done' ? 'spawning' : 'active',
       settings: s,
-      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: ensRec(k.label, kidRecs[i]).net, thesis: this.mindSeed(k.label)?.thesis ?? k.reason, own: this.mindSeed(k.label) !== null })),
+      // `own`: a child its mind spawned with its own thesis (not a starting specialist, a rule-based spawn or an evolution birth).
+      children: kids.map((k, i) => ({ name: fullName(k.label), status: k.status === 'pruned' ? 'pruned' : k.step !== 'done' ? 'spawning' : 'active', net: ensRec(k.label, kidRecs[i]).net, thesis: this.mindSeed(k.label)?.thesis ?? k.reason, own: this.mindSeed(k.label) !== null && !this.evoRow(k.label)?.birth })),
       balance: ((bal?.result as bigint | undefined) ?? 0n).toString(),
       claimable: ((claim?.result as bigint | undefined) ?? 0n).toString(),
       record: ensRec(label, rec),
@@ -1223,6 +1253,8 @@ export class Agents extends DurableObject<Env> {
       })),
       feeBps: this.feeBps,
       seed: this.mindSeed(label),
+      genome: this.genomeOf(label),
+      generation: this.evoRow(label)?.generation ?? 0,
     };
   }
 
@@ -1361,6 +1393,10 @@ export class Agents extends DurableObject<Env> {
       now(),
     );
     this.setMeta(`seed:${label}`, JSON.stringify({ thesis: c.thesis, changeMyMind: c.changeMyMind }));
+    // D67: it inherits its parent's brain, sleep and edge; its focus and thesis are the ones its parent wrote.
+    const pg = this.genomeOf(parentLabel);
+    const g: Genome = { ...pg, focus: c.focus, thesis: c.thesis, changeMyMind: c.changeMyMind, edgeCents: Math.max(3, Math.min(12, Math.round(c.margin * 100))) };
+    this.sql.exec('INSERT OR REPLACE INTO evo (label, genome, generation, born_at, model_key) VALUES (?, ?, ?, ?, 1)', label, JSON.stringify(g), (this.evoRow(parentLabel)?.generation ?? 0) + 1, now());
     this.fleetCache = null;
     await this.emit('agent.spawned', { agent: fullName(label), parent: fullName(parentLabel), topic: FAMILY_TOPIC[c.focus], settings: formatSettings(settings), reason: c.thesis });
     return { name: fullName(label), txHash: sent!.hash };
@@ -1382,9 +1418,13 @@ export class Agents extends DurableObject<Env> {
     const r = this.mindRow(label);
     const reg = await registryState(this.env, label);
     if (/^0x0{40}$/i.test(reg.resolver)) throw new Error('no resolver');
+    // D67: the model line stays on the end of whatever it writes ("model: glm-5.3 · low").
+    const g = this.genomeOf(label);
+    const full = withModelLine(text, g);
     const [sent] = await this.send(r, [
-      { to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dnsEncode(fullName(label)), 'agent-context', text] }), label: 'charter' },
+      { to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dnsEncode(fullName(label)), 'agent-context', full] }), label: 'charter' },
     ]);
+    this.setMeta(`ctxmodel:${label}`, modelValue(g));
     return { txHash: sent!.hash };
   }
 
@@ -1504,6 +1544,410 @@ export class Agents extends DurableObject<Env> {
     return out;
   }
 
+  // ---- D67: genomes, the edge ledger and the evolution review ------------------------------------------
+
+  private evoRow(label: string): EvoRow | undefined {
+    return this.sql.exec<EvoRow>('SELECT * FROM evo WHERE label = ?', label).toArray()[0];
+  }
+
+  /** A row for an agent that has none (before the seed): its current genome, its fitness window from its spawn. */
+  private ensureEvo(label: string): EvoRow {
+    const have = this.evoRow(label);
+    if (have) return have;
+    const r = this.row(label);
+    this.sql.exec('INSERT OR IGNORE INTO evo (label, genome, generation, born_at) VALUES (?, ?, 0, ?)', label, JSON.stringify(this.genomeOf(label)), r?.spawned_at ?? now());
+    return this.evoRow(label)!;
+  }
+
+  /**
+   * An agent's genome: the stored one, else the seed it would get, on the brain it has run on so far
+   * (Sonnet 5.5 at medium effort) until POST /admin/evolution/seed gives it its own.
+   */
+  genomeOf(label: string): Genome {
+    const e = this.evoRow(label);
+    if (e) return JSON.parse(e.genome) as Genome;
+    const r = this.row(label);
+    const settings = (r && parseSettings(r.settings)) || { family: 'all' as Family, margin: 0.05, maxPot: 10 };
+    const parent = r?.parent ? this.evoRow(r.parent) : undefined;
+    const g = seedGenome(label, settings, this.mindSeed(label), parent ? (JSON.parse(parent.genome) as Genome) : null);
+    return { ...g, model: 'claude-sonnet-5-5', effort: 'medium' };
+  }
+
+  /** The `agent-model` record value for a name issued since D67 (null for older names, which hold no role on that key). */
+  private birthModel(label: string): string | null {
+    const e = this.evoRow(label);
+    return e?.model_key ? modelValue(JSON.parse(e.genome) as Genome) : null;
+  }
+
+  private evoSettings(): EvolutionSettings {
+    const d = defaultEvolution(demoPace(this.env));
+    const raw = this.meta('evo:settings');
+    return raw ? { ...d, ...(JSON.parse(raw) as Partial<EvolutionSettings>) } : d;
+  }
+
+  /** GET /admin/evolution (and `evolution` on /api/fleet). */
+  evolutionState(): EvolutionState {
+    const s = this.evoSettings();
+    const next = Number(this.meta('evo:next') ?? 0);
+    return { on: s.on, intervalMin: s.intervalMin, minAgeMin: s.minAgeMin, fleetSize: s.fleetSize, ...(s.on && next ? { nextReviewAt: next } : {}) };
+  }
+
+  /** POST /admin/evolution: change the settings (persisted). A new interval moves the next review. */
+  async setEvolution(patch: Record<string, unknown>): Promise<EvolutionState | { error: string }> {
+    const cur = this.evoSettings();
+    const next = patchEvolution(cur, patch);
+    if ('error' in next) return next;
+    this.setMeta('evo:settings', JSON.stringify(next));
+    if (next.on && (!cur.on || next.intervalMin !== cur.intervalMin)) this.setMeta('evo:next', String(now() + next.intervalMin * 60_000));
+    this.fleetCache = null;
+    await this.start();
+    return this.evolutionState();
+  }
+
+  /**
+   * POST /admin/evolution/seed (idempotent): give every live agent its starting genome (plan 08) and start the
+   * reviews. Agents that already have one keep it unless `force`. Fitness windows start now.
+   */
+  async seedEvolution(o: { force?: boolean; on?: boolean } = {}): Promise<{ seeded: Array<{ name: string; genome: Genome; generation: number }>; kept: string[]; evolution: EvolutionState }> {
+    const t = now();
+    const seeded: Array<{ name: string; genome: Genome; generation: number }> = [];
+    const kept: string[] = [];
+    const live = this.rows()
+      .filter((r) => r.status !== 'pruned')
+      .sort((a, b) => depthOf(a.label) - depthOf(b.label));
+    for (const r of live) {
+      const have = this.evoRow(r.label);
+      if (have && !o.force) {
+        kept.push(fullName(r.label));
+        continue;
+      }
+      const parent = r.parent ? this.evoRow(r.parent) : undefined;
+      const g = seedGenome(r.label, parseSettings(r.settings)!, this.mindSeed(r.label), parent ? (JSON.parse(parent.genome) as Genome) : null);
+      const generation = r.spawned === 1 && parent ? parent.generation + 1 : 0;
+      if (have) this.sql.exec('UPDATE evo SET genome = ?, generation = ? WHERE label = ?', JSON.stringify(g), generation, r.label);
+      else this.sql.exec('INSERT INTO evo (label, genome, generation, born_at) VALUES (?, ?, ?, ?)', r.label, JSON.stringify(g), generation, t);
+      seeded.push({ name: fullName(r.label), genome: g, generation });
+    }
+    const s = this.evoSettings();
+    const on = o.on ?? true;
+    this.setMeta('evo:settings', JSON.stringify({ ...s, on }));
+    if (on && (!s.on || this.meta('evo:next') === null)) this.setMeta('evo:next', String(t + s.intervalMin * 60_000));
+    this.fleetCache = null;
+    if (seeded.length) {
+      await this.act(HOUSE_LABEL, 'seed', `Seeded the fleet's genomes: ${seeded.map((x) => `${x.name} ${modelValue(x.genome)}, edge ${x.genome.edgeCents} cents per dollar`).join('; ')}. Reviews every ${s.intervalMin} minutes${on ? '' : ' (off for now)'}.`);
+    }
+    await this.start();
+    return { seeded, kept, evolution: this.evolutionState() };
+  }
+
+  /**
+   * Every take that involves one of our agents (the router calls this on offer.taken): the fair stake for each of
+   * our sides at that moment, by the same pricing model the minds use, and the edge (fair − what it staked).
+   * This is the "edge captured" half of fitness.
+   */
+  async noteTaken(bet: Bet): Promise<void> {
+    if (this.env.DATA !== 'live') return;
+    const sides = [
+      { name: bet.offer.offerer.ensName, role: 'offerer' as const, other: bet.taker.ensName },
+      { name: bet.taker.ensName, role: 'taker' as const, other: bet.offer.offerer.ensName },
+    ]
+      .map((x) => ({ ...x, label: labelOfName(x.name) }))
+      .filter((x): x is typeof x & { label: string } => x.label !== null && this.row(x.label) !== undefined);
+    if (sides.length === 0) return;
+    const t = now();
+    if (t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
+    const durationS = Math.max(60, Math.round((bet.deadline - Math.max(t, bet.startAt)) / 1000));
+    const raw = fairYes(bet.offer.params, durationS, this.history.view(t), bet.startPrices);
+    if (raw === null || !Number.isFinite(raw)) return;
+    const p = Math.min(0.9995, Math.max(0.0005, raw));
+    const offS = BigInt(bet.offer.offererStake);
+    const takS = BigInt(bet.offer.takerStake);
+    const pot = offS + takS;
+    for (const x of sides) {
+      const mine = x.role === 'offerer' ? offS : takS;
+      const fair = BigInt(Math.round((x.role === 'offerer' ? p : 1 - p) * Number(pot / CENT))) * CENT;
+      const words = x.role === 'offerer' ? describeClaim(bet.offer.params) : describeOtherSide(bet.offer.params);
+      this.sql.exec(
+        'INSERT OR IGNORE INTO edges (bet_id, label, role, fair_stake, my_stake, edge, pot, counterparty, words, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        Number(bet.id.replace(/^b-/, '')),
+        x.label,
+        x.role,
+        fair.toString(),
+        mine.toString(),
+        (fair - mine).toString(),
+        pot.toString(),
+        x.other,
+        words,
+        t,
+      );
+    }
+    this.fleetCache = null;
+  }
+
+  private edgesOf(label: string, since: number): { edge: bigint; taken: number; best: EdgeRow | null } {
+    const rows = this.sql.exec<EdgeRow>('SELECT * FROM edges WHERE label = ? AND at >= ? ORDER BY at', label, since).toArray();
+    let best: EdgeRow | null = null;
+    for (const r of rows) if (BigInt(r.edge) > 0n && (!best || BigInt(r.edge) > BigInt(best.edge))) best = r;
+    return { edge: rows.reduce((a, r) => a + BigInt(r.edge), 0n), taken: rows.length, best };
+  }
+
+  /** Each agent's fitness since its window started: edge from the ledger here, thinking from its own mind. */
+  private async fitnessMap(members: Array<MemberView & { row: AgentRow }>): Promise<Map<string, { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }>> {
+    const out = new Map<string, { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }>();
+    await Promise.all(
+      members.map(async (m) => {
+        const ev = this.evoRow(m.label);
+        if (m.status === 'pruned') {
+          // A pruned agent's score is the one its obituary kept; one pruned before D67 has none.
+          if (!ev?.obituary) return;
+          const o = JSON.parse(ev.obituary) as Obituary;
+          out.set(m.label, { fitness: o.fitness, edge: BigInt(o.fitness.edgeCaptured), thinking: BigInt(o.fitness.thinkingSpent), bornAt: o.bornAt, best: null });
+          return;
+        }
+        const bornAt = ev?.born_at ?? m.row.spawned_at;
+        const e = this.edgesOf(m.label, bornAt);
+        const th = await this.env.MINDS.getByName(fullName(m.label))
+          .thinkingSince(bornAt)
+          .catch(() => ({ spent: '0', wakes: 0 }));
+        const thinking = BigInt(th.spent);
+        out.set(m.label, { fitness: fitnessOf({ edge: e.edge, thinking, net: m.net, taken: e.taken, wakes: th.wakes }), edge: e.edge, thinking, bornAt, best: e.best });
+      }),
+    );
+    return out;
+  }
+
+  private bestMoment(best: EdgeRow | null): string | undefined {
+    if (!best) return undefined;
+    const edge = formatUsd(BigInt(best.edge));
+    return best.role === 'taker' ? `took ${shortName(best.counterparty)}'s "${best.words}" with ${edge} of edge` : `${shortName(best.counterparty)} took its "${best.words}" with ${edge} of edge in its favour`;
+  }
+
+  /** Its last words: one line in its own voice (one small model call, charged to the desk agent). */
+  private async lastWords(label: string, f: { edge: bigint; thinking: bigint }): Promise<string> {
+    const draft = `I captured ${formatUsd(f.edge > 0n ? f.edge : 0n)} of edge and spent ${formatUsd(f.thinking)} thinking. Fair cut. The board will miss my prices.`;
+    try {
+      const r = await this.env.MINDS.getByName(fullName(label)).lastWords(draft);
+      if (BigInt(r.cost) > 0n) await this.env.MINDS.getByName(HOUSE_NAME).chargeExternal(r.cost, r.model, `last words for ${fullName(label)}`).catch(() => undefined);
+      return r.text.slice(0, 200);
+    } catch {
+      return draft;
+    }
+  }
+
+  private async obituaryFor(m: MemberView & { row: AgentRow }, f: { fitness: Fitness; edge: bigint; thinking: bigint; bornAt: number; best: EdgeRow | null }, cause: string, successor?: string): Promise<Omit<Obituary, 'diedAt' | 'txHash'>> {
+    const e = this.ensureEvo(m.label);
+    const best = this.bestMoment(f.best);
+    return {
+      agent: fullName(m.label),
+      parent: m.row.parent ? fullName(m.row.parent) : null,
+      generation: e.generation,
+      genome: JSON.parse(e.genome) as Genome,
+      bornAt: f.bornAt,
+      fitness: f.fitness,
+      record: { won: m.won, lost: m.lost },
+      cause,
+      lastWords: await this.lastWords(m.label, f),
+      ...(best ? { bestMoment: best } : {}),
+      ...(successor ? { successor } : {}),
+    };
+  }
+
+  /**
+   * One evolution review (D67): rank the live agents below the desk agent by (edge − thinking) per hour alive,
+   * prune the lowest that may go, and grow one from the best with exactly one trait changed, keeping `fleetSize`.
+   * Runs from the tick every `intervalMin` while on; `force` runs one now (admin).
+   */
+  async evolve(force = false): Promise<ReviewResult | null> {
+    if (this.env.DATA !== 'live') return null;
+    const s = this.evoSettings();
+    const t = now();
+    if (!force && (!s.on || t < Number(this.meta('evo:next') ?? 0))) return null;
+    this.setMeta('evo:next', String(t + s.intervalMin * 60_000));
+    const members = await this.members();
+    const fit = await this.fitnessMap(members);
+    const pool: EvoMember[] = members.filter((m) => m.status !== 'pruned').map((m) => {
+      const e = this.evoRow(m.label);
+      const f = fit.get(m.label)!;
+      return { label: m.label, status: m.status as EvoMember['status'], bornAt: f.bornAt, edge: f.edge, thinking: f.thinking, genome: this.genomeOf(m.label), generation: e?.generation ?? 0 };
+    });
+    const plan = planEvolution(pool, s, t);
+    if (!plan.prune && !plan.grow) {
+      await this.act(HOUSE_LABEL, 'review', `Evolution review at ${hhmm(t)} UTC: ${plan.reason}`);
+      return { reason: plan.reason };
+    }
+    // The successor's name is chosen first, so the obituary can name it.
+    let child: { label: string; genome: Genome; mutation: Mutation; from: string; generation: number } | null = null;
+    if (plan.grow) {
+      const from = plan.grow.from;
+      const { genome, mutation } = mutate(this.genomeOf(from));
+      const parents = new Set(members.filter((m) => m.status === 'active' && m.label !== plan.prune?.label).map((m) => m.label));
+      const used = new Set(this.rows().map((r) => leafOf(r.label)));
+      let label = birthLabel(genome.focus, used, parents);
+      for (let i = 0; i < 10 && (await labelTakenOnChain(this.env, label).catch(() => false)); i++) {
+        used.add(leafOf(label));
+        label = birthLabel(genome.focus, used, parents);
+      }
+      child = { label, genome, mutation, from, generation: (this.evoRow(from)?.generation ?? 0) + 1 };
+    }
+    let pruned: string | undefined;
+    if (plan.prune) {
+      const m = members.find((x) => x.label === plan.prune!.label)!;
+      const f = fit.get(m.label)!;
+      const cause = causeLine({ edge: f.edge, thinking: f.thinking }, plan.prune, t);
+      const obit = await this.obituaryFor(m, f, cause, child ? fullName(child.label) : undefined);
+      await this.prune(m.label, `Lowest score at the ${hhmm(t)} review: ${cause}.`, m, obit);
+      pruned = fullName(m.label);
+    }
+    let born: string | undefined;
+    if (child) {
+      born = await this.birth(child, pruned, t);
+    }
+    await this.act(HOUSE_LABEL, 'evolve', `Evolution review at ${hhmm(t)} UTC: ${plan.reason}${born ? ` Born: ${born}.` : ''}`);
+    return { ...(pruned ? { pruned } : {}), ...(born ? { born } : {}), reason: plan.reason };
+  }
+
+  /** Insert a born agent's row (its name is then issued by the provisioning steps, funded by the desk agent). */
+  private async birth(c: { label: string; genome: Genome; mutation: Mutation; from: string; generation: number }, replaces: string | undefined, t: number): Promise<string> {
+    const parent = parentLabelOf(c.label) ?? HOUSE_LABEL;
+    const fromSettings = parseSettings(this.row(c.from)?.settings ?? '');
+    const settings: AgentSettings = { family: c.genome.focus as Family, margin: c.genome.edgeCents / 100, maxPot: fromSettings?.maxPot ?? 10 };
+    const topic = FAMILY_TOPIC[settings.family] ?? FAMILY_TOPIC.all;
+    const birth: Birth = { generation: c.generation, genome: c.genome, inheritedFrom: fullName(c.from), mutation: c.mutation, ...(replaces ? { replaces } : {}) };
+    const change = c.mutation.trait === 'none' ? 'no change' : `${c.mutation.trait} ${c.mutation.from} → ${c.mutation.to}`;
+    const reason = `Born at the ${hhmm(t)} review from ${fullName(c.from)} with one change (${change})${replaces ? `, in place of ${replaces}` : ''}.`;
+    const idx = Math.max(4, ...this.rows().map((r) => r.idx)) + 1;
+    this.sql.exec(
+      `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
+      c.label,
+      idx,
+      formatSettings(settings),
+      parent,
+      topic,
+      PROVISION_STEPS[0],
+      reason,
+      t,
+    );
+    this.setMeta(`seed:${c.label}`, JSON.stringify({ thesis: c.genome.thesis, changeMyMind: c.genome.changeMyMind }));
+    this.sql.exec('INSERT OR REPLACE INTO evo (label, genome, generation, born_at, birth, model_key) VALUES (?, ?, ?, ?, ?, 1)', c.label, JSON.stringify(c.genome), c.generation, t, JSON.stringify(birth));
+    this.fleetCache = null;
+    await this.emit('agent.spawned', { agent: fullName(c.label), parent: fullName(parent), topic, settings: formatSettings(settings), reason, birth });
+    return fullName(c.label);
+  }
+
+  /**
+   * D67: each seeded agent's model on ENS: a `model: <id> · <effort>` line at the end of its agent-context, and
+   * the `agent-model` record on names issued since D67. Written by the agent's own wallet, once per change.
+   */
+  private async modelLines(): Promise<void> {
+    for (const r of this.rows()) {
+      if (r.status === 'pruned' || r.step !== 'done') continue;
+      const e = this.evoRow(r.label);
+      if (!e) continue;
+      const g = JSON.parse(e.genome) as Genome;
+      const want = modelValue(g);
+      if (this.meta(`ctxmodel:${r.label}`) === want) continue;
+      try {
+        const name = fullName(r.label);
+        const reg = await registryState(this.env, r.label);
+        if (/^0x0{40}$/i.test(reg.resolver)) continue;
+        const dns = dnsEncode(name);
+        const cur = await readRecord(this.env, name, { kind: 'text', key: 'agent-context' });
+        const s = parseSettings(r.settings)!;
+        const next = withModelLine(cur ?? agentContext({ label: r.label, settings: s, topic: r.topic, parent: r.parent }), g);
+        const calls: Call[] = [];
+        if (cur !== next) calls.push({ to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, 'agent-context', next] }), label: 'model-line' });
+        if (e.model_key && (await readRecord(this.env, name, { kind: 'text', key: MODEL_KEY })) !== want) {
+          calls.push({ to: reg.resolver, data: encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, MODEL_KEY, want] }), label: 'agent-model' });
+        }
+        if (calls.length) await this.send(r, calls);
+        this.setMeta(`ctxmodel:${r.label}`, want);
+      } catch (err) {
+        console.error(JSON.stringify({ msg: 'agents: model line failed', label: r.label, error: revertReason(err).slice(0, 200) }));
+      }
+    }
+  }
+
+  // ---- admin: minds and evolution (bearer ADMIN_TOKEN, worker/mind/admin.ts) ---------------------------
+
+  /** GET /admin/minds: every live agent's mind, with its genome, generation and fitness. */
+  async adminMinds(): Promise<AdminMind[]> {
+    await this.loadWallets();
+    const members = (await this.members()).filter((m) => m.status !== 'pruned');
+    const pc = publicClient(this.env);
+    const [fit, bals] = await Promise.all([
+      this.fitnessMap(members),
+      pc.multicall({ contracts: members.map((m) => ({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(m.row)] }) as const), allowFailure: true }),
+    ]);
+    return Promise.all(
+      members.map(async (m, i): Promise<AdminMind> => {
+        const v = await this.env.MINDS.getByName(fullName(m.label))
+          .adminView()
+          .catch(() => null);
+        const bal = bals[i]?.result as bigint | undefined;
+        return {
+          name: fullName(m.label),
+          state: v?.state ?? (m.status === 'spawning' ? 'spawning' : 'not started'),
+          paused: v?.paused ?? false,
+          ...(v?.wakesAt ? { wakesAt: v.wakesAt } : {}),
+          ...(v?.lastWokeAt ? { lastWokeAt: v.lastWokeAt } : {}),
+          genome: this.genomeOf(m.label),
+          generation: this.evoRow(m.label)?.generation ?? 0,
+          fitness: fit.get(m.label)!.fitness,
+          spentToday: v?.spentToday ?? '0',
+          budget: v?.budget ?? '0',
+          ...(bal !== undefined ? { balance: bal.toString() } : {}),
+          ...(v?.lastError ? { lastError: v.lastError } : {}),
+        };
+      }),
+    );
+  }
+
+  /** POST /admin/minds/:name/brain: move one agent to another model and effort (its genome; its next wake uses it). */
+  async setBrain(label: string, model: unknown, effort: unknown): Promise<{ ok: true; genome: Genome } | { error: string; status: number }> {
+    const bad = brainError(model, effort);
+    if (bad) return { error: bad, status: 400 };
+    const r = this.row(label);
+    if (!r || r.status === 'pruned') return { error: `${fullName(label)} is not a live agent`, status: 404 };
+    const e = this.ensureEvo(label);
+    const g: Genome = { ...(JSON.parse(e.genome) as Genome), model: model as Genome['model'], effort: effort as Genome['effort'] };
+    this.sql.exec('UPDATE evo SET genome = ? WHERE label = ?', JSON.stringify(g), label);
+    this.fleetCache = null;
+    await this.act(label, 'brain', `The desk's team moved it to ${modelValue(g)}.`);
+    return { ok: true, genome: g };
+  }
+
+  /** POST /admin/minds/:name/prune: prune one agent now, with an obituary (its descendants go first). */
+  async adminPrune(label: string, reason: string): Promise<{ ok: true; obituary: Obituary } | { error: string; status: number }> {
+    if (label === HOUSE_LABEL) return { error: 'the desk agent is never pruned', status: 409 };
+    const r = this.row(label);
+    if (!r || r.status === 'pruned') return { error: `${fullName(label)} is not a live agent`, status: 404 };
+    const members = await this.members();
+    const m = members.find((x) => x.label === label)!;
+    const f = (await this.fitnessMap([m])).get(label)!;
+    const t = now();
+    const cause = causeLine({ edge: f.edge, thinking: f.thinking }, null, t, reason);
+    const obit = await this.obituaryFor(m, f, cause);
+    const res = await this.prune(label, `Pruned by the desk's team: ${reason}`, m, obit);
+    return { ok: true, obituary: res.obituary! };
+  }
+
+  /** genome, generation, fitness, birth and obituary for a fleet tile. */
+  private evoFields(label: string, fitness?: Fitness): Pick<FleetAgent, 'genome' | 'generation' | 'fitness' | 'birth' | 'obituary'> {
+    const e = this.evoRow(label);
+    return {
+      genome: this.genomeOf(label),
+      generation: e?.generation ?? 0,
+      ...(fitness ? { fitness } : {}),
+      ...(e?.birth ? { birth: JSON.parse(e.birth) as Birth } : {}),
+      ...(e?.obituary ? { obituary: JSON.parse(e.obituary) as Obituary } : {}),
+    };
+  }
+
+  /** Open own offers (cheap, no chain reads): a mind's heartbeat checks it before deciding to think. */
+  mindOffers(label: string): Array<{ offerId: string; expiresAt: number }> {
+    return this.ownOffers(label).map((o) => ({ offerId: `o-${o.offer_id}`, expiresAt: o.expires_at * 1000 }));
+  }
+
   // ---- reads for the API -------------------------------------------------------------------------------
 
   /** GET /api/fleet (DATA=live): the same shape as fixtures, with status checked against the registry. */
@@ -1518,7 +1962,7 @@ export class Agents extends DurableObject<Env> {
       allowFailure: true,
     });
     const latestSeq = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).latestSeq();
-    const [ens, names] = await Promise.all([this.ensRecords(members), this.nameStates(members)]);
+    const [ens, names, fit] = await Promise.all([this.ensRecords(members), this.nameStates(members), this.fitnessMap(members)]);
     const byLabel = new Map(members.map((m) => [m.label, m]));
     const tile = (m: (typeof members)[number], i: number): FleetAgent => {
       const status: FleetStatus = m.status === 'pruned' ? 'pruned' : m.status === 'spawning' ? 'spawning' : belowBar(m) ? 'probation' : 'active';
@@ -1541,6 +1985,9 @@ export class Agents extends DurableObject<Env> {
             ? { reason: n.state === 'left to expire' ? leaseNote.trim() : n.state === 'unregistered' ? 'Its name was unregistered.' : 'Its name lapsed: the lease ended and nobody renewed it.' }
             : {}),
         ...(n ? { nameState: n.state, ...(n.endsAt ? { leaseEndsAt: n.endsAt } : {}) } : {}),
+        ...this.evoFields(m.label, fit.get(m.label)?.fitness),
+        ...(this.addrs.has(m.label) ? { address: this.addrs.get(m.label)! } : {}),
+        ...(m.registry && !/^0x0{40}$/i.test(m.registry.resolver) ? { resolver: m.registry.resolver as Hex } : m.row.resolver ? { resolver: m.row.resolver as Hex } : {}),
       };
     };
     const tiles = members.map(tile);
@@ -1557,7 +2004,10 @@ export class Agents extends DurableObject<Env> {
       latestSeq,
       agents: order.map((l) => tiles[members.indexOf(byLabel.get(l)!)]!),
       bar: `Keep line: at least ${BAR_BETS} settled bets and a net above ${formatUsd(BAR_NET)}.`,
-      rule: 'A specialist is spawned when a template family has enough demand. One whose record falls below the bar is pruned: its offers are cancelled, its funds go back to the house and its name is not renewed (it is unregistered, or left to expire at the end of its lease). The best one is copied with one setting changed.',
+      rule: this.evoSettings().on
+        ? `Every ${this.evoSettings().intervalMin} minutes the review ranks the agents below the desk agent by edge captured minus thinking spent, per hour alive. The lowest one that is at least ${this.evoSettings().minAgeMin} minutes old and has no live children is pruned: its offers are cancelled, its funds go back to its parent and its name is unregistered. One new agent is born from the best, with exactly one trait changed (its model, its edge, its sleep, its focus or its thesis).`
+        : 'A specialist is spawned when a template family has enough demand. One whose record falls below the bar is pruned: its offers are cancelled, its funds go back to the house and its name is not renewed (it is unregistered, or left to expire at the end of its lease). The best one is copied with one setting changed.',
+      evolution: this.evolutionState(),
     };
     this.fleetCache = { at: now(), body };
     return body;

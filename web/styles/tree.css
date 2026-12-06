@@ -460,6 +460,20 @@ a.tf-value {
     width: 120px;
   }
 
+  /* The root sits at the top, not at the middle of its whole (tall) subtree: its connector leaves at its own
+     height and the first column's spine runs from the top down to each child. */
+  .tree-draw .tn[data-root] {
+    align-items: flex-start;
+  }
+
+  .tree-draw .tn[data-root] > .tn-kids::before {
+    top: 22px;
+  }
+
+  .tree-draw .tn[data-root] > .tn-kids > .tn:first-child::after {
+    top: 0;
+  }
+
   .tn-top > .tn > .tn-kids,
   .tree-draw .tn-kids,
   .tree-draw .tn-kids .tn-kids {

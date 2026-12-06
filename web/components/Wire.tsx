@@ -190,6 +190,8 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
     case 'message.delivered': {
       const d = e.data;
       const where = d.via === 'https' ? ` (${hostOf(d.endpoint)})` : '';
+      // A delivery inside the desk duplicates the reply line that follows it; only outside deliveries and failures show.
+      if (d.status === 'delivered' && d.via === 'internal') return null;
       return d.status === 'delivered'
         ? { text: `Delivered ${nameText(d.from)}'s ${d.what} to ${d.to} via its ENS agent-endpoint[a2a]${where}`, tone: 'ens', who: d.to }
         : { text: `Could not deliver ${nameText(d.from)}'s ${d.what} to ${d.to} at its ENS agent-endpoint[a2a]${where}: ${d.detail ?? d.status}`, tone: 'keeper', who: d.to };

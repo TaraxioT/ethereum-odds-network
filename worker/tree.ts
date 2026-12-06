@@ -8,14 +8,14 @@
 
 import { decodeFunctionResult, encodeFunctionData, namehash, parseAbi } from 'viem';
 import type { FleetAgent } from '../core/api';
-import { SEPOLIA, dnsEncode } from '../core/chain';
+import { CHAIN, dnsEncode } from '../core/chain';
 import { FIXTURE_PARENT, buildFixtureMinds, fixtureAddress, fixtureChampions, fixtureMarks, fixtureResolver, fixtureTitles } from '../core/fixtures';
 import { fixtureGenome } from '../core/fixtures-evolution';
 import { brainLabel, type Genome } from '../core/genome';
 import { parseOddsRecord } from '../core/odds-record';
 import { TREE_CITATIONS, modelLine, type TreeKind, type TreeNode, type TreeRecord, type TreeResponse, type TreeStatus } from '../core/tree';
 import type { Hex } from '../core/types';
-import deployment from '../deployments/sepolia.json';
+import { deployment } from '../core/deployment';
 import { loadBook } from './book';
 import { AGENTS_NAME } from './durable/agents';
 import { eventLogName } from './durable/event-log';
@@ -89,10 +89,10 @@ function oddsRecordRow(value: string): TreeRecord {
 
 /** A stand-in registry address for a name's subregistry; the real ones for the parent and the desk agent. */
 function fixtureRegistry(name: string): Hex {
-  if (name === FIXTURE_PARENT) return SEPOLIA.userRegistry;
-  if (name === `agent.${FIXTURE_PARENT}`) return SEPOLIA.agentRegistry;
-  if (name === SEPOLIA.titleParent) return SEPOLIA.titleRegistry;
-  if (name === SEPOLIA.hallParent) return SEPOLIA.hallRegistry;
+  if (name === FIXTURE_PARENT) return CHAIN.userRegistry;
+  if (name === `agent.${FIXTURE_PARENT}`) return CHAIN.agentRegistry;
+  if (name === CHAIN.titleParent) return CHAIN.titleRegistry;
+  if (name === CHAIN.hallParent) return CHAIN.hallRegistry;
   return fixtureAddress(`registry:${name}`);
 }
 
@@ -116,7 +116,7 @@ export async function fixtureTree(env: Env): Promise<TreeResponse> {
     status: 'live',
     leaseEndsAt: deployment.ensParent.expiry * 1000,
     registry: deployment.ens.ethRegistry as Hex,
-    subregistry: SEPOLIA.userRegistry,
+    subregistry: CHAIN.userRegistry,
     resolver: deployment.ensParent.resolver as Hex,
     owner: fixtureAddress(`owner:${parent}`),
     records: [],
@@ -160,7 +160,7 @@ export async function fixtureTree(env: Env): Promise<TreeResponse> {
       parent,
       kind: 'person',
       status: 'live',
-      registry: SEPOLIA.userRegistry,
+      registry: CHAIN.userRegistry,
       ...(brought.some((b) => ensParentOf(b.name) === p.name) ? { subregistry: fixtureRegistry(p.name) } : {}),
       resolver: fixtureResolver(p.name),
       owner: p.address,
@@ -192,13 +192,13 @@ export async function fixtureTree(env: Env): Promise<TreeResponse> {
 
 function titleNodes(titles: Array<{ name: string; holder: string | null; expiresAt: number; defences: number }>, now: number, addrOf: (holder: string) => Hex | undefined): TreeNode[] {
   const ns: TreeNode = {
-    name: SEPOLIA.titleParent,
-    parent: SEPOLIA.ensParent,
+    name: CHAIN.titleParent,
+    parent: CHAIN.ensParent,
     kind: 'namespace',
     status: 'live',
-    registry: SEPOLIA.userRegistry,
-    subregistry: SEPOLIA.titleRegistry,
-    resolver: SEPOLIA.titleResolver,
+    registry: CHAIN.userRegistry,
+    subregistry: CHAIN.titleRegistry,
+    resolver: CHAIN.titleResolver,
     records: [],
   };
   return [
@@ -208,11 +208,11 @@ function titleNodes(titles: Array<{ name: string; holder: string | null; expires
       const owner = held ? addrOf(t.holder!) : undefined;
       return {
         name: t.name,
-        parent: SEPOLIA.titleParent,
+        parent: CHAIN.titleParent,
         kind: 'title',
         status: held ? 'live' : 'vacant',
         ...(t.expiresAt > 0 ? { leaseEndsAt: t.expiresAt } : {}),
-        registry: SEPOLIA.titleRegistry,
+        registry: CHAIN.titleRegistry,
         ...(owner ? { owner } : {}),
         records: held ? [{ key: 'holder', value: t.holder!, href: `/${t.holder}` }, { key: 'defences', value: String(t.defences) }] : [],
         ...(held ? { holder: t.holder! } : {}),
@@ -223,15 +223,15 @@ function titleNodes(titles: Array<{ name: string; holder: string | null; expires
 
 function hallNodes(champions: Array<{ name: string; holder: string; citation: string }>, addrOf: (holder: string) => Hex | undefined): TreeNode[] {
   return [
-    { name: SEPOLIA.hallParent, parent: SEPOLIA.ensParent, kind: 'namespace', status: 'live', registry: SEPOLIA.userRegistry, subregistry: SEPOLIA.hallRegistry, resolver: SEPOLIA.hallResolver, records: [] },
+    { name: CHAIN.hallParent, parent: CHAIN.ensParent, kind: 'namespace', status: 'live', registry: CHAIN.userRegistry, subregistry: CHAIN.hallRegistry, resolver: CHAIN.hallResolver, records: [] },
     ...champions.map((c): TreeNode => {
       const owner = addrOf(c.holder);
       return {
         name: c.name,
-        parent: SEPOLIA.hallParent,
+        parent: CHAIN.hallParent,
         kind: 'champion',
         status: 'permanent',
-        registry: SEPOLIA.hallRegistry,
+        registry: CHAIN.hallRegistry,
         ...(owner ? { owner } : {}),
         records: [
           { key: 'holder', value: c.holder, href: `/${c.holder}` },
@@ -282,7 +282,7 @@ interface Wanted {
 /** The live tree: which names to read, then one block's worth of registry and resolver reads. */
 export async function liveTree(env: Env, ctx?: ExecutionContext): Promise<TreeResponse> {
   const pc = publicClient(env);
-  const parent = SEPOLIA.ensParent;
+  const parent = CHAIN.ensParent;
   const errors: string[] = [];
   const soft = <T,>(what: string, p: Promise<T>, fallback: T): Promise<T> =>
     p.catch((err: unknown) => {
@@ -316,9 +316,9 @@ export async function liveTree(env: Env, ctx?: ExecutionContext): Promise<TreeRe
     if (n.status !== 'ready' || !n.name.endsWith(`.${parent}`)) continue;
     want({ name: n.name, kind: n.kind === 'agent' ? 'person-agent' : 'person' });
   }
-  want({ name: SEPOLIA.titleParent, kind: 'namespace' });
+  want({ name: CHAIN.titleParent, kind: 'namespace' });
   for (const t of titles) want({ name: t.name, kind: 'title', title: t });
-  want({ name: SEPOLIA.hallParent, kind: 'namespace' });
+  want({ name: CHAIN.hallParent, kind: 'namespace' });
   for (const c of champions) want({ name: c.name, kind: 'champion', champion: c });
 
   // Registry facts, level by level: a name's registry is the subregistry its parent points to.
@@ -362,15 +362,15 @@ export async function liveTree(env: Env, ctx?: ExecutionContext): Promise<TreeRe
       else f.expiry = Number(r.result as bigint);
     });
     // The parent's registry facts fall back to the deployment when the .eth registry read is unavailable.
-    if (d === depth(parent) && !facts.get(parent)?.subregistry) facts.set(parent, { ...facts.get(parent), subregistry: SEPOLIA.userRegistry });
+    if (d === depth(parent) && !facts.get(parent)?.subregistry) facts.set(parent, { ...facts.get(parent), subregistry: CHAIN.userRegistry });
   }
 
   // Records, through the Universal Resolver only, at the same block.
   const urCalls = [...wanted.values()].flatMap((w) => {
     const node = namehash(w.name);
     const dns = dnsEncode(w.name);
-    const out = [{ name: w.name, key: 'addr', call: { address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dns, encodeFunctionData({ abi: recordAbi, functionName: 'addr', args: [node] })] } as const }];
-    for (const key of KEYS[w.kind]) out.push({ name: w.name, key, call: { address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dns, encodeFunctionData({ abi: recordAbi, functionName: 'text', args: [node, key] })] } as const });
+    const out = [{ name: w.name, key: 'addr', call: { address: CHAIN.universalResolver, abi: urAbi, functionName: 'resolve', args: [dns, encodeFunctionData({ abi: recordAbi, functionName: 'addr', args: [node] })] } as const }];
+    for (const key of KEYS[w.kind]) out.push({ name: w.name, key, call: { address: CHAIN.universalResolver, abi: urAbi, functionName: 'resolve', args: [dns, encodeFunctionData({ abi: recordAbi, functionName: 'text', args: [node, key] })] } as const });
     return out;
   });
   const records = new Map<string, Record<string, string>>();

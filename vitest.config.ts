@@ -15,6 +15,7 @@ export default defineConfig({
   ],
   define: {
     __COMMIT_SHA__: JSON.stringify('test'),
+    __ODDS_NETWORK__: JSON.stringify('sepolia'),
   },
   test: {
     include: ['test/**/*.test.ts'],

@@ -4,7 +4,7 @@
 // transaction from the indexed `cup.won` event.
 
 import { cupsAbi, ensRecordHookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Cup } from '../../core/cup';
 import type { Hex } from '../../core/types';
 import { LIVE_LOG_NAME } from '../durable/event-log';
@@ -31,7 +31,7 @@ interface RawCup {
 
 /** Every cup in the contract (one multicall). Empty while Cups is not deployed. */
 export async function cupsOnChain(env: Env): Promise<OnChainCup[]> {
-  const cups = SEPOLIA.cups;
+  const cups = CHAIN.cups;
   if (!cups) return [];
   const pc = publicClient(env);
   const count = Number(await pc.readContract({ address: cups, abi: cupsAbi, functionName: 'cupCount' }));
@@ -66,7 +66,7 @@ async function settledBets(env: Env, fromS: number, toS: number): Promise<Settle
 
 /** Each cup with its standings: one read of the contract, one of the read model, and one multicall of flags and names. */
 export async function readCups(env: Env, now = Date.now()): Promise<Array<{ cup: Cup; chain: OnChainCup; standings: Standing[] }>> {
-  const cups = SEPOLIA.cups;
+  const cups = CHAIN.cups;
   const chain = await cupsOnChain(env);
   if (!cups || chain.length === 0) return [];
   const pc = publicClient(env);
@@ -88,7 +88,7 @@ export async function readCups(env: Env, now = Date.now()): Promise<Array<{ cup:
     contracts: [
       ...accounts.map((a) => ({ address: cups, abi: cupsAbi, functionName: 'isHouse', args: [a as Hex] }) as const),
       ...admissions.map(({ cupId, a }) => ({ address: cups, abi: cupsAbi, functionName: 'admitted', args: [cupId, a as Hex] }) as const),
-      ...people.map((a) => ({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'nameOf', args: [a] }) as const),
+      ...people.map((a) => ({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'nameOf', args: [a] }) as const),
     ],
   });
   const house = new Set(accounts.filter((_, i) => flags[i] === true));

@@ -12,18 +12,18 @@
 //   POST /admin/minds/:name/prune {reason}         -> { ok: true; obituary }
 
 import type { AdminMind, AdminMindsResponse, EvolutionState } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import { buildFixtureMinds } from '../../core/fixtures';
 import { fixtureFitness, fixtureGenome } from '../../core/fixtures-evolution';
 import { defaultEvolution } from '../agents/evolution';
 import { AGENTS_NAME } from '../durable/agents';
 import { bearerMatches, error, json } from '../http';
-import { demoPace } from '../pace';
+import { demoPace, mainnetPace } from '../pace';
 import { dailyBudget } from './limits';
 
 const isLive = (env: Env) => env.DATA === 'live';
-const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
-const labelOf = (name: string) => (name.endsWith(`.${SEPOLIA.ensParent}`) ? name.slice(0, -`.${SEPOLIA.ensParent}`.length) : name);
+const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${CHAIN.ensParent}`);
+const labelOf = (name: string) => (name.endsWith(`.${CHAIN.ensParent}`) ? name.slice(0, -`.${CHAIN.ensParent}`.length) : name);
 const agents = (env: Env) => env.AGENTS.getByName(AGENTS_NAME);
 
 async function authed(req: Request, env: Env): Promise<Response | null> {
@@ -64,7 +64,7 @@ export async function adminEvolution(req: Request, env: Env, what: '' | 'review'
   if (denied) return denied;
   if (!isLive(env)) {
     if (what === '' && req.method === 'GET') {
-      const d = defaultEvolution(demoPace(env));
+      const d = defaultEvolution(demoPace(env), mainnetPace(env));
       return json({ on: d.on, intervalMin: d.intervalMin, minAgeMin: d.minAgeMin, fleetSize: d.fleetSize } satisfies EvolutionState);
     }
     return error(409, 'live only');

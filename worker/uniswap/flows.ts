@@ -15,7 +15,7 @@ import {
   type WalletClient,
 } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Quote, TradingApi, TxRequest } from './client';
 import { NATIVE } from './constants';
 import { readPaymentPreference, type PaymentPreference } from './ensip31';
@@ -52,7 +52,7 @@ export interface SwapResult {
   usdcReceived: bigint;
 }
 
-const bookOf = (ctx: FlowContext) => ctx.oddsBook ?? SEPOLIA.oddsBook;
+const bookOf = (ctx: FlowContext) => ctx.oddsBook ?? CHAIN.oddsBook;
 const me = (ctx: FlowContext) => ctx.wallet.account.address;
 
 async function mined(ctx: FlowContext, step: string, hash: Hash): Promise<TransactionReceipt> {
@@ -205,7 +205,7 @@ export async function payoutCalls(
 ): Promise<{ calls: PlannedCall[]; quote: Quote | null }> {
   const calls: PlannedCall[] = [];
   if ((args.claimable ?? 0n) > 0n) {
-    calls.push({ to: args.oddsBook ?? SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), value: 0n, label: 'claim' });
+    calls.push({ to: args.oddsBook ?? CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), value: 0n, label: 'claim' });
   }
   if (args.amount <= 0n || args.preference.token.toLowerCase() === api.usdc.toLowerCase()) return { calls, quote: null };
   const approval = await api.checkApproval({ token: api.usdc, amount: args.amount, walletAddress: owner });
@@ -259,7 +259,7 @@ export async function payoutInPreferred(
     args.preference ??
     (args.ensName
       ? await readPaymentPreference(ctx.publicClient, args.ensName, {
-          universalResolver: args.universalResolver ?? SEPOLIA.universalResolver,
+          universalResolver: args.universalResolver ?? CHAIN.universalResolver,
           chainId: ctx.api.chainId,
           usdc: ctx.api.usdc,
         })

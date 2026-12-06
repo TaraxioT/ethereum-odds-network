@@ -11,7 +11,7 @@
 import { PrivyProvider, getEmbeddedConnectedWallet, useLogin, usePrivy, useSendTransaction, useWallets } from '@privy-io/react-auth';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPublicClient, custom } from 'viem';
-import { sepolia } from 'viem/chains';
+import { viemChain } from '../../core/deployment';
 import type { SessionResponse, SignRequest, SignStep } from '../../core/api';
 import type { Hex } from '../../core/types';
 import { sentBy, userOps } from '../../core/userop';
@@ -30,8 +30,8 @@ export default function PrivyRoot({ appId, onApi }: { appId: string; onApi: (api
         loginMethods: ['passkey', 'google', 'twitter', 'wallet'],
         // No wallet pop-ups: our own button is the consent, and gas is sponsored (D50).
         embeddedWallets: { ethereum: { createOnLogin: 'all-users' }, showWalletUIs: false },
-        supportedChains: [sepolia],
-        defaultChain: sepolia,
+        supportedChains: [viemChain],
+        defaultChain: viemChain,
         appearance: { theme: 'dark', accentColor: '#4fdff0', walletChainType: 'ethereum-only' },
       }}
     >
@@ -110,7 +110,7 @@ function Bridge({ onApi }: { onApi: (api: WalletApi | null) => void }) {
     await wallet.switchChain(chainId);
     const provider = await wallet.getEthereumProvider();
     const account = wallet.address as Hex;
-    const pc = createPublicClient({ chain: sepolia, transport: custom(provider) });
+    const pc = createPublicClient({ chain: viemChain, transport: custom(provider) });
     return { account, pc };
   }, []);
 

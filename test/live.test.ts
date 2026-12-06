@@ -7,7 +7,7 @@ import { runInDurableObject } from 'cloudflare:test';
 import { encodeAbiParameters, encodeEventTopics, getAddress, keccak256, toHex, type Abi, type Hex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { cupsAbi, ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../core/abi';
-import { AtTimeKind, dnsEncode, encodeAtTime, encodeHeadToHead, encodeTouch, price18, SEPOLIA, TouchKind } from '../core/chain';
+import { AtTimeKind, dnsEncode, encodeAtTime, encodeHeadToHead, encodeTouch, price18, CHAIN, TouchKind } from '../core/chain';
 import type { EventEnvelope } from '../core/events';
 import type { EventLog } from '../worker/durable/event-log';
 import type { ChainReader } from '../worker/live/chain';
@@ -32,15 +32,15 @@ function mkLog(abi: Abi, address: Hex, eventName: string, args: Record<string, u
   return { address, topics, data, blockNumber: BigInt(block), transactionHash: keccak256(toHex(tx)), logIndex };
 }
 
-const book = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(oddsBookAbi as Abi, SEPOLIA.oddsBook, name, args, block, tx, i);
-const hook = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(ensRecordHookAbi as Abi, SEPOLIA.ensRecordHook, name, args, block, tx, i);
+const book = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(oddsBookAbi as Abi, CHAIN.oddsBook, name, args, block, tx, i);
+const hook = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(ensRecordHookAbi as Abi, CHAIN.ensRecordHook, name, args, block, tx, i);
 
 /** The probe bet's life on chain, as on Sepolia on 5 December 2026. */
 function probeLogs(): RawLog[] {
   const params = encodeAtTime('ETH/USD', AtTimeKind.Above, price18('1378'));
   return [
     hook('Linked', { account: OFFERER, resolver: RESOLVER, dnsName: dnsEncode(NAME) }, 100, 'link'),
-    book('OfferPosted', { offerId: 1n, offerer: OFFERER, source: SEPOLIA.atTimeSource, params, offererStake: 1_000_000n, takerStake: 1_000_000n, expiresAt: BigInt(T0 + 600), deadline: 0n, duration: 120n, challengeTo: '0x0000000000000000000000000000000000000000' }, 101, 'post'),
+    book('OfferPosted', { offerId: 1n, offerer: OFFERER, source: CHAIN.atTimeSource, params, offererStake: 1_000_000n, takerStake: 1_000_000n, expiresAt: BigInt(T0 + 600), deadline: 0n, duration: 120n, challengeTo: '0x0000000000000000000000000000000000000000' }, 101, 'post'),
     book('OfferTaken', { offerId: 1n, betId: 1n, taker: TAKER, offererStake: 1_000_000n, takerStake: 1_000_000n, startAt: BigInt(T0 + 40), deadline: BigInt(T0 + 160), sideCloseAt: BigInt(T0 + 100) }, 102, 'take'),
     book('SideBet', { betId: 1n, bettor: BETTOR, onYes: true, amount: 2_000_000n }, 102, 'side', 3),
     book('BetSettled', { betId: 1n, outcome: 1, winner: OFFERER, payout: 1_980_000n, fee: 20_000n }, 103, 'settle', 0),
@@ -95,13 +95,13 @@ function stub(name: string) {
 
 describe('decoding', () => {
   it('decodes every source params shape into OfferParams', () => {
-    expect(decodeParams(SEPOLIA.atTimeSource, encodeAtTime('ETH/USD', AtTimeKind.Above, price18('1378.25')))).toEqual({ template: 'above-below', feed: 'ETH/USD', lineCents: 137825, side: 'above' });
-    expect(decodeParams(SEPOLIA.atTimeSource, encodeAtTime('BTC/USD', AtTimeKind.Between, price18('43000'), price18('44000')))).toEqual({ template: 'range', feed: 'BTC/USD', lowCents: 4_300_000, highCents: 4_400_000 });
-    expect(decodeParams(SEPOLIA.atTimeSource, encodeAtTime('DOGE/USD', AtTimeKind.UpPct, 1000n))).toEqual({ template: 'moonshot', feed: 'DOGE/USD', lineCents: 0, moveBps: 1000 });
-    expect(decodeParams(SEPOLIA.touchSource, encodeTouch('SOL/USD', TouchKind.TouchBelow, price18('50')))).toEqual({ template: 'touch', feed: 'SOL/USD', lineCents: 5000, direction: 'down' });
-    expect(decodeParams(SEPOLIA.touchSource, encodeTouch('ETH/USD', TouchKind.MoveEitherPct, 150n))).toEqual({ template: 'big-move', feed: 'ETH/USD', moveBps: 150 });
-    expect(decodeParams(SEPOLIA.headToHeadSource, encodeHeadToHead('ETH/USD', 'BTC/USD'))).toEqual({ template: 'head-to-head', a: 'ETH/USD', b: 'BTC/USD' });
-    expect(decodeParams(SEPOLIA.usdc, '0x')).toBeNull();
+    expect(decodeParams(CHAIN.atTimeSource, encodeAtTime('ETH/USD', AtTimeKind.Above, price18('1378.25')))).toEqual({ template: 'above-below', feed: 'ETH/USD', lineCents: 137825, side: 'above' });
+    expect(decodeParams(CHAIN.atTimeSource, encodeAtTime('BTC/USD', AtTimeKind.Between, price18('43000'), price18('44000')))).toEqual({ template: 'range', feed: 'BTC/USD', lowCents: 4_300_000, highCents: 4_400_000 });
+    expect(decodeParams(CHAIN.atTimeSource, encodeAtTime('DOGE/USD', AtTimeKind.UpPct, 1000n))).toEqual({ template: 'moonshot', feed: 'DOGE/USD', lineCents: 0, moveBps: 1000 });
+    expect(decodeParams(CHAIN.touchSource, encodeTouch('SOL/USD', TouchKind.TouchBelow, price18('50')))).toEqual({ template: 'touch', feed: 'SOL/USD', lineCents: 5000, direction: 'down' });
+    expect(decodeParams(CHAIN.touchSource, encodeTouch('ETH/USD', TouchKind.MoveEitherPct, 150n))).toEqual({ template: 'big-move', feed: 'ETH/USD', moveBps: 150 });
+    expect(decodeParams(CHAIN.headToHeadSource, encodeHeadToHead('ETH/USD', 'BTC/USD'))).toEqual({ template: 'head-to-head', a: 'ETH/USD', b: 'BTC/USD' });
+    expect(decodeParams(CHAIN.usdc, '0x')).toBeNull();
   });
 
   it('decodes logs and DNS names, and ignores other contracts', () => {
@@ -110,7 +110,7 @@ describe('decoding', () => {
     expect(d?.name).toBe('Linked');
     expect(dnsDecode((d as { args: { dnsName: Hex } }).args.dnsName)).toBe(NAME);
     expect(decodeLog(posted!)?.name).toBe('OfferPosted');
-    expect(decodeLog({ ...posted!, address: SEPOLIA.usdc })).toBeNull();
+    expect(decodeLog({ ...posted!, address: CHAIN.usdc })).toBeNull();
     expect(chainId('o-7', 'o')).toBe(7);
     expect(chainId('b-3', 'b')).toBe(3);
     expect(chainId('o-x', 'o')).toBeNull();
@@ -168,7 +168,7 @@ describe('indexer', () => {
   it('reads in chunks and expires an untaken offer exactly once', async () => {
     const log = stub('live-index-2');
     const params = encodeTouch('BTC/USD', TouchKind.TouchAbove, price18('45000'));
-    const logs = [book('OfferPosted', { offerId: 2n, offerer: OFFERER, source: SEPOLIA.touchSource, params, offererStake: 2_000_000n, takerStake: 5_000_000n, expiresAt: BigInt(T0 + 60), deadline: BigInt(T0 + 3_600), duration: 0n, challengeTo: TAKER }, 105, 'post2')];
+    const logs = [book('OfferPosted', { offerId: 2n, offerer: OFFERER, source: CHAIN.touchSource, params, offererStake: 2_000_000n, takerStake: 5_000_000n, expiresAt: BigInt(T0 + 60), deadline: BigInt(T0 + 3_600), duration: 0n, challengeTo: TAKER }, 105, 'post2')];
     const chain = fakeChain(logs, 130n);
     const res = await runInDurableObject(log, async (i: EventLog) => {
       const live = i.liveState({ chain, fetcher: fakeHermes(() => T0), deployBlock: 100n });
@@ -294,13 +294,13 @@ describe('prices', () => {
 const MAYA = getAddress('0x84da8d6a9a0313463bc0d9191f4c384b69eca000');
 const LEO = getAddress('0xc156f3a10a8cbe139c21fada3bc311110999f078');
 const TITLE_ID = keccak256(toHex('sol-sprint'));
-const titlesLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(titlesAbi as Abi, SEPOLIA.titles, name, args, block, tx, i);
+const titlesLog = (name: string, args: Record<string, unknown>, block: number, tx: string, i = 0) => mkLog(titlesAbi as Abi, CHAIN.titles, name, args, block, tx, i);
 
 function titleLogs(): RawLog[] {
   return [
     hook('Linked', { account: MAYA, resolver: MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya'),
     hook('Linked', { account: LEO, resolver: LEO, dnsName: dnsEncode('leo.oddsdesk.eth') }, 100, 'link-leo', 1),
-    titlesLog('TitleCreated', { id: TITLE_ID, label: 'sol-sprint', topic: 'Best on where SOL closes', source: SEPOLIA.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
+    titlesLog('TitleCreated', { id: TITLE_ID, label: 'sol-sprint', topic: 'Best on where SOL closes', source: CHAIN.atTimeSource, feedId: `0x${'ef'.repeat(32)}`, lease: 600n }, 101, 'create'),
     titlesLog('TitleWon', { id: TITLE_ID, betId: 1_000_000n, holder: MAYA, from: '0x0000000000000000000000000000000000000000', expiry: BigInt(T0 + 600) }, 102, 'won'),
     hook('MarkWritten', { betId: 1_000_001n, loser: LEO, winner: MAYA, by: 'maya.oddsdesk.eth', written: true }, 103, 'defend', 0),
     titlesLog('TitleDefended', { id: TITLE_ID, betId: 1_000_001n, holder: MAYA, defences: 2, expiry: BigInt(T0 + 900) }, 103, 'defend', 1),
@@ -344,7 +344,7 @@ function cupLogs(): RawLog[] {
     hook('Linked', { account: CUP_MAYA, resolver: CUP_MAYA, dnsName: dnsEncode('maya.oddsdesk.eth') }, 100, 'link-maya', 1),
     cupLog('CupLaunched', { cupId: 1n, launcher: CUP_DESK, bounty: 20_000_000n, rule: 0, winsNeeded: 1, distinctOpponents: true, verifiedOnly: false, startsAt: BigInt(T0), endsAt: BigInt(T0 + 3_600) }, 101, 'launch'),
     cupLog('CupNamed', { cupId: 1n, resolver: CUP_DESK, dnsName: dnsEncode('agentic-markets.cup.oddsdesk.eth') }, 102, 'name'),
-    book('OfferPosted', { offerId: 1_000_000n, offerer: CUP_DESK, source: SEPOLIA.atTimeSource, params, offererStake: 2_000_000n, takerStake: 2_000_000n, expiresAt: BigInt(T0 + 600), deadline: 0n, duration: 120n, challengeTo: '0x0000000000000000000000000000000000000000' }, 103, 'post'),
+    book('OfferPosted', { offerId: 1_000_000n, offerer: CUP_DESK, source: CHAIN.atTimeSource, params, offererStake: 2_000_000n, takerStake: 2_000_000n, expiresAt: BigInt(T0 + 600), deadline: 0n, duration: 120n, challengeTo: '0x0000000000000000000000000000000000000000' }, 103, 'post'),
     book('OfferTaken', { offerId: 1_000_000n, betId: 1_000_000n, taker: CUP_MAYA, offererStake: 2_000_000n, takerStake: 2_000_000n, startAt: BigInt(T0 + 40), deadline: BigInt(T0 + 160), sideCloseAt: BigInt(T0 + 100) }, 104, 'take'),
     book('BetSettled', { betId: 1_000_000n, outcome: 2, winner: CUP_MAYA, payout: 3_960_000n, fee: 40_000n }, 105, 'settle'),
     cupLog('CupWon', { cupId: 1n, winner: CUP_MAYA, bounty: 20_000_000n, betIds: [1_000_000n] }, 106, 'claim'),

@@ -8,7 +8,7 @@
 import { parseOddsRecord } from '../../core/odds-record';
 import type { EventEnvelope, NewEvent } from '../../core/events';
 import { toBigUnits, toUnitsString } from '../../core/money';
-import { Outcome, SEPOLIA } from '../../core/chain';
+import { Outcome, CHAIN } from '../../core/chain';
 import { keccak256, toBytes, type Hex } from 'viem';
 import type { ChainReader } from './chain';
 import { decodeLog, decodeParams, dnsDecode, type DecodedLog } from './decode';
@@ -67,7 +67,7 @@ export class Indexer {
     private chain: ChainReader,
     private sink: EventSink,
     /** The Cups contract to index (D79; tests pass one, the deployment's is the default). */
-    private cups: Hex | null = SEPOLIA.cups,
+    private cups: Hex | null = CHAIN.cups,
   ) {
     this.chunk = 2_000;
   }
@@ -134,11 +134,11 @@ export class Indexer {
    * are indexed from their start. Logs already applied (the legacy book's) are skipped by `live_seen`.
    */
   private backfillV2(): void {
-    this.backfillFrom('v2_block', SEPOLIA.contractsBlock);
+    this.backfillFrom('v2_block', CHAIN.contractsBlock);
     // D79: Cups is deployed after the indexer has passed its block; read it from its start once.
-    if (this.cups && this.cups === SEPOLIA.cups) this.backfillFrom('cups_block', SEPOLIA.cupsBlock);
+    if (this.cups && this.cups === CHAIN.cups) this.backfillFrom('cups_block', CHAIN.cupsBlock);
     // D84: the hook that writes both sides and the new Titles start working before this Worker indexes them.
-    this.backfillFrom('taker_records_block', SEPOLIA.takerRecordsBlock);
+    this.backfillFrom('taker_records_block', CHAIN.takerRecordsBlock);
   }
 
   /** Once per `key` and block: rewind the cursor to `at` if it is already past it. */
@@ -153,7 +153,7 @@ export class Indexer {
   private titleName(id: Hex): string {
     const row = this.sql.exec<{ label: string }>('SELECT label FROM titles WHERE id = ?', id.toLowerCase()).toArray()[0];
     const label = row?.label ?? KNOWN_TITLES.get(id.toLowerCase()) ?? id;
-    return `${label}.${SEPOLIA.titleParent}`;
+    return `${label}.${CHAIN.titleParent}`;
   }
 
   private seen(key: string): boolean {
@@ -383,7 +383,7 @@ export class Indexer {
           'INSERT OR REPLACE INTO champions (hall_label, title_id, holder, defences, citation, at, tx) VALUES (?, ?, ?, ?, ?, ?, ?)',
           a.hallLabel, a.id.toLowerCase(), a.holder.toLowerCase(), Number(a.defences), a.citation, ts, tx,
         );
-        const champion = { name: `${a.hallLabel}.${SEPOLIA.hallParent}`, holder: dir.displayName(a.holder), citation: a.citation, at: ts, txHash: tx };
+        const champion = { name: `${a.hallLabel}.${CHAIN.hallParent}`, holder: dir.displayName(a.holder), citation: a.citation, at: ts, txHash: tx };
         return [{ ts, type: 'champion.crowned', data: { champion } }];
       }
       // D79: a cup is announced once it has its ENS name (the name is how everyone refers to it).

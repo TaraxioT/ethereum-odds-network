@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeAbiParameters, parseTransaction, type Hex } from 'viem';
-import { AtTimeKind, SEPOLIA, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../core/chain';
+import { AtTimeKind, CHAIN, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import { Relayer } from '../worker/keeper/chain';
 import { HermesClient, HermesError, NotPublishedError, verifyUpdate, type HermesResponse, type VerifiedUpdate } from '../worker/keeper/hermes';
@@ -16,16 +16,16 @@ const DEADLINE = START + 300;
 const bet = { startAt: START, deadline: DEADLINE };
 
 const plans = {
-  headToHead: planFor(SEPOLIA.headToHeadSource, encodeHeadToHead('BTC', 'ETH')),
-  above: planFor(SEPOLIA.atTimeSource, encodeAtTime('ETH', AtTimeKind.Above, price18(1400))),
-  below: planFor(SEPOLIA.atTimeSource, encodeAtTime('ETH', AtTimeKind.Below, price18(1400))),
-  range: planFor(SEPOLIA.atTimeSource, encodeAtTime('ETH', AtTimeKind.Between, price18(1300), price18(1500))),
-  moonUp: planFor(SEPOLIA.atTimeSource, encodeAtTime('ETH', AtTimeKind.UpPct, 1000n)),
-  moonDown: planFor(SEPOLIA.atTimeSource, encodeAtTime('ETH', AtTimeKind.DownPct, 1000n)),
-  touchUp: planFor(SEPOLIA.touchSource, encodeTouch('ETH', TouchKind.TouchAbove, price18(1500))),
-  touchDown: planFor(SEPOLIA.touchSource, encodeTouch('ETH', TouchKind.TouchBelow, price18(1300))),
-  bigMove: planFor(SEPOLIA.touchSource, encodeTouch('ETH', TouchKind.MoveEitherPct, 200n)),
-  tsla: planFor(SEPOLIA.atTimeSource, encodeAtTime('TSLA', AtTimeKind.Above, price18(400))),
+  headToHead: planFor(CHAIN.headToHeadSource, encodeHeadToHead('BTC', 'ETH')),
+  above: planFor(CHAIN.atTimeSource, encodeAtTime('ETH', AtTimeKind.Above, price18(1400))),
+  below: planFor(CHAIN.atTimeSource, encodeAtTime('ETH', AtTimeKind.Below, price18(1400))),
+  range: planFor(CHAIN.atTimeSource, encodeAtTime('ETH', AtTimeKind.Between, price18(1300), price18(1500))),
+  moonUp: planFor(CHAIN.atTimeSource, encodeAtTime('ETH', AtTimeKind.UpPct, 1000n)),
+  moonDown: planFor(CHAIN.atTimeSource, encodeAtTime('ETH', AtTimeKind.DownPct, 1000n)),
+  touchUp: planFor(CHAIN.touchSource, encodeTouch('ETH', TouchKind.TouchAbove, price18(1500))),
+  touchDown: planFor(CHAIN.touchSource, encodeTouch('ETH', TouchKind.TouchBelow, price18(1300))),
+  bigMove: planFor(CHAIN.touchSource, encodeTouch('ETH', TouchKind.MoveEitherPct, 200n)),
+  tsla: planFor(CHAIN.atTimeSource, encodeAtTime('TSLA', AtTimeKind.Above, price18(400))),
 };
 
 /** An UpdateSource that records each (ids, t) and returns a blob naming them. */
@@ -275,7 +275,7 @@ describe('keeper: relayer sends with estimateGas + 20%', () => {
             case 'eth_blockNumber': return '0x100';
             case 'eth_getBlockByNumber': return { baseFeePerGas: '0x1', number: '0x100', timestamp: '0x1', transactions: [], hash: `0x${'11'.repeat(32)}` };
             case 'eth_sendRawTransaction': raw = (r.params[0] as Hex); return txHash;
-            case 'eth_getTransactionReceipt': return { status: '0x1', gasUsed: '0x61a80', blockNumber: '0x100', transactionHash: txHash, logs: [], blockHash: `0x${'11'.repeat(32)}`, transactionIndex: '0x0', cumulativeGasUsed: '0x61a80', effectiveGasPrice: '0x1', from: '0x0', to: SEPOLIA.oddsBook, contractAddress: null, logsBloom: '0x', type: '0x2' };
+            case 'eth_getTransactionReceipt': return { status: '0x1', gasUsed: '0x61a80', blockNumber: '0x100', transactionHash: txHash, logs: [], blockHash: `0x${'11'.repeat(32)}`, transactionIndex: '0x0', cumulativeGasUsed: '0x61a80', effectiveGasPrice: '0x1', from: '0x0', to: CHAIN.oddsBook, contractAddress: null, logsBloom: '0x', type: '0x2' };
             default: return null;
           }
         })();
@@ -284,12 +284,12 @@ describe('keeper: relayer sends with estimateGas + 20%', () => {
       return Response.json(Array.isArray(body) ? body.map(one) : one(body));
     });
     const relayer = new Relayer({ SEPOLIA_RPC_URL: 'https://rpc.test', RELAYER_PRIVATE_KEY: `0x${'01'.repeat(32)}` });
-    const res = await relayer.send({ functionName: 'settle', args: [SEPOLIA.firstId + 7n, '0x'] });
+    const res = await relayer.send({ functionName: 'settle', args: [CHAIN.firstId + 7n, '0x'] });
     expect(res).toEqual({ txHash, gasUsed: 400_000n, ok: true });
     expect(methods.indexOf('eth_call')).toBeLessThan(methods.indexOf('eth_estimateGas'));
     expect(methods.indexOf('eth_estimateGas')).toBeLessThan(methods.indexOf('eth_sendRawTransaction'));
     const tx = parseTransaction(raw!);
     expect(tx.gas).toBe(600_000n);
-    expect(tx.to?.toLowerCase()).toBe(SEPOLIA.oddsBook.toLowerCase());
+    expect(tx.to?.toLowerCase()).toBe(CHAIN.oddsBook.toLowerCase());
   });
 });

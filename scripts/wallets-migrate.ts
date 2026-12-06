@@ -43,8 +43,8 @@ import {
 import { mnemonicToAccount, privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { ensRecordHookAbi, erc20Abi, oddsBookAbi } from '../core/abi';
-import { SEPOLIA, dnsEncode } from '../core/chain';
-import deployment from '../deployments/sepolia.json';
+import { CHAIN, dnsEncode } from '../core/chain';
+import { deployment } from '../core/deployment';
 import { AGENT_DATA_KEYS, AGENT_TEXT_KEYS, CONSENT_FOR, accountsKey, accountsValue, consentKey, consentTypedData, consentValue } from '../worker/agents/records';
 import { privy } from '../worker/wallets/privy';
 import { findByExternalId } from '../worker/wallets/send';
@@ -133,7 +133,7 @@ const creds = { PRIVY_APP_ID: env.PRIVY_APP_ID ?? env.APP_ID!, PRIVY_APP_SECRET:
 async function privySignConsent(label: string, name: string, address: Hex, expiresAt: bigint): Promise<Hex> {
   const w = await findByExternalId(creds, label);
   if (!w) throw new Error(`no Privy wallet ${label}`);
-  const typed = consentTypedData(name, SEPOLIA.chainId, SEPOLIA.chainId, address, expiresAt);
+  const typed = consentTypedData(name, CHAIN.chainId, CHAIN.chainId, address, expiresAt);
   const typedData = JSON.parse(
     JSON.stringify({ domain: typed.domain, types: { ...typed.types, EIP712Domain: [{ name: 'name', type: 'string' }, { name: 'version', type: 'string' }, { name: 'chainId', type: 'uint256' }] }, message: typed.message, primary_type: typed.primaryType }, (_, v) => (typeof v === 'bigint' ? v.toString() : v)),
   ) as Record<string, unknown>;
@@ -184,7 +184,7 @@ async function main() {
 
   for (const p of parties) {
     const idx = oldIndex(p);
-    const name = `${p.label}.${SEPOLIA.ensParent}`;
+    const name = `${p.label}.${CHAIN.ensParent}`;
     say(`\n${name} (${p.kind}) -> ${p.wallet} ${p.address}`);
     if (idx === null) {
       say('    no old key known (created after D50): nothing to move');
@@ -196,7 +196,7 @@ async function main() {
     // People's agents live in the nested agent registry (<leaf>.agent.<parent>, stored as "<leaf>.agent").
     const nested = p.label.endsWith('.agent');
     const resolver = (await pc.readContract({
-      address: nested ? SEPOLIA.agentRegistry : SEPOLIA.userRegistry,
+      address: nested ? CHAIN.agentRegistry : CHAIN.userRegistry,
       abi: registryAbi,
       functionName: 'getResolver',
       args: [nested ? p.label.slice(0, -'.agent'.length) : p.label],
@@ -206,8 +206,8 @@ async function main() {
     // 2. Names, records and roles (relayer as hook owner; the resolver's admin for records).
     if (!pruned) {
       const admin = await resolverAdmin(resolver, dns, relayer);
-      const [linked] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [p.address] });
-      if (!same(linked, resolver)) await send(relayer, SEPOLIA.ensRecordHook, encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [p.address, resolver, dns] }), 'hook link new');
+      const [linked] = await pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [p.address] });
+      if (!same(linked, resolver)) await send(relayer, CHAIN.ensRecordHook, encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [p.address, resolver, dns] }), 'hook link new');
       const addrNow = await pc
         .readContract({ address: resolver, abi: resolverAbi, functionName: 'resolve', args: [dns, encodeFunctionData({ abi: resolverAbi, functionName: 'addr', args: [namehash(name), 60n] })] })
         .catch(() => '0x' as Hex);
@@ -239,30 +239,30 @@ async function main() {
           const have = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'roles', args: [resource, p.address] });
           if ((have & bitmap) !== bitmap) await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [s.setter, p.address] }), `grant ${s.key} to the new wallet`);
         }
-        const newKey = consentKey(SEPOLIA.chainId, p.address);
+        const newKey = consentKey(CHAIN.chainId, p.address);
         const call = encodeFunctionData({ abi: parseAbi(['function data(bytes32 node, string key) view returns (bytes)']), functionName: 'data', args: [namehash(name), newKey] });
         const have = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'resolve', args: [dns, call] }).catch(() => '0x' as Hex);
         if (have.length <= 130) {
           const expiresAt = BigInt(Math.floor(Date.now() / 1000)) + CONSENT_FOR;
           const signature = dry ? ('0x' as Hex) : await privySignConsent(p.wallet, name, p.address, expiresAt);
-          await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, accountsKey(SEPOLIA.chainId), accountsValue([p.address])] }), 'ENSIP-28 accounts -> new wallet');
+          await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, accountsKey(CHAIN.chainId), accountsValue([p.address])] }), 'ENSIP-28 accounts -> new wallet');
           await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, newKey, consentValue(expiresAt, signature)] }), 'ENSIP-28 consent signed by the new wallet');
         }
       }
       // The old key's ENSIP-28 consent record (fleet agents' new one is written by the Worker's records step).
-      const oldKey = consentKey(SEPOLIA.chainId, old.address);
+      const oldKey = consentKey(CHAIN.chainId, old.address);
       const consentCall = encodeFunctionData({ abi: parseAbi(['function data(bytes32 node, string key) view returns (bytes)']), functionName: 'data', args: [namehash(name), oldKey] });
       const raw = await pc.readContract({ address: resolver, abi: resolverAbi, functionName: 'resolve', args: [dns, consentCall] }).catch(() => '0x' as Hex);
       if (raw.length > 130) await send(admin, resolver, encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dns, oldKey, '0x'] }), 'clear the old key consent');
     }
-    const [oldLinked] = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [old.address] });
-    if (!same(oldLinked, ZERO)) await send(relayer, SEPOLIA.ensRecordHook, encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'unlink', args: [old.address] }), 'hook unlink old');
+    const [oldLinked] = await pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [old.address] });
+    if (!same(oldLinked, ZERO)) await send(relayer, CHAIN.ensRecordHook, encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'unlink', args: [old.address] }), 'hook unlink old');
 
     // 3. Money and identity (old key, last use).
-    const claimable = await pc.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [old.address] });
-    if (claimable > 0n) await send(old, SEPOLIA.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), `claim ${formatUnits(claimable, 6)} USDC held`);
-    const usdc = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [old.address] });
-    if (usdc > 0n) await send(old, SEPOLIA.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [p.address, usdc] }), `move ${formatUnits(usdc, 6)} USDC`);
+    const claimable = await pc.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [old.address] });
+    if (claimable > 0n) await send(old, CHAIN.oddsBook, encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), `claim ${formatUnits(claimable, 6)} USDC held`);
+    const usdc = await pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [old.address] });
+    if (usdc > 0n) await send(old, CHAIN.usdc, encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [p.address, usdc] }), `move ${formatUnits(usdc, 6)} USDC`);
     const agentId = (deployment.agents as Record<string, { erc8004AgentId?: number }>)[p.label]?.erc8004AgentId;
     if (p.kind === 'agent' && agentId !== undefined) {
       const owner = await pc.readContract({ address: IDENTITY, abi: erc721Abi, functionName: 'ownerOf', args: [BigInt(agentId)] });

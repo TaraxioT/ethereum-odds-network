@@ -12,7 +12,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { Hex, PublicClient } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
-import { BOOKS, SEPOLIA, stateName } from '../../core/chain';
+import { BOOKS, CHAIN, stateName } from '../../core/chain';
 import { vacateLapsed } from '../names/titles';
 import type { KeeperAction, KeeperAttempt, TemplateId } from '../../core/types';
 import { eventLogName } from './event-log';
@@ -373,12 +373,12 @@ export class Keeper extends DurableObject<Env> {
     const latest = Number(await pub.getBlockNumber());
     // Once per v2 deployment, rewind to the v2 block so OddsBook v2 is read from its start (INSERT OR IGNORE
     // keeps the legacy rows already seen).
-    if (SEPOLIA.contractsBlock > 0n && this.meta('v2_block') !== String(SEPOLIA.contractsBlock)) {
+    if (CHAIN.contractsBlock > 0n && this.meta('v2_block') !== String(CHAIN.contractsBlock)) {
       const cur = this.meta('cursor');
-      if (cur !== null && BigInt(cur) > SEPOLIA.contractsBlock) this.setMeta('cursor', String(SEPOLIA.contractsBlock));
-      this.setMeta('v2_block', String(SEPOLIA.contractsBlock));
+      if (cur !== null && BigInt(cur) > CHAIN.contractsBlock) this.setMeta('cursor', String(CHAIN.contractsBlock));
+      this.setMeta('v2_block', String(CHAIN.contractsBlock));
     }
-    let from = Number(this.meta('cursor') ?? SEPOLIA.deployBlock);
+    let from = Number(this.meta('cursor') ?? CHAIN.deployBlock);
     let chunk = LOG_CHUNK;
     while (from <= latest) {
       const to = Math.min(latest, from + chunk - 1);

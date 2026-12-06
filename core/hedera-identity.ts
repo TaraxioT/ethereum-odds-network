@@ -9,7 +9,7 @@ import { sha384 } from '@noble/hashes/sha2.js';
 import type { Hex } from 'viem';
 import deployment from '../deployments/hedera-testnet.json';
 import { HEDERA, type Role } from './hedera';
-import { SEPOLIA } from './chain';
+import { CHAIN } from './chain';
 import { NETWORK_ORIGIN, MCP_URL, A2A_CARD_URL } from './network';
 
 export type AgentRole = Exclude<Role, 'owner'>;
@@ -19,7 +19,7 @@ export const HEDERA_IDENTITY_REGISTRY: Hex = '0x8004A818BFB912233c491871b3d84c89
 export const HEDERA_IDENTITY_CONTRACT_ID = '0.0.7919997';
 
 /** The ENS parent the Hedera names sit under (Sepolia ENSv2). */
-export const HEDERA_ENS_PARENT: string = SEPOLIA.ensParent;
+export const HEDERA_ENS_PARENT: string = CHAIN.ensParent;
 /** The fifth department under the desk agent (D87). Stored labels are the dotted path below the parent (D62). */
 export const HEDERA_DEPT_LABEL = 'hedera.agent';
 export const HEDERA_DEPT_NAME = `${HEDERA_DEPT_LABEL}.${HEDERA_ENS_PARENT}`;

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, encodeErrorResult, type Hex } from 'viem';
 import { oddsBookAbi } from '../core/abi';
-import { SEPOLIA } from '../core/chain';
+import { CHAIN } from '../core/chain';
 import { sentBy, userOpEventAbi } from '../core/userop';
 import { policyRules, STAKE_CAP, type Rule } from '../worker/wallets/policies';
 import { authorizationSignature, authPublicKey, canonicalize, generateAuthorizationKey, PrivyError, rawSigToDer } from '../worker/wallets/privy';
@@ -63,7 +63,7 @@ describe('wallet policies (one per kind, default deny, Sepolia only)', () => {
   it('pins every transaction rule to Sepolia and covers single sends and batches alike', () => {
     for (const kind of ['house', 'agent', 'user-agent', 'test-user'] as const) {
       const rules = txRules(policyRules(kind, { resolver: '0x0000000000000000000000000000000000000001', owner: '0x0000000000000000000000000000000000000002', house: '0x0000000000000000000000000000000000000003' }));
-      for (const r of rules) expect(cond(r, 'chain_id')?.value).toBe(String(SEPOLIA.chainId));
+      for (const r of rules) expect(cond(r, 'chain_id')?.value).toBe(String(CHAIN.chainId));
       expect(rules.filter((r) => r.method === 'eth_sendTransaction').length).toBe(rules.filter((r) => r.method === 'wallet_sendCalls').length);
     }
   });
@@ -77,8 +77,8 @@ describe('wallet policies (one per kind, default deny, Sepolia only)', () => {
   it('lets USDC be approved only to the odds book or a Uniswap proxy / Permit2', () => {
     const approve = policyRules('agent').find((r) => r.name.startsWith('approve') && r.method === 'eth_sendTransaction')!;
     const spenders = cond(approve, 'approve.spender')!.value as string[];
-    expect(spenders).toContain(SEPOLIA.oddsBook);
-    expect(spenders).not.toContain(SEPOLIA.usdc);
+    expect(spenders).toContain(CHAIN.oddsBook);
+    expect(spenders).not.toContain(CHAIN.usdc);
   });
 
   it("people's agents may send USDC only to their owner; agents only back to the house", () => {

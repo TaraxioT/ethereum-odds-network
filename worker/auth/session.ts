@@ -4,7 +4,7 @@
 // of GET /api/me, and the dev-only POST /dev/issue-name.
 
 import type { ConfigResponse, MeResponse, MintNameResponse, NameCheckResponse, SessionResponse } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { getMe } from '../api';
 import { NAMES_NAME } from '../durable/names';
@@ -25,14 +25,14 @@ export function getConfig(env: Env): Response {
   const body: ConfigResponse = {
     privyAppId: env.PRIVY_APP_ID || null,
     data: env.DATA,
-    chainId: Number(env.CHAIN_ID) || SEPOLIA.chainId,
+    chainId: Number(env.CHAIN_ID) || CHAIN.chainId,
     contracts: {
-      oddsBook: SEPOLIA.oddsBook,
-      usdc: SEPOLIA.usdc,
-      ensRecordHook: SEPOLIA.ensRecordHook,
-      universalResolver: SEPOLIA.universalResolver,
+      oddsBook: CHAIN.oddsBook,
+      usdc: CHAIN.usdc,
+      ensRecordHook: CHAIN.ensRecordHook,
+      universalResolver: CHAIN.universalResolver,
     },
-    ensParent: SEPOLIA.ensParent,
+    ensParent: CHAIN.ensParent,
     testLogin: testLoginEnabled(env),
   };
   return json(body, { headers: { 'cache-control': 'public, max-age=60' } });

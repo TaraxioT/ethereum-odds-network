@@ -14,7 +14,7 @@ import { encodeFunctionData, parseEventLogs } from 'viem';
 import type { LiveAction, LiveTxResponse, SignRequest, TxReport } from '../../core/api';
 import type { TxProgress } from '../../core/grid';
 import { oddsBookAbi } from '../../core/abi';
-import { bookFor, SEPOLIA } from '../../core/chain';
+import { bookFor, CHAIN } from '../../core/chain';
 import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
 import { error, json } from '../http';
@@ -54,8 +54,8 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-/** A call to the book that holds `id` (OddsBook v2 from SEPOLIA.firstId, the legacy book below; D53), or to v2. */
-const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? SEPOLIA.oddsBook : bookFor(id), data, label });
+/** A call to the book that holds `id` (OddsBook v2 from CHAIN.firstId, the legacy book below; D53), or to v2. */
+const bookCall = (label: string, data: Hex, id?: bigint | number | null): Call => ({ to: id === undefined || id === null ? CHAIN.oddsBook : bookFor(id), data, label });
 
 function signedIn(request: Request, env: Env): { session: SessionPayload; user: Party } {
   const session = readSession(request, env);
@@ -97,8 +97,8 @@ export async function describeTx(env: Env, hash: Hex, from?: Hex): Promise<LiveT
   const receipt = await pc.waitForTransactionReceipt({ hash, timeout: 90_000, pollingInterval: 2_000 });
   // Sponsored sends arrive as a user operation inside a bundler's transaction (D50).
   if (from && !sentBy(receipt, from)) throw new BadRequest(403, 'that transaction was not sent by you');
-  const bookLogs = receipt.logs.filter((l) => l.address.toLowerCase() === SEPOLIA.oddsBook.toLowerCase());
-  if (receipt.to?.toLowerCase() !== SEPOLIA.oddsBook.toLowerCase() && !(isUserOpTx(receipt) && bookLogs.length > 0)) throw new BadRequest(400, 'that transaction is not an odds book call');
+  const bookLogs = receipt.logs.filter((l) => l.address.toLowerCase() === CHAIN.oddsBook.toLowerCase());
+  if (receipt.to?.toLowerCase() !== CHAIN.oddsBook.toLowerCase() && !(isUserOpTx(receipt) && bookLogs.length > 0)) throw new BadRequest(400, 'that transaction is not an odds book call');
   if (receipt.status !== 'success') throw new BadRequest(409, `transaction ${hash} reverted`);
   const logs = parseEventLogs({ abi: oddsBookAbi, logs: bookLogs });
   const out: LiveTxResponse = { ok: true, txHash: hash };
@@ -157,7 +157,7 @@ async function run(request: Request, env: Env, plan: (user: Party) => Promise<Pl
     }
     const sign: SignRequest = {
       action: p.action,
-      chainId: SEPOLIA.chainId,
+      chainId: CHAIN.chainId,
       to: p.call.to,
       data: p.call.data,
       ...(approve[0] ? { approve: { to: approve[0].to, data: approve[0].data } } : {}),
@@ -185,7 +185,7 @@ export function livePostOffer(request: Request, env: Env): Promise<Response> {
     const body = (await readBody(request)) as Record<string, unknown>;
     let challenge: Hex | undefined;
     if (body.challengeTo !== undefined) {
-      if (typeof body.challengeTo !== 'string' || !body.challengeTo.endsWith(`.${SEPOLIA.ensParent}`)) throw new BadRequest(400, 'challengeTo must be a name on the network');
+      if (typeof body.challengeTo !== 'string' || !body.challengeTo.endsWith(`.${CHAIN.ensParent}`)) throw new BadRequest(400, 'challengeTo must be a name on the network');
       if (body.challengeTo === user.ensName) throw new BadRequest(400, "you can't challenge yourself");
       const to = await ensAddress(env, body.challengeTo);
       if (!to) throw new BadRequest(400, `no one is called ${body.challengeTo}`);

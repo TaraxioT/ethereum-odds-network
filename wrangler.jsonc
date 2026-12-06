@@ -50,7 +50,41 @@
     "ENABLE_TEST_LOGIN": "false",
     // "demo": agents wake every 4 minutes and quote 2–10 minute bets (worker/pace.ts). "normal" for a desk left running.
     "PACE": "demo"
-  }
+  },
   // Secrets (set with `wrangler secret put`, locally in .dev.vars):
   // see .dev.vars.example for the names.
+  "env": {
+    // D92: the mainnet deployment, a second Worker beside the Sepolia one above, with its own Durable Objects
+    // (a separate Worker script, so none of its state is shared). Build it with `CLOUDFLARE_ENV=mainnet pnpm build`
+    // (the build then reads deployments/mainnet.json) and deploy with `pnpm deploy:mainnet`. Secrets are set per
+    // Worker: `wrangler secret put <NAME> --env mainnet` (MAINNET_RPC_URL instead of SEPOLIA_RPC_URL).
+    // Not deployed yet: see docs/plans/11-mainnet.md.
+    "mainnet": {
+      "name": "oddsdesk-mainnet",
+      // Create before the first deploy: `wrangler kv namespace create OAUTH_KV --env mainnet`, then put its id here.
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+      "durable_objects": {
+        "bindings": [
+          { "name": "EVENT_LOG", "class_name": "EventLog" },
+          { "name": "AGENTS", "class_name": "Agents" },
+          { "name": "KEEPER", "class_name": "Keeper" },
+          { "name": "NAMES", "class_name": "Names" },
+          { "name": "TX_SENDER", "class_name": "TxSender" },
+          { "name": "TOKENS", "class_name": "Tokens" },
+          { "name": "MINDS", "class_name": "AgentMind" },
+          // Bound because the code references it; the Hedera desk is testnet-only and stays off on mainnet.
+          { "name": "HEDERA", "class_name": "HederaDesk" }
+        ]
+      },
+      "vars": {
+        "DATA": "live",
+        "NETWORK": "mainnet",
+        "CHAIN_ID": "1",
+        "ENABLE_TEST_LOGIN": "false",
+        // D92: slower evolution on mainnet. "mainnet" pace: agents wake every 30 minutes, the desk reviews its
+        // workers every 2 hours, bets run hours not minutes (worker/pace.ts).
+        "PACE": "mainnet"
+      }
+    }
+  }
 }

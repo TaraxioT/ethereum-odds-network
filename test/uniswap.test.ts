@@ -207,7 +207,7 @@ describe('Trading API client', () => {
 });
 
 describe('ENSIP-31 payment-preference', () => {
-  const SEPOLIA = 11155111;
+  const CHAIN = 11155111;
   // The ENSIP-31 example record: USDC on Ethereum, USDC on Base, native ETH on Ethereum.
   const example =
     '0x00010000010114a0b86991c6218b36c1d19d4a2e9eb0ce3606eb480001000002210514833589fcd6edb6e08f4c7c32d4f71b54bda0291300010000010100' as Hex;
@@ -219,30 +219,30 @@ describe('ENSIP-31 payment-preference', () => {
     expect(entries[1]).toMatchObject({ chainId: 8453, address: '0x833589fcd6edb6e08f4c7c32d4f71b54bda02913' });
     expect(entries[2]).toMatchObject({ chainId: 1, address: null });
     expect(preferredTokenOn(entries, 1)).toBe('0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
-    expect(preferredTokenOn(entries, SEPOLIA)).toBeNull();
+    expect(preferredTokenOn(entries, CHAIN)).toBeNull();
   });
 
   it('encodes entries that decode back (Sepolia native and token)', () => {
-    expect(encodePaymentEntry(SEPOLIA)).toBe('0x0001000003aa36a700');
+    expect(encodePaymentEntry(CHAIN)).toBe('0x0001000003aa36a700');
     expect(encodePaymentEntry(1, '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48')).toBe('0x00010000010114a0b86991c6218b36c1d19d4a2e9eb0ce3606eb48');
     // The house agent's live record (MockUSDC on Sepolia).
     const house = '0x0001000003aa36a714240b0316df57887dbbe58b586508b19e633a14aa' as Hex;
-    expect(preferredTokenOn(decodePaymentPreference(house)!, SEPOLIA)).toBe('0x240b0316df57887dbbe58b586508b19e633a14aa');
-    expect(preferredTokenOn(decodePaymentPreference(encodePaymentEntry(SEPOLIA))!, SEPOLIA)).toBe(NATIVE);
+    expect(preferredTokenOn(decodePaymentPreference(house)!, CHAIN)).toBe('0x240b0316df57887dbbe58b586508b19e633a14aa');
+    expect(preferredTokenOn(decodePaymentPreference(encodePaymentEntry(CHAIN))!, CHAIN)).toBe(NATIVE);
   });
 
   it('uses the earliest entry for the chain', () => {
-    const rec = `${encodePaymentEntry(1)}${encodePaymentEntry(SEPOLIA).slice(2)}${encodePaymentEntry(SEPOLIA, SEPOLIA_USDC).slice(2)}` as Hex;
-    expect(preferenceFromRecord(rec, SEPOLIA, SEPOLIA_USDC)).toMatchObject({ token: NATIVE, source: 'record' });
+    const rec = `${encodePaymentEntry(1)}${encodePaymentEntry(CHAIN).slice(2)}${encodePaymentEntry(CHAIN, SEPOLIA_USDC).slice(2)}` as Hex;
+    expect(preferenceFromRecord(rec, CHAIN, SEPOLIA_USDC)).toMatchObject({ token: NATIVE, source: 'record' });
   });
 
   it('treats an empty record as no preference (USDC)', () => {
     expect(decodePaymentPreference('0x')).toEqual([]);
-    expect(preferenceFromRecord('0x', SEPOLIA, SEPOLIA_USDC)).toMatchObject({ token: SEPOLIA_USDC, source: 'default', reason: 'unset' });
+    expect(preferenceFromRecord('0x', CHAIN, SEPOLIA_USDC)).toMatchObject({ token: SEPOLIA_USDC, source: 'default', reason: 'unset' });
   });
 
   it('ignores the whole record when any entry is malformed', () => {
-    const good = encodePaymentEntry(SEPOLIA).slice(2);
+    const good = encodePaymentEntry(CHAIN).slice(2);
     const malformed: Record<string, Hex> = {
       truncatedHeader: '0x000100',
       wrongVersion: '0x0002000003aa36a700',
@@ -259,7 +259,7 @@ describe('ENSIP-31 payment-preference', () => {
     };
     for (const [label, rec] of Object.entries(malformed)) {
       expect(decodePaymentPreference(rec), label).toBeNull();
-      expect(preferenceFromRecord(rec, SEPOLIA, SEPOLIA_USDC), label).toMatchObject({ token: SEPOLIA_USDC, source: 'default', reason: 'malformed' });
+      expect(preferenceFromRecord(rec, CHAIN, SEPOLIA_USDC), label).toMatchObject({ token: SEPOLIA_USDC, source: 'default', reason: 'malformed' });
     }
   });
 
@@ -269,7 +269,7 @@ describe('ENSIP-31 payment-preference', () => {
     const entries = decodePaymentPreference(sol)!;
     expect(entries).toHaveLength(1);
     expect(entries[0]!.chainId).toBeUndefined();
-    expect(preferenceFromRecord(sol, SEPOLIA, SEPOLIA_USDC)).toMatchObject({ source: 'default', reason: 'no-entry-for-chain' });
+    expect(preferenceFromRecord(sol, CHAIN, SEPOLIA_USDC)).toMatchObject({ source: 'default', reason: 'no-entry-for-chain' });
   });
 });
 

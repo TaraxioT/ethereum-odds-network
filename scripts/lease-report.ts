@@ -6,15 +6,15 @@
 import { createPublicClient, decodeEventLog, decodeFunctionResult, encodeFunctionData, http, keccak256, namehash, parseAbi, toBytes, type Hex } from 'viem';
 import { sepolia } from 'viem/chains';
 import { ensRecordHookAbi } from '../core/abi';
-import { SEPOLIA, dnsEncode } from '../core/chain';
-import deployment from '../deployments/sepolia.json';
+import { CHAIN, dnsEncode } from '../core/chain';
+import { deployment } from '../core/deployment';
 
 const RPC = process.env.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com';
 const cutoff = new Date(process.argv[2] ?? '2026-12-06T17:30:00Z').getTime();
 const pc = createPublicClient({ chain: sepolia, transport: http(RPC, { timeout: 20_000, retryCount: 2 }) });
 
 const PARENT = deployment.ensParent.name;
-const hooks = [SEPOLIA.ensRecordHook, ...(SEPOLIA.previousHook ? [SEPOLIA.previousHook] : []), deployment.legacy.ensRecordHook] as Hex[];
+const hooks = [CHAIN.ensRecordHook, ...(CHAIN.previousHook ? [CHAIN.previousHook] : []), deployment.legacy.ensRecordHook] as Hex[];
 const registryAbi = parseAbi([
   'function getExpiry(uint256 anyId) view returns (uint64)',
   'function getOwner(uint256 tokenId) view returns (address)',
@@ -93,7 +93,7 @@ async function main(): Promise<void> {
     const l = await lease(name).catch(() => null);
     const [odds, hookRec] = await Promise.all([
       text(name, 'odds-record'),
-      pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [account] }).catch(() => null),
+      pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [account] }).catch(() => null),
     ]);
     rows.push({
       name,

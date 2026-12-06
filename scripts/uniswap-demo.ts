@@ -32,7 +32,7 @@ import {
 import { privateKeyToAccount } from 'viem/accounts';
 import { sepolia } from 'viem/chains';
 import { oddsBookAbi } from '../core/abi';
-import { AtTimeKind, SEPOLIA, encodeAtTime, price18 } from '../core/chain';
+import { AtTimeKind, CHAIN, encodeAtTime, price18 } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import {
   NATIVE,
@@ -87,7 +87,7 @@ const ctxFor = (w: Wallet): FlowContext => ({
   api,
   onTx: (step, hash, r) => say(`  ${step}: ${etherscan(hash)} (gas ${r.gasUsed}, ${r.status})`),
 });
-const usdcOf = (a: `0x${string}`) => publicClient.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] });
+const usdcOf = (a: `0x${string}`) => publicClient.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] });
 
 async function ethPrice(): Promise<number> {
   const id = feedByLabel('ETH')!.id;
@@ -104,7 +104,7 @@ async function demoOffer(stake: bigint): Promise<OfferInput> {
   const level = Math.round((await ethPrice()) / 10) * 10;
   const now = BigInt(Math.floor(Date.now() / 1000));
   return {
-    source: SEPOLIA.atTimeSource,
+    source: CHAIN.atTimeSource,
     params: encodeAtTime('ETH', AtTimeKind.Above, price18(level)),
     offererStake: stake,
     takerStake: stake,
@@ -116,16 +116,16 @@ async function demoOffer(stake: bigint): Promise<OfferInput> {
 }
 
 async function findOpenOffer(me: `0x${string}`): Promise<{ offerId: bigint; takerAmount: bigint } | null> {
-  const next = await publicClient.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'nextOfferId' });
+  const next = await publicClient.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'nextOfferId' });
   const now = BigInt(Math.floor(Date.now() / 1000));
   for (let id = next - 1n; id >= 0n && id >= next - 50n; id--) {
-    const o = await publicClient.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] });
+    const o = await publicClient.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] });
     if (!o.open || o.expiresAt < now + 120n || o.offerer.toLowerCase() === me.toLowerCase()) continue;
     if (o.challengeTo !== zeroAddress && o.challengeTo.toLowerCase() !== me.toLowerCase()) continue;
     if (o.takerRemaining === 0n) continue;
     const takerAmount = o.takerRemaining < STAKE ? o.takerRemaining : STAKE;
     try {
-      await publicClient.simulateContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'take', args: [id, takerAmount], account: me });
+      await publicClient.simulateContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'take', args: [id, takerAmount], account: me });
     } catch (e) {
       // Allowance/balance errors are expected before the swap; anything else rules the offer out.
       if (!/allowance|balance|ERC20|transfer/i.test(String(e))) continue;
@@ -158,7 +158,7 @@ if (steps.includes('treasury')) {
   say('\n[treasury] sepolia-deployer swaps 0.05 ETH -> USDC');
   const ctx = ctxFor(wallet(deployer));
   const before = await usdcOf(deployer.address);
-  const quote = await api.quoteExactIn({ tokenIn: NATIVE, tokenOut: SEPOLIA.usdc, amount: parseEther('0.05'), swapper: deployer.address });
+  const quote = await api.quoteExactIn({ tokenIn: NATIVE, tokenOut: CHAIN.usdc, amount: parseEther('0.05'), swapper: deployer.address });
   say(`  quote: ${formatUnits(quote.amountOut, 6)} USDC (min ${formatUnits(quote.minAmountOut, 6)}), route ${quote.routeString} — testnet rate, not a price`);
   const tx = await api.buildSwap(quote, { permit2Disabled: true });
   const [hash] = await sendCallsSequentially(ctx, [tx], 'swap 0.05 ETH');
@@ -193,8 +193,8 @@ if (steps.includes('take')) {
   if (!open) {
     const d = ctxFor(wallet(deployer));
     const input = await demoOffer(STAKE);
-    await approveIfNeeded(d, SEPOLIA.usdc, SEPOLIA.oddsBook, input.offererStake);
-    const { request, result } = await publicClient.simulateContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'postOffer', args: [input], account: deployer });
+    await approveIfNeeded(d, CHAIN.usdc, CHAIN.oddsBook, input.offererStake);
+    const { request, result } = await publicClient.simulateContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'postOffer', args: [input], account: deployer });
     const hash = await d.wallet.writeContract(request);
     await publicClient.waitForTransactionReceipt({ hash });
     say(`  deployer posted offer #${result}: ${etherscan(hash)}`);
@@ -217,8 +217,8 @@ if (steps.includes('batch')) {
   const input = await demoOffer(stake);
   const calls: TxRequest[] = [
     ...batch.calls,
-    { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [SEPOLIA.oddsBook, stake] }), value: 0n },
-    { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [input] }), value: 0n },
+    { to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [CHAIN.oddsBook, stake] }), value: 0n },
+    { to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [input] }), value: 0n },
   ];
   say(`  ${calls.length} calls (${batch.calls.length} from Uniswap)`);
   let capabilities: string;
@@ -250,7 +250,7 @@ if (steps.includes('pref')) {
   say(`\n[pref] ${PROBE_NAME} payment-preference = native ETH on Sepolia`);
   const value = encodePaymentEntry(sepolia.id);
   execFileSync('bash', ['scripts/ens/set-data.sh', PROBE_NAME, PROBE_RESOLVER, 'payment-preference', value], { stdio: 'inherit' });
-  const pref = await readPaymentPreference(publicClient, PROBE_NAME, { universalResolver: SEPOLIA.universalResolver });
+  const pref = await readPaymentPreference(publicClient, PROBE_NAME, { universalResolver: CHAIN.universalResolver });
   say(`  read back: ${JSON.stringify(pref)}`);
   log.pref = { name: PROBE_NAME, value, readBack: pref };
   save();

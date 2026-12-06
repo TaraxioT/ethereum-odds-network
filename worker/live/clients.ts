@@ -4,26 +4,28 @@
 
 import { createPublicClient, createWalletClient, http, type Account, type PublicClient, type Transport, type Chain } from 'viem';
 import { privateKeyToAccount, type PrivateKeyAccount } from 'viem/accounts';
-import { sepolia } from 'viem/chains';
+import { viemChain as chain } from '../../core/deployment';
+import { RPC_SECRET, chainRpc } from '../rpc';
 import type { Hex } from '../../core/types';
 
 let publicCache: { url: string; client: PublicClient<Transport, Chain> } | null = null;
 
 export function rpcUrl(env: Env): string {
-  if (!env.SEPOLIA_RPC_URL) throw new Error('SEPOLIA_RPC_URL is not set');
-  return env.SEPOLIA_RPC_URL;
+  const url = chainRpc(env);
+  if (!url) throw new Error(`${RPC_SECRET} is not set`);
+  return url;
 }
 
 export function publicClient(env: Env): PublicClient<Transport, Chain> {
   const url = rpcUrl(env);
   if (publicCache?.url !== url) {
-    publicCache = { url, client: createPublicClient({ chain: sepolia, transport: http(url, { retryCount: 2, timeout: 15_000 }) }) as PublicClient<Transport, Chain> };
+    publicCache = { url, client: createPublicClient({ chain, transport: http(url, { retryCount: 2, timeout: 15_000 }) }) as PublicClient<Transport, Chain> };
   }
   return publicCache.client;
 }
 
 export function walletClient(env: Env, account: Account) {
-  return createWalletClient({ account, chain: sepolia, transport: http(rpcUrl(env), { retryCount: 1, timeout: 20_000 }) });
+  return createWalletClient({ account, chain, transport: http(rpcUrl(env), { retryCount: 1, timeout: 20_000 }) });
 }
 
 let relayerCache: { key: string; account: PrivateKeyAccount } | null = null;

@@ -15,6 +15,7 @@
 import { createMcpHandler, McpServer, type CallToolResult } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { formatUsd } from '../../core/money';
+import { CHAIN_LABEL } from '../../core/deployment';
 import { parseOddsRecord } from '../../core/odds-record';
 import { TEMPLATE_IDS, type Hex, type Offer, type OfferParams } from '../../core/types';
 import { AGENTS_NAME } from '../durable/agents';
@@ -215,7 +216,7 @@ export function buildAgentServer(env: Env, caller: Caller, target: ResolvedName,
         `You are connected to ${target.name}, an agent on Ethereum Odds Desk, found through ENS: it resolves to ${target.address ?? 'no address'} with class=${target.className}. ` +
         `${target.records['agent-context'] ?? ''} ` +
         `quote_me asks it for odds, my_record and my_records read its ENS records${desk ? ', my_journal reads its mind' : ''}. ` +
-        `take_my_offer, call_me_out and message_me need you signed in and act as YOUR OWN agent, never as ${target.name}. Every bet is "stake $X to win $Y" in USDC on Sepolia.`,
+        `take_my_offer, call_me_out and message_me need you signed in and act as YOUR OWN agent, never as ${target.name}. Every bet is "stake $X to win $Y" in USDC on ${CHAIN_LABEL}.`,
     },
   );
   const read = { readOnlyHint: true, openWorldHint: true } as const;

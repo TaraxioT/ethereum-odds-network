@@ -7,7 +7,7 @@
 
 import { encodeFunctionData } from 'viem';
 import { oddsBookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import { formatEth, formatUsd } from '../../core/money';
 import type { Bet, Hex } from '../../core/types';
 import { publicClient } from '../live/clients';
@@ -52,7 +52,7 @@ export async function payoutForAgent(env: Env, wallet: ServerWallet | string, na
     return { betId, token: 'USDC', payout, txHashes: [], reason: `Kept its ${formatUsd(payout)} from ${betId} in USDC, the token its name prefers.` };
   }
   const pc = publicClient(env);
-  const claimable = await pc.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [address] });
+  const claimable = await pc.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [address] });
   const { calls, quote } = await payoutCalls(pc, agentApi(env), address, { preference: pref, amount: payout, claimable });
   const sent = await sendFrom(
     env,
@@ -72,7 +72,7 @@ export async function payoutForAgent(env: Env, wallet: ServerWallet | string, na
 
 /** The call an agent's own wallet sends to set its payment-preference (it holds that one data role on its resolver). */
 export function preferenceCall(resolver: Hex, name: string, token: 'USDC' | 'ETH'): Call {
-  const value = token === 'ETH' ? encodePaymentEntry(SEPOLIA.chainId) : encodePaymentEntry(SEPOLIA.chainId, SEPOLIA.usdc);
+  const value = token === 'ETH' ? encodePaymentEntry(CHAIN.chainId) : encodePaymentEntry(CHAIN.chainId, CHAIN.usdc);
   return {
     to: resolver,
     data: encodeFunctionData({ abi: resolverAbi, functionName: 'setData', args: [dnsEncode(name), PAYMENT_PREFERENCE_KEY, value] }),

@@ -4,7 +4,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
 import { decodeAbiParameters, toFunctionSelector, toHex } from 'viem';
 import { describe, expect, it } from 'vitest';
 import type { ConfigResponse, MeResponse } from '../core/api';
-import { AtTimeKind, SEPOLIA, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../core/chain';
+import { AtTimeKind, CHAIN, TouchKind, encodeAtTime, encodeHeadToHead, encodeTouch, price18 } from '../core/chain';
 import type { OfferParams } from '../core/types';
 import { SESSION_COOKIE, sessionKey, signSession, verifySession } from '../worker/auth/cookie';
 import { readPrivyUser, verifyPrivyToken } from '../worker/auth/privy';
@@ -167,25 +167,25 @@ const ab = (p: OfferParams) => encodeOfferParams(p);
 
 describe('OfferParams -> source params', () => {
   it('encodes all six templates like core/chain', () => {
-    expect(ab({ template: 'head-to-head', a: 'ETH/USD', b: 'BTC/USD' })).toEqual({ source: SEPOLIA.headToHeadSource, params: encodeHeadToHead('ETH/USD', 'BTC/USD') });
+    expect(ab({ template: 'head-to-head', a: 'ETH/USD', b: 'BTC/USD' })).toEqual({ source: CHAIN.headToHeadSource, params: encodeHeadToHead('ETH/USD', 'BTC/USD') });
     expect(ab({ template: 'touch', feed: 'ETH/USD', lineCents: 350025, direction: 'up' })).toEqual({
-      source: SEPOLIA.touchSource,
+      source: CHAIN.touchSource,
       params: encodeTouch('ETH/USD', TouchKind.TouchAbove, price18('3500.25')),
     });
     expect(ab({ template: 'touch', feed: 'BTC/USD', lineCents: 9000000, direction: 'down' }).params).toBe(encodeTouch('BTC/USD', TouchKind.TouchBelow, price18('90000')));
-    expect(ab({ template: 'big-move', feed: 'SOL/USD', moveBps: 300 })).toEqual({ source: SEPOLIA.touchSource, params: encodeTouch('SOL/USD', TouchKind.MoveEitherPct, 300n) });
+    expect(ab({ template: 'big-move', feed: 'SOL/USD', moveBps: 300 })).toEqual({ source: CHAIN.touchSource, params: encodeTouch('SOL/USD', TouchKind.MoveEitherPct, 300n) });
     expect(ab({ template: 'above-below', feed: 'ETH/USD', lineCents: 300000, side: 'above' })).toEqual({
-      source: SEPOLIA.atTimeSource,
+      source: CHAIN.atTimeSource,
       params: encodeAtTime('ETH/USD', AtTimeKind.Above, price18('3000')),
     });
     expect(ab({ template: 'above-below', feed: 'XAU/USD', lineCents: 260005, side: 'below' }).params).toBe(encodeAtTime('XAU/USD', AtTimeKind.Below, price18('2600.05')));
     expect(ab({ template: 'range', feed: 'ETH/USD', lowCents: 290000, highCents: 310050 })).toEqual({
-      source: SEPOLIA.atTimeSource,
+      source: CHAIN.atTimeSource,
       params: encodeAtTime('ETH/USD', AtTimeKind.Between, price18('2900'), price18('3100.5')),
     });
     expect(ab({ template: 'moonshot', feed: 'BTC/USD', lineCents: 15000000 }).params).toBe(encodeAtTime('BTC/USD', AtTimeKind.Above, price18('150000')));
     expect(ab({ template: 'moonshot', feed: 'DOGE/USD', lineCents: 0, moveBps: 1000 })).toEqual({
-      source: SEPOLIA.atTimeSource,
+      source: CHAIN.atTimeSource,
       params: encodeAtTime('DOGE/USD', AtTimeKind.UpPct, 1000n),
     });
   });
@@ -209,7 +209,7 @@ describe('OfferParams -> source params', () => {
     const now = Date.UTC(2026, 11, 2, 15, 0, 0); // a Wednesday, 10:00 New York
     const body = { params: { template: 'above-below', feed: 'ETH/USD', lineCents: 300000, side: 'above' }, offererStake: '1000000', takerStake: '2500000', deadline: now + 600_000, expiresAt: now + 300_000 };
     const { input } = buildOfferInput(body, now);
-    expect(input).toMatchObject({ source: SEPOLIA.atTimeSource, offererStake: 1_000_000n, takerStake: 2_500_000n, deadline: BigInt((now + 600_000) / 1000), expiresAt: BigInt((now + 300_000) / 1000), duration: 0n });
+    expect(input).toMatchObject({ source: CHAIN.atTimeSource, offererStake: 1_000_000n, takerStake: 2_500_000n, deadline: BigInt((now + 600_000) / 1000), expiresAt: BigInt((now + 300_000) / 1000), duration: 0n });
     expect(input.challengeTo).toBe('0x0000000000000000000000000000000000000000');
     expect(() => buildOfferInput({ ...body, expiresAt: body.deadline - 5_000 }, now)).toThrow('16 seconds');
     expect(() => buildOfferInput({ ...body, deadline: now + 30_000 }, now)).toThrow('deadline');
@@ -266,7 +266,7 @@ describe('config and dev routes', () => {
   it('GET /api/config tells the app what it needs', async () => {
     const c = (await (await fetchApi('/api/config')).json()) as ConfigResponse;
     expect(c.chainId).toBe(11155111);
-    expect(c.contracts.oddsBook).toBe(SEPOLIA.oddsBook);
+    expect(c.contracts.oddsBook).toBe(CHAIN.oddsBook);
     expect(c.ensParent).toBe('oddsdesk.eth');
     expect(c.testLogin).toBe(true);
   });

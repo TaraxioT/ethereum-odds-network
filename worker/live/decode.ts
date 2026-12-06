@@ -4,7 +4,7 @@
 
 import { decodeAbiParameters, decodeEventLog, type Hex } from 'viem';
 import { cupsAbi, ensRecordHookAbi, oddsBookAbi, titlesAbi } from '../../core/abi';
-import { AtTimeKind, SEPOLIA, sourceKind, TouchKind } from '../../core/chain';
+import { AtTimeKind, CHAIN, sourceKind, TouchKind } from '../../core/chain';
 import { FEEDS } from '../../core/feeds';
 import type { OfferParams } from '../../core/types';
 
@@ -68,32 +68,32 @@ const CUP_EVENTS = new Set<string>(['CupLaunched', 'CupNamed', 'CupWon', 'CupRef
  * replaced), both Titles contracts, and Cups once it is deployed.
  */
 export const INDEXED_ADDRESSES: readonly Hex[] = [
-  SEPOLIA.oddsBook,
-  SEPOLIA.legacy.oddsBook,
-  SEPOLIA.ensRecordHook,
-  ...(SEPOLIA.previousHook ? [SEPOLIA.previousHook] : []),
-  SEPOLIA.legacy.ensRecordHook,
-  SEPOLIA.titles,
-  ...(SEPOLIA.previousTitles ? [SEPOLIA.previousTitles] : []),
-  ...(SEPOLIA.cups ? [SEPOLIA.cups] : []),
+  CHAIN.oddsBook,
+  CHAIN.legacy.oddsBook,
+  CHAIN.ensRecordHook,
+  ...(CHAIN.previousHook ? [CHAIN.previousHook] : []),
+  CHAIN.legacy.ensRecordHook,
+  CHAIN.titles,
+  ...(CHAIN.previousTitles ? [CHAIN.previousTitles] : []),
+  ...(CHAIN.cups ? [CHAIN.cups] : []),
 ];
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 /**
  * Decode one log from either OddsBook, either EnsRecordHook, or Titles, or null if it is something we don't
- * index. Book and hook ids never collide across versions (OddsBook v2 starts at `SEPOLIA.firstId`).
+ * index. Book and hook ids never collide across versions (OddsBook v2 starts at `CHAIN.firstId`).
  */
 export function decodeLog(
   log: RawLog,
-  book: Hex = SEPOLIA.oddsBook,
-  hook: Hex = SEPOLIA.ensRecordHook,
-  titles: Hex = SEPOLIA.titles,
-  cups: Hex | null = SEPOLIA.cups,
+  book: Hex = CHAIN.oddsBook,
+  hook: Hex = CHAIN.ensRecordHook,
+  titles: Hex = CHAIN.titles,
+  cups: Hex | null = CHAIN.cups,
 ): DecodedLog | null {
-  const isBook = same(log.address, book) || same(log.address, SEPOLIA.legacy.oddsBook);
-  const isHook = same(log.address, hook) || same(log.address, SEPOLIA.legacy.ensRecordHook) || (!!SEPOLIA.previousHook && same(log.address, SEPOLIA.previousHook));
-  const isTitles = same(log.address, titles) || (!!SEPOLIA.previousTitles && same(log.address, SEPOLIA.previousTitles));
+  const isBook = same(log.address, book) || same(log.address, CHAIN.legacy.oddsBook);
+  const isHook = same(log.address, hook) || same(log.address, CHAIN.legacy.ensRecordHook) || (!!CHAIN.previousHook && same(log.address, CHAIN.previousHook));
+  const isTitles = same(log.address, titles) || (!!CHAIN.previousTitles && same(log.address, CHAIN.previousTitles));
   const isCups = cups !== null && same(log.address, cups);
   if (!isBook && !isHook && !isTitles && !isCups) return null;
   try {

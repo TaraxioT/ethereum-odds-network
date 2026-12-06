@@ -71,6 +71,9 @@ function hederaWebBuild(): Plugin {
   };
 }
 
+/** The chain this build serves: mainnet only when asked for by name. */
+const ODDS_NETWORK = (process.env.ODDS_NETWORK ?? process.env.CLOUDFLARE_ENV) === 'mainnet' ? 'mainnet' : 'sepolia';
+
 // One build for both halves: the React app (index.html -> web/) becomes the
 // static assets in dist/client, and the Worker (wrangler.jsonc main) is built
 // into dist/oddsdesk with a generated wrangler.json that `wrangler deploy`
@@ -95,5 +98,8 @@ export default defineConfig(({ command }) => ({
   optimizeDeps: { include: ['@privy-io/react-auth', 'viem', 'viem/chains'] },
   define: {
     __COMMIT_SHA__: JSON.stringify(commitSha()),
+    // D92: which chain this build serves (core/deployment.ts). `CLOUDFLARE_ENV=mainnet pnpm build` builds the
+    // oddsdesk-mainnet Worker (wrangler env "mainnet") against deployments/mainnet.json; anything else is Sepolia.
+    __ODDS_NETWORK__: JSON.stringify(ODDS_NETWORK),
   },
 }));

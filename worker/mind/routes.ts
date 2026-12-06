@@ -10,7 +10,7 @@
 //   GET  /api/lineage                LineageResponse
 //   POST /admin/minds/:name/poke     wake one mind now (admin token)
 
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import { buildFixtureMinds } from '../../core/fixtures';
 import { mindId, type CalloutsResponse, type JournalResponse, type LineageResponse, type MentionResponse, type RivalsResponse } from '../../core/mind';
 import { AGENTS_NAME } from '../durable/agents';
@@ -22,9 +22,9 @@ import { liveSnapshot, snapshot } from '../snapshot';
 import { deliver } from '../a2a/deliver';
 
 const isLive = (env: Env) => env.DATA === 'live';
-const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${SEPOLIA.ensParent}`);
+const qualify = (n: string) => (n.toLowerCase().endsWith('.eth') ? n.toLowerCase() : `${n.toLowerCase()}.${CHAIN.ensParent}`);
 /** The stored label: the name below the parent ("targets.agent" for targets.agent.oddsdesk.eth). */
-const label = (name: string) => (name.endsWith(`.${SEPOLIA.ensParent}`) ? name.slice(0, -`.${SEPOLIA.ensParent}`.length) : name);
+const label = (name: string) => (name.endsWith(`.${CHAIN.ensParent}`) ? name.slice(0, -`.${CHAIN.ensParent}`.length) : name);
 
 async function isAgent(env: Env, name: string): Promise<boolean> {
   if (!isLive(env)) return !!buildFixtureMinds(Date.now()).minds[label(name)];

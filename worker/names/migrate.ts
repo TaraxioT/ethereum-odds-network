@@ -27,7 +27,7 @@
 
 import { encodeFunctionData, decodeFunctionResult, hexToString, isHex, keccak256, namehash, parseAbi, parseEventLogs, toBytes, type Hex as ViemHex, type Log } from 'viem';
 import { ensRecordHookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { publicClient, relayerAccount } from '../live/clients';
 import { sendCalls, type Call } from '../live/tx';
@@ -143,7 +143,7 @@ export interface MigrateOptions {
 // ---- reading a resolver ---------------------------------------------------------------------------------
 
 /** Lower bound for the old resolvers' logs: every name under the parent was issued after its contracts. */
-const LOGS_FROM = () => (SEPOLIA.deployBlock > 20_000n ? SEPOLIA.deployBlock - 20_000n : 0n);
+const LOGS_FROM = () => (CHAIN.deployBlock > 20_000n ? CHAIN.deployBlock - 20_000n : 0n);
 
 async function resolverLogs(env: Env, resolver: Hex): Promise<Log[]> {
   const pc = publicClient(env);
@@ -277,7 +277,7 @@ export async function snapshot(env: Env, resolver: Hex, name: string): Promise<S
 // ---- what to write on the new resolver --------------------------------------------------------------------
 
 async function hookText(env: Env, account: Hex): Promise<string> {
-  return publicClient(env).readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [account] });
+  return publicClient(env).readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'recordText', args: [account] });
 }
 
 /** The setter calls that write `snap`'s records on a resolver for `name`, odds-record replaced by `oddsRecord`. */
@@ -303,15 +303,15 @@ interface Wanted {
 /** The roles the new resolver must give: the old per-key grants (old hook -> new hook) plus the new hook's keys. */
 function wantedGrants(name: string, snap: Snapshot | null): { wanted: Wanted[]; skipped: string[] } {
   const dns = dnsEncode(name);
-  const oldHooks = [SEPOLIA.previousHook, SEPOLIA.legacy.ensRecordHook].filter((h): h is Hex => !!h);
+  const oldHooks = [CHAIN.previousHook, CHAIN.legacy.ensRecordHook].filter((h): h is Hex => !!h);
   const wanted: Wanted[] = [];
   const skipped: string[] = [];
   const textSetter = (key: string) => encodeFunctionData({ abi: resolverAbi, functionName: 'setText', args: [dns, key, ''] });
   for (const key of HOOK_KEYS) {
-    wanted.push({ account: SEPOLIA.ensRecordHook, key, resource: BigInt(keccak256(toBytes(key))), bits: ROLE_SET_TEXT, call: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [textSetter(key), SEPOLIA.ensRecordHook] }) });
+    wanted.push({ account: CHAIN.ensRecordHook, key, resource: BigInt(keccak256(toBytes(key))), bits: ROLE_SET_TEXT, call: encodeFunctionData({ abi: resolverAbi, functionName: 'grantSetterRoles', args: [textSetter(key), CHAIN.ensRecordHook] }) });
   }
   for (const g of snap?.grants ?? []) {
-    if (oldHooks.some((h) => same(h, g.account)) || same(g.account, SEPOLIA.ensRecordHook)) continue; // the hook's keys are above
+    if (oldHooks.some((h) => same(h, g.account)) || same(g.account, CHAIN.ensRecordHook)) continue; // the hook's keys are above
     const resource = BigInt(g.resource);
     const bitmap = BigInt(g.bitmap);
     if (resource === 0n) {
@@ -366,7 +366,7 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
   const relay = async (calls: Call[]) => (await sendCalls(env, relayer, calls)).map((x) => x.hash);
   const step = (s: MigrateStep, txs: Hex[], note?: string) => report.steps.push({ step: s, txs, ...(note ? { note } : {}) });
   try {
-    if (!SEPOLIA.previousHook) throw new Error('deployments/sepolia.json has no takerRecords contracts yet (D84)');
+    if (!CHAIN.previousHook) throw new Error('deployments/sepolia.json has no takerRecords contracts yet (D84)');
     const place = await placeOn(env, t.label);
     if (!place) return { ...report, status: 'skipped', note: 'a name above it is not registered' };
     const id = labelHash(place.leaf);
@@ -376,11 +376,11 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
       pc.readContract({ address: place.registry, abi: registryAbi, functionName: 'getResolver', args: [place.leaf] }),
     ]);
     if (isZero(owner) || Number(expiry) * 1000 <= Date.now()) return { ...report, status: 'skipped', note: 'not registered or its lease lapsed (it does not resolve)' };
-    const target = await pc.readContract({ address: SEPOLIA.verifiableFactory, abi: factoryAbi, functionName: 'predictProxyAddress', args: [relayer.address, migratedResolverSalt(name)] });
+    const target = await pc.readContract({ address: CHAIN.verifiableFactory, abi: factoryAbi, functionName: 'predictProxyAddress', args: [relayer.address, migratedResolverSalt(name)] });
     report.to = target;
 
     const hookRole = async (resolver: Hex) =>
-      ((await pc.readContract({ address: resolver, abi: readAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes('odds-record'))), SEPOLIA.ensRecordHook] })) & ROLE_SET_TEXT) !== 0n;
+      ((await pc.readContract({ address: resolver, abi: readAbi, functionName: 'roles', args: [BigInt(keccak256(toBytes('odds-record'))), CHAIN.ensRecordHook] })) & ROLE_SET_TEXT) !== 0n;
     if (!same(current, target) && !isZero(current) && (await hookRole(current))) {
       // Issued after the switch: the new hook already writes here.
       report.from = current;
@@ -396,8 +396,8 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
       return pc.readContract({ address: target, abi: readAbi, functionName: 'roles', args: [0n, relayer.address] });
     };
     const [hookOwner, linked, storedOk] = await Promise.all([
-      pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'owner' }),
-      pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [t.account] }),
+      pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'owner' }),
+      pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkOf', args: [t.account] }),
       Promise.resolve(!!t.stored && same(t.stored, target)),
     ]);
     const finished = same(current, target) && (await relayerRoot()) === 0n && storedOk && same(linked[0], target);
@@ -415,7 +415,7 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
     const notes = [...(snap?.unsupported.length ? [`not copied: ${snap.unsupported.join(', ')}`] : []), ...(skipped.length ? [`roles not copied: ${skipped.join('; ')}`] : [])];
     if (notes.length) report.note = notes.join(' | ');
     if (opts.dryRun) return { ...report, status: 'planned' };
-    if (!same(hookOwner, relayer.address)) throw new Error(`the new hook ${SEPOLIA.ensRecordHook} is owned by ${hookOwner}, not the relayer: accept its ownership first`);
+    if (!same(hookOwner, relayer.address)) throw new Error(`the new hook ${CHAIN.ensRecordHook} is owned by ${hookOwner}, not the relayer: accept its ownership first`);
 
     if (!finished) {
       // resolver
@@ -428,7 +428,7 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
           args: [[{ account: relayer.address, roleBitmap: RESOLVER_ROOT_ROLES }], recordCalls(name, snap, await hookText(env, t.account))],
         });
         const txs = await relay([
-          { to: SEPOLIA.verifiableFactory, data: encodeFunctionData({ abi: factoryAbi, functionName: 'deployProxy', args: [SEPOLIA.permissionedResolverImpl, migratedResolverSalt(name), init] }), label: `${t.label}:migrate:resolver` },
+          { to: CHAIN.verifiableFactory, data: encodeFunctionData({ abi: factoryAbi, functionName: 'deployProxy', args: [CHAIN.permissionedResolverImpl, migratedResolverSalt(name), init] }), label: `${t.label}:migrate:resolver` },
         ]);
         const after = await pc.getCode({ address: target });
         if (!after || after === '0x') throw new Error(`new resolver missing at predicted ${target}`);
@@ -446,9 +446,9 @@ export async function migrateName(env: Env, t: MigrationTarget, opts: MigrateOpt
 
       // link
       const [linkedTo] = linked;
-      const here = await pc.readContract({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkedHere', args: [t.account] });
+      const here = await pc.readContract({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'linkedHere', args: [t.account] });
       if (here && same(linkedTo, target)) step('link', []);
-      else step('link', await relay([{ to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [t.account, target, dns] }), label: `${t.label}:migrate:link` }]));
+      else step('link', await relay([{ to: CHAIN.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'link', args: [t.account, target, dns] }), label: `${t.label}:migrate:link` }]));
 
       // records: anything written on the old resolver since the deploy, and the hook's current text
       if (snap && canWrite) {
@@ -500,7 +500,7 @@ const treeExpiryAbi = parseAbi(['function getExpiry(uint256 anyId) view returns 
 
 async function urRead(env: Env, name: string, data: ViemHex): Promise<ViemHex | null> {
   try {
-    const [res] = await publicClient(env).readContract({ address: SEPOLIA.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
+    const [res] = await publicClient(env).readContract({ address: CHAIN.universalResolver, abi: urAbi, functionName: 'resolve', args: [dnsEncode(name), data] });
     return res;
   } catch {
     return null;
@@ -516,7 +516,7 @@ export async function verifyName(env: Env, name: string, account: Hex, resolver:
     const raw = await urRead(env, name, encodeFunctionData({ abi: profileAbi, functionName: 'text', args: [node, k] }));
     return raw ? decodeFunctionResult({ abi: profileAbi, functionName: 'text', data: raw }) : null;
   };
-  const resolverNow = await pc.readContract({ address: SEPOLIA.universalResolver, abi: parseAbi(['function findResolver(bytes name) view returns (address, bytes32, uint256)']), functionName: 'findResolver', args: [dnsEncode(name)] }).catch(() => null);
+  const resolverNow = await pc.readContract({ address: CHAIN.universalResolver, abi: parseAbi(['function findResolver(bytes name) view returns (address, bytes32, uint256)']), functionName: 'findResolver', args: [dnsEncode(name)] }).catch(() => null);
   if (resolverNow && !same(resolverNow[0], resolver)) mismatches.push(`the Universal Resolver finds ${resolverNow[0]}, not ${resolver}`);
   const [oddsRecord, expectedRecord] = await Promise.all([text('odds-record'), hookText(env, account)]);
   if (oddsRecord !== expectedRecord) mismatches.push(`odds-record is ${JSON.stringify(oddsRecord)}, the hook says ${JSON.stringify(expectedRecord)}`);

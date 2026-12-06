@@ -9,7 +9,7 @@
 // admit; DATA=fixtures keeps admissions on the fixture event log with a fake hash, so e2e can drive it.
 
 import { cupsAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Cup, CupJoinResponse, CupMe } from '../../core/cup';
 import { agentOf } from '../../core/social';
 import { fakeTx } from '../../core/fixtures';
@@ -133,7 +133,7 @@ function joinedEvent(cup: Cup, user: Party, accounts: Hex[], txHash: Hex) {
 }
 
 async function liveBackend(env: Env, user: Party | null, cup: Cup | null): Promise<JoinBackend> {
-  const cups = SEPOLIA.cups;
+  const cups = CHAIN.cups;
   return {
     cup,
     agent: async () => {

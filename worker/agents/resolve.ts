@@ -6,7 +6,7 @@
 // owner's model), never whether it exists.
 
 import type { ProfileResponse } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Hex } from '../../core/types';
 import { AGENTS_NAME } from '../durable/agents';
 import { getProfile as fixturesProfile } from '../social';
@@ -14,8 +14,8 @@ import { tokens } from '../tokens/routes';
 import { IDENTITY_REGISTRY, readRecord } from './ens';
 import { agentRegistrationKey } from './records';
 
-const CHAIN_ID = 11155111;
-const PARENT = SEPOLIA.ensParent;
+const CHAIN_ID = CHAIN.chainId;
+const PARENT = CHAIN.ensParent;
 
 /** Text records read for every name. */
 export const RESOLVED_TEXT_KEYS = [

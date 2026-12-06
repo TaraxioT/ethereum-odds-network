@@ -9,8 +9,8 @@ import {
   NATIVE,
   REQUEST_TIMEOUT_MS,
   ROUTER_VERSION,
-  SEPOLIA_CHAIN_ID,
-  SEPOLIA_USDC,
+  CHAIN_ID,
+  USDC,
   TRADING_API_URL,
   isAllowedSpender,
   isAllowedSwapTarget,
@@ -135,8 +135,8 @@ export type TradingApi = ReturnType<typeof createTradingApi>;
 
 export function createTradingApi(options: TradingApiOptions) {
   if (!options.apiKey) throw new UniswapError('UNISWAP_API_KEY is not set');
-  const chainId = options.chainId ?? SEPOLIA_CHAIN_ID;
-  const usdc = options.usdc ?? SEPOLIA_USDC;
+  const chainId = options.chainId ?? CHAIN_ID;
+  const usdc = options.usdc ?? USDC;
   const baseUrl = options.baseUrl ?? TRADING_API_URL;
   const doFetch = options.fetch ?? ((input, init) => fetch(input, init));
   const minInterval = options.minIntervalMs ?? MIN_REQUEST_INTERVAL_MS;

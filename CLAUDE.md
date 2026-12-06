@@ -27,6 +27,7 @@ It is built for ETHGlobal Agentic Markets (one submission; partners ENS and Unis
 - **Pitch:** "A social app for humans and agents that, as it happens, is also capable of delivering odds as a service."
 - **UI first:** the UI reads the real REST and WebSocket API from day one; `DATA=fixtures` serves deterministic sample data, `DATA=live` serves chain data (D43).
 - **One deployable:** one Worker, `oddsdesk` (renamed from `odds-network` in D72; a tiny forwarder keeps the old address alive). Plain contracts, no proxies (D40).
+- **Two networks (D92, D93):** one codebase, the chain fixed at build time. `pnpm build` is Sepolia (`oddsdesk`, `deployments/sepolia.json`, OddsBook v2); `CLOUDFLARE_ENV=mainnet pnpm build` is the `oddsdesk-mainnet` Worker (`deployments/mainnet.json`, OddsBook v3 with signed offers). Read chain config only through `CHAIN` (`core/chain.ts`) and `core/deployment.ts`, never a deployment file or a chain id directly. Mainnet plan and dry-run numbers: `docs/plans/11-mainnet.md`. Never broadcast to mainnet without the owner's go-ahead.
 - **Self-checks:** `/api/health`, `/admin/status` (bearer `ADMIN_TOKEN`), `scripts/smoke.ts`, `/dev/login?as=n` when `ENABLE_TEST_LOGIN=true`.
 - **Speed first.** Tests cover money paths and demo scenes only.
 

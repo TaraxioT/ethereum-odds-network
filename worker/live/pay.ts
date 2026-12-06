@@ -12,7 +12,7 @@ import { encodeFunctionData, parseAbi, parseEventLogs } from 'viem';
 import { isUserOpTx, sentBy } from '../../core/userop';
 import type { Balances, EthSwap, PaymentPreferenceResponse, PayoutResponse, SignStep } from '../../core/api';
 import { erc20Abi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA, dnsEncode } from '../../core/chain';
+import { CHAIN, dnsEncode } from '../../core/chain';
 import { formatEth, formatUsd } from '../../core/money';
 import type { Hex, Party } from '../../core/types';
 import { readSession, type SessionPayload } from '../auth/cookie';
@@ -123,7 +123,7 @@ export async function payRoute(env: Env, user: Party, usdc: bigint): Promise<Eth
   const pc = publicClient(env);
   const [pref, balance] = await Promise.all([
     preferenceOf(env, user.ensName).catch(() => null),
-    pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] }),
+    pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] }),
   ]);
   const short = () => new BadRequest(409, `not enough USDC: you have ${formatUsd(balance)}, this needs ${formatUsd(usdc)}, and there is not enough ETH to swap for it`);
   if (pref && tokenWord(pref) === 'ETH') {
@@ -151,7 +151,7 @@ export async function checkSwapTx(env: Env, hash: unknown, owner: Hex, quoted?: 
   // A sponsored swap goes to the EntryPoint; the router call is inside the user operation, so
   // check the USDC moved to or from the owner instead of the transaction's `to`.
   const sponsored = isUserOpTx(receipt);
-  if (!sponsored && (!receipt.to || !isAllowedSwapTarget(SEPOLIA.chainId, receipt.to))) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
+  if (!sponsored && (!receipt.to || !isAllowedSwapTarget(CHAIN.chainId, receipt.to))) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
   if (sponsored && !usdcMovedFor(receipt.logs, owner)) throw new BadRequest(400, 'that transaction is not a Uniswap swap');
   if (receipt.status !== 'success') throw new BadRequest(409, `swap ${hash} reverted`);
   const q = (quoted && typeof quoted === 'object' ? quoted : {}) as Partial<EthSwap>;
@@ -169,7 +169,7 @@ export async function balancesOf(env: Env, address: Hex): Promise<Balances | und
     const pc = publicClient(env);
     const [eth, usdc] = await Promise.all([
       pc.getBalance({ address }),
-      pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
+      pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [address] }),
     ]);
     return { eth: eth.toString(), usdc: usdc.toString() };
   } catch {
@@ -182,7 +182,7 @@ const transferAbi = parseAbi(['event Transfer(address indexed from, address inde
 /** Did USDC move to or from `owner` in these logs? */
 function usdcMovedFor(logs: Parameters<typeof parseEventLogs>[0]['logs'], owner: Hex): boolean {
   const o = owner.toLowerCase();
-  return parseEventLogs({ abi: transferAbi, logs: logs.filter((l) => l.address.toLowerCase() === SEPOLIA.usdc.toLowerCase()) }).some(
+  return parseEventLogs({ abi: transferAbi, logs: logs.filter((l) => l.address.toLowerCase() === CHAIN.usdc.toLowerCase()) }).some(
     (l) => l.args.from.toLowerCase() === o || l.args.to.toLowerCase() === o,
   );
 }
@@ -197,17 +197,17 @@ function signedIn(request: Request, env: Env): { session: SessionPayload; user: 
 }
 
 const tokenWord = (p: PaymentPreference): 'USDC' | 'ETH' | 'other' =>
-  p.token.toLowerCase() === NATIVE ? 'ETH' : p.token.toLowerCase() === SEPOLIA.usdc.toLowerCase() ? 'USDC' : 'other';
+  p.token.toLowerCase() === NATIVE ? 'ETH' : p.token.toLowerCase() === CHAIN.usdc.toLowerCase() ? 'USDC' : 'other';
 
 export function preferenceOf(env: Env, name: string): Promise<PaymentPreference> {
-  return readPaymentPreference(publicClient(env), name, { universalResolver: SEPOLIA.universalResolver, chainId: SEPOLIA.chainId, usdc: SEPOLIA.usdc });
+  return readPaymentPreference(publicClient(env), name, { universalResolver: CHAIN.universalResolver, chainId: CHAIN.chainId, usdc: CHAIN.usdc });
 }
 
 const setDataAbi = parseAbi(['function setData(bytes name, string key, bytes value)']);
 
 /** The setData call for `name`'s own resolver, or why there is none. */
 async function preferenceWrite(env: Env, name: string, value: Hex): Promise<{ call: Call | null; why?: string }> {
-  const suffix = `.${SEPOLIA.ensParent}`;
+  const suffix = `.${CHAIN.ensParent}`;
   if (!name.endsWith(suffix)) return { call: null, why: 'only names under the network can be set here' };
   const reg = await registryState(env, name.slice(0, -suffix.length));
   if (/^0x0{40}$/i.test(reg.resolver)) return { call: null, why: 'your name has no resolver yet' };
@@ -233,7 +233,7 @@ async function writerOf(env: Env, call: Call, owner: Hex): Promise<{ who: 'owner
   return { why: `your wallet does not hold the role to write payment-preference on this name's resolver (${ownErr})` };
 }
 
-const entryFor = (token: 'USDC' | 'ETH'): Hex => (token === 'ETH' ? encodePaymentEntry(SEPOLIA.chainId) : encodePaymentEntry(SEPOLIA.chainId, SEPOLIA.usdc));
+const entryFor = (token: 'USDC' | 'ETH'): Hex => (token === 'ETH' ? encodePaymentEntry(CHAIN.chainId) : encodePaymentEntry(CHAIN.chainId, CHAIN.usdc));
 
 /** GET /api/me/payment-preference */
 export async function getPaymentPreference(request: Request, env: Env): Promise<Response> {
@@ -308,7 +308,7 @@ interface WonBet {
 export async function wonBet(env: Env, id: string, who: Hex): Promise<WonBet> {
   const betId = chainId(id, 'b');
   if (betId === null) throw new BadRequest(404, `no bet ${id}`);
-  const b = await publicClient(env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
+  const b = await publicClient(env).readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [betId] });
   if (b.status === 0) throw new BadRequest(404, `no bet ${id}`);
   if (b.status !== 2) throw new BadRequest(409, b.status === 1 ? 'this bet is not settled yet' : 'this bet was refunded; your stake is back in USDC');
   const winner = b.outcome === 1 ? b.offerer : b.outcome === 2 ? b.taker : null;
@@ -366,16 +366,16 @@ export async function betPayout(request: Request, env: Env, id: string): Promise
       return json({ ...base, ...result });
     }
 
-    const claimable = await pc.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [user.address] });
+    const claimable = await pc.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [user.address] });
     let planned: Awaited<ReturnType<typeof payoutCalls>>;
     if (token === 'ETH') {
-      const usdc = await pc.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
+      const usdc = await pc.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [user.address] });
       if (usdc + claimable < payout) {
         throw new BadRequest(409, `your wallet holds ${formatUsd(usdc + claimable)} USDC, less than this bet's ${formatUsd(payout)} payout; it was already spent or converted`);
       }
     }
     try {
-      planned = await payoutCalls(pc, tradingApi(env), user.address, { preference: token === 'ETH' ? pref : { ...pref, token: SEPOLIA.usdc }, amount: payout, claimable });
+      planned = await payoutCalls(pc, tradingApi(env), user.address, { preference: token === 'ETH' ? pref : { ...pref, token: CHAIN.usdc }, amount: payout, claimable });
     } catch (err) {
       uniswapRefusal(err);
     }

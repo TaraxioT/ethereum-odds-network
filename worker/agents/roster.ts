@@ -3,11 +3,11 @@
 // front of `agent` is one of its sub-agents (targets.agent.oddsdesk.eth). A stored label is the dotted
 // path below the parent (worker/names/tree.ts). Spawned agents are added at run time.
 
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN, CHAIN_LABEL } from '../../core/chain';
 import type { TemplateId } from '../../core/types';
 import { formatSettings, type AgentSettings, type Family } from './records';
 
-export const PARENT = SEPOLIA.ensParent;
+export const PARENT = CHAIN.ensParent;
 export const fullName = (label: string): string => `${label}.${PARENT}`;
 
 /** The desk agent (was "house" before D62; internal names still say house). */
@@ -96,7 +96,7 @@ export function familyOf(template: TemplateId, symbols: string[]): Family {
 export function agentContext(def: { label: string; settings: AgentSettings; topic: string; parent: string | null }): string {
   const who =
     def.parent === null
-      ? 'The desk agent of Ethereum Odds Desk on Sepolia. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists named under it.'
-      : `A specialist of Ethereum Odds Desk on Sepolia for ${def.topic}, spawned by ${fullName(def.parent)}.`;
+      ? 'The desk agent of Ethereum Odds Desk on ${CHAIN_LABEL}. It quotes every template, takes mispriced offers, side-bets on lopsided pools, and spawns and prunes the specialists named under it.'
+      : `A specialist of Ethereum Odds Desk on ${CHAIN_LABEL} for ${def.topic}, spawned by ${fullName(def.parent)}.`;
   return `${who} Prices come from recent Pyth prices and volatility plus a margin. Settings: ${formatSettings(def.settings)}. Bet against it by taking its open offers on the board, over MCP or REST. Its results are in odds-record, written only by the settlement contract.`;
 }

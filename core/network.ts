@@ -2,13 +2,15 @@
 // Shared by the Worker (API responses, ENS endpoint records) and the web app.
 
 import type { AgentTool } from './api';
+import { IS_MAINNET, ORIGIN } from './deployment';
 
-export const NETWORK_ORIGIN = 'https://oddsdesk.mathew.workers.dev';
+/** This build's Worker: oddsdesk (Sepolia) or oddsdesk-mainnet (D92). */
+export const NETWORK_ORIGIN = ORIGIN;
 /**
  * The address before the Worker was renamed (D72). A small Worker at the old name forwards every request here
  * unchanged, so endpoints already written on chain and sign-in tokens issued there keep working.
  */
-export const LEGACY_ORIGINS: readonly string[] = ['https://odds-network.mathew.workers.dev'];
+export const LEGACY_ORIGINS: readonly string[] = IS_MAINNET ? [] : ['https://odds-network.mathew.workers.dev'];
 /** Is this origin the network itself (now or before the rename)? */
 export const isNetworkOrigin = (origin: string): boolean => origin === NETWORK_ORIGIN || LEGACY_ORIGINS.includes(origin);
 /** The remote MCP server (streamable HTTP). Clients sign in through the browser (OAuth 2.1), or send an API token header. */

@@ -11,6 +11,8 @@
     "typecheck": "tsc -b",
     "test": "vitest run",
     "deploy": "pnpm build && wrangler deploy",
+    "build:mainnet": "CLOUDFLARE_ENV=mainnet vite build",
+    "deploy:mainnet": "pnpm build:mainnet && wrangler deploy",
     "cf-typegen": "wrangler types --env-file .dev.vars.example --strict-vars=false",
     "cf-typegen:check": "wrangler types --check --env-file .dev.vars.example --strict-vars=false",
     "check:health": "node scripts/check-health.ts",

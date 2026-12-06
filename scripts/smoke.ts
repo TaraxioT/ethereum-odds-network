@@ -23,7 +23,7 @@ import {
 } from 'viem';
 import { sepolia } from 'viem/chains';
 import { erc20Abi, oddsBookAbi } from '../core/abi';
-import { AtTimeKind, SEPOLIA, encodeAtTime } from '../core/chain';
+import { AtTimeKind, CHAIN, encodeAtTime } from '../core/chain';
 import { feedByLabel } from '../core/feeds';
 import { linkedName, readText } from '../worker/keeper/ens';
 import { HermesClient } from '../worker/keeper/hermes';
@@ -109,17 +109,17 @@ async function send(
 }
 
 async function ensureAllowance(account: ServerWallet, name: string, amount: bigint): Promise<void> {
-  const allowance = await pub.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, SEPOLIA.oddsBook] });
+  const allowance = await pub.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'allowance', args: [account.address, CHAIN.oddsBook] });
   if (allowance >= amount) {
     log(`    ${name} allowance ${allowance > 2n ** 128n ? 'unlimited' : usd(allowance)} already covers ${usd(amount)}`);
     return;
   }
-  await send(account, `${name}: approve ${usd(amount)}`, { address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'approve', args: [SEPOLIA.oddsBook, amount] });
+  await send(account, `${name}: approve ${usd(amount)}`, { address: CHAIN.usdc, abi: erc20Abi, functionName: 'approve', args: [CHAIN.oddsBook, amount] });
 }
 
-const usdcOf = (a: Hex) => pub.readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] });
-const getBet = (id: bigint) => pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] });
-const getOffer = (id: bigint) => pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] });
+const usdcOf = (a: Hex) => pub.readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [a] });
+const getBet = (id: bigint) => pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] });
+const getOffer = (id: bigint) => pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] });
 
 type AdminStatus = {
   data: string;
@@ -137,7 +137,7 @@ async function adminStatus(): Promise<AdminStatus> {
 
 // ------------------------------------------------------------------- run
 
-console.log(`Smoke test: Sepolia OddsBook ${SEPOLIA.oddsBook}, keeper at ${baseUrl}`);
+console.log(`Smoke test: Sepolia OddsBook ${CHAIN.oddsBook}, keeper at ${baseUrl}`);
 console.log(`  offerer maya ${maya.address}\n  taker   leo  ${leo.address}\n  side    priya ${priya.address}\n`);
 
 // 0. The keeper is running live (this also pokes its alarm).
@@ -167,12 +167,12 @@ const now = BigInt(Math.max(Math.floor(Date.now() / 1000), Number(block.timestam
 const expiresAt = now + 125n;
 const deadline = now + 165n;
 const posted = await send(maya, 'maya: postOffer', {
-  address: SEPOLIA.oddsBook,
+  address: CHAIN.oddsBook,
   abi: oddsBookAbi,
   functionName: 'postOffer',
   args: [
     {
-      source: SEPOLIA.atTimeSource,
+      source: CHAIN.atTimeSource,
       params: encodeAtTime('ETH', AtTimeKind.Above, line),
       offererStake: STAKE,
       takerStake: STAKE,
@@ -189,14 +189,14 @@ log(`    offer ${offerId}: maya says ETH > ${formatUnits(line, 18)} at ${new Dat
 
 // 2. Take.
 await ensureAllowance(leo, 'leo', STAKE);
-const taken = await send(leo, 'leo: take', { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'take', args: [offerId, STAKE] });
+const taken = await send(leo, 'leo: take', { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'take', args: [offerId, STAKE] });
 const takenEv = parseEventLogs({ abi: oddsBookAbi, logs: taken.logs, eventName: 'OfferTaken' })[0]!.args;
 const betId = takenEv.betId;
 log(`2.  bet ${betId}: startAt ${takenEv.startAt}, deadline ${takenEv.deadline}, side bets close ${takenEv.sideCloseAt}`);
 
 // 3. Side bet on the offerer's side.
 await ensureAllowance(priya, 'priya', SIDE);
-await send(priya, 'priya: sideBet yes 0.5', { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'sideBet', args: [betId, true, SIDE] });
+await send(priya, 'priya: sideBet yes 0.5', { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'sideBet', args: [betId, true, SIDE] });
 log(`3.  priya backs maya with ${usd(SIDE)}`);
 
 // 4. Wait for the deadline.
@@ -218,7 +218,7 @@ if (bet.status === 1) {
   die(`bet ${betId} still live at deadline + 5 min`);
 }
 const settleLogs = await pub.getContractEvents({
-  address: SEPOLIA.oddsBook,
+  address: CHAIN.oddsBook,
   abi: oddsBookAbi,
   fromBlock: taken.blockNumber,
   args: { betId },
@@ -240,14 +240,14 @@ check(!!attempt?.ok, `keeper logged the attempt (${attempt?.action ?? 'missing'}
 
 // 6. Claims: any claimable payout, plus the side bet.
 for (const [name, acct] of [['maya', maya], ['leo', leo], ['priya', priya]] as const) {
-  const owed = await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [acct.address] });
-  if (owed > 0n) await send(acct, `${name}: claim ${usd(owed)}`, { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claim', args: [] });
+  const owed = await pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [acct.address] });
+  if (owed > 0n) await send(acct, `${name}: claim ${usd(owed)}`, { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claim', args: [] });
   else log(`6.  ${name}: nothing claimable (payouts were pushed)`);
 }
-const [sideYes, sideNo] = await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'sideStakeOf', args: [betId, priya.address] });
+const [sideYes, sideNo] = await pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'sideStakeOf', args: [betId, priya.address] });
 if (sideYes + sideNo > 0n) {
   const before = await usdcOf(priya.address);
-  await send(priya, 'priya: claimSide', { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
+  await send(priya, 'priya: claimSide', { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimSide', args: [betId] });
   log(`    priya side claim paid ${usd((await usdcOf(priya.address)) - before)} (one-sided pool refunds the stake)`);
 }
 
@@ -264,35 +264,35 @@ bet = await getBet(betId);
 check(!offer.open && offer.offererRemaining === 0n && offer.takerRemaining === 0n, `offer ${offerId} closed with 0 remaining`);
 check(bet.status === 2 || bet.status === 3, `bet ${betId} is settled/refunded (status ${bet.status})`);
 check(bet.sideLeft === 0n, `bet ${betId} side pool fully claimed (sideLeft ${bet.sideLeft})`);
-const [sy, sn] = await pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'sideStakeOf', args: [betId, priya.address] });
+const [sy, sn] = await pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'sideStakeOf', args: [betId, priya.address] });
 check(sy + sn === 0n, 'priya has no side stake left on the bet');
 
 const [nextOfferId, nextBetId] = await Promise.all([
-  pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'nextOfferId' }),
-  pub.readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'nextBetId' }),
+  pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'nextOfferId' }),
+  pub.readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'nextBetId' }),
 ]);
 const range = (n: bigint) => Array.from({ length: Number(n) - 1 }, (_, i) => BigInt(i + 1));
 const offers = await pub.multicall({
   allowFailure: false,
-  contracts: range(nextOfferId).map((id) => ({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] }) as const),
+  contracts: range(nextOfferId).map((id) => ({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getOffer', args: [id] }) as const),
 });
 const bets = await pub.multicall({
   allowFailure: false,
-  contracts: range(nextBetId).map((id) => ({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] }) as const),
+  contracts: range(nextBetId).map((id) => ({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'getBet', args: [id] }) as const),
 });
-const claimLogs = await pub.getContractEvents({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, eventName: 'PayoutClaimable', fromBlock: SEPOLIA.deployBlock });
+const claimLogs = await pub.getContractEvents({ address: CHAIN.oddsBook, abi: oddsBookAbi, eventName: 'PayoutClaimable', fromBlock: CHAIN.deployBlock });
 const claimants = [...new Set(claimLogs.map((l) => l.args.account!))];
 const owed = claimants.length
   ? await pub.multicall({
       allowFailure: false,
-      contracts: claimants.map((a) => ({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [a] }) as const),
+      contracts: claimants.map((a) => ({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [a] }) as const),
     })
   : [];
 const inOffers = offers.reduce((s, o) => s + (o.open ? o.offererRemaining : 0n), 0n);
 const inBets = bets.reduce((s, b) => s + (b.status === 1 ? b.offererStake + b.takerStake : 0n) + b.sideLeft, 0n);
 const inClaims = owed.reduce((s, x) => s + x, 0n);
 const expected = inOffers + inBets + inClaims;
-const held = await usdcOf(SEPOLIA.oddsBook);
+const held = await usdcOf(CHAIN.oddsBook);
 log(`8.  book holds ${usd(held)}; expected ${usd(expected)} = open offers ${usd(inOffers)} + bets/side pools ${usd(inBets)} + claimable ${usd(inClaims)} (${offers.length} offers, ${bets.length} bets)`);
 check(held === expected, 'USDC.balanceOf(OddsBook) equals the escrow the open items need');
 

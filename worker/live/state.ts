@@ -3,7 +3,7 @@
 // Every response has the same shape as its fixtures twin in worker/api.ts.
 
 import type { BetResponse, BoardResponse, ChampionsResponse, TitleMoment, FeedInfo, FeedResponse, MarksResponse, OfferResponse, PeopleResponse, PersonSummary, PricesResponse } from '../../core/api';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import { assetLabel } from '../../core/describe';
 import type { EventEnvelope } from '../../core/events';
 import { FEEDS } from '../../core/feeds';
@@ -60,9 +60,9 @@ export class LiveState {
     deps: LiveDeps = {},
   ) {
     createLiveTables(ctx.storage.sql);
-    this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink, deps.cups === undefined ? SEPOLIA.cups : deps.cups);
+    this.indexer = new Indexer(ctx.storage.sql, ctx.storage, deps.chain ?? viemChain(env), sink, deps.cups === undefined ? CHAIN.cups : deps.cups);
     this.prices = new PriceService(ctx.storage.sql, env.PYTH_API_KEY, deps.fetcher);
-    this.deployBlock = deps.deployBlock ?? SEPOLIA.deployBlock;
+    this.deployBlock = deps.deployBlock ?? CHAIN.deployBlock;
   }
 
   private get sql(): SqlStorage {
@@ -377,7 +377,7 @@ export class LiveState {
     const dir = new Directory(this.sql);
     const rows = this.sql.exec<ChampionRow>('SELECT * FROM champions ORDER BY at DESC').toArray();
     return {
-      champions: rows.map((r) => ({ name: `${r.hall_label}.${SEPOLIA.hallParent}`, holder: dir.displayName(r.holder), citation: r.citation, at: r.at, txHash: r.tx as Hex })),
+      champions: rows.map((r) => ({ name: `${r.hall_label}.${CHAIN.hallParent}`, holder: dir.displayName(r.holder), citation: r.citation, at: r.at, txHash: r.tx as Hex })),
     };
   }
 

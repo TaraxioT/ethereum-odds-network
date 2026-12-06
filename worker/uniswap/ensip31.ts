@@ -15,7 +15,7 @@ import {
   type PublicClient,
 } from 'viem';
 import { dnsEncode } from '../../core/chain';
-import { NATIVE, SEPOLIA_CHAIN_ID, SEPOLIA_USDC } from './constants';
+import { CHAIN_ID, NATIVE, USDC } from './constants';
 
 export const PAYMENT_PREFERENCE_KEY = 'payment-preference';
 /** ERC-7930 chain type for EIP-155 (EVM) chains. */
@@ -164,8 +164,8 @@ export async function readPaymentPreference(
   ensName: string,
   opts: { universalResolver: Address; chainId?: number; usdc?: Address },
 ): Promise<PaymentPreference> {
-  const chainId = opts.chainId ?? SEPOLIA_CHAIN_ID;
-  const usdc = opts.usdc ?? SEPOLIA_USDC;
+  const chainId = opts.chainId ?? CHAIN_ID;
+  const usdc = opts.usdc ?? USDC;
   let raw: Hex;
   try {
     raw = await readDataRecord(client, opts.universalResolver, ensName, PAYMENT_PREFERENCE_KEY);

@@ -12,7 +12,7 @@ import { decodeEventLog, encodeFunctionData, erc20Abi, formatEther, type Hex as 
 import type { AdminMind, BoardResponse, EvolutionState, FleetAgent, FleetResponse, FleetStatus, ReviewResult } from '../../core/api';
 import type { Birth, Fitness, Genome, Mutation, Obituary } from '../../core/genome';
 import { ensRecordHookAbi, oddsBookAbi } from '../../core/abi';
-import { SEPOLIA, bookFor, stateName } from '../../core/chain';
+import { CHAIN, CHAIN_LABEL, bookFor, stateName } from '../../core/chain';
 import { formatUsd, toUnitsString } from '../../core/money';
 import type { EventPayloads } from '../../core/events';
 import type { Hex, OfferParams } from '../../core/types';
@@ -39,7 +39,7 @@ import {
 } from '../agents/jobs';
 import type { AgentJob, DeskStats } from '../../core/jobs';
 import { MODEL_KEY } from '../agents/records';
-import { demoPace } from '../pace';
+import { demoPace, mainnetPace } from '../pace';
 import { describeOtherSide, shortName } from '../../core/describe';
 import type { Bet } from '../../core/types';
 import { BAR_BETS, BAR_NET, belowBar, type MemberView } from '../agents/fleet';
@@ -135,7 +135,7 @@ const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const now = () => Date.now();
 const CENT = 10_000n;
 /** The stored label of one of our names ("versus.agent" for versus.agent.oddsdesk.eth), or null. */
-const labelOfName = (name: string): string | null => (name.toLowerCase().endsWith(`.${SEPOLIA.ensParent}`) ? name.toLowerCase().slice(0, -`.${SEPOLIA.ensParent}`.length) : null);
+const labelOfName = (name: string): string | null => (name.toLowerCase().endsWith(`.${CHAIN.ensParent}`) ? name.toLowerCase().slice(0, -`.${CHAIN.ensParent}`.length) : null);
 const hhmm = (ms: number) => new Date(ms).toISOString().slice(11, 16);
 
 /** D63: the one fresh name that proves the relayer can give up its record rights before the rest follow. */
@@ -287,8 +287,8 @@ export class Agents extends DurableObject<Env> {
             this.sql.exec('UPDATE own_offers SET open = 0 WHERE offer_id = ?', o.offer_id);
           }
           const w = await agentWallet(this.env, old);
-          const bal = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [w.address] });
-          if (bal > 0n) await this.send({ label: old }, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [desk, bal] }), label: 'sweep' }]);
+          const bal = await publicClient(this.env).readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [w.address] });
+          if (bal > 0n) await this.send({ label: old }, [{ to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [desk, bal] }), label: 'sweep' }]);
         }
         const reg = await registryState(this.env, old);
         let tx = '';
@@ -393,7 +393,7 @@ export class Agents extends DurableObject<Env> {
       }
       await this.history.poll().catch((err) => console.error(JSON.stringify({ msg: 'agents: price poll failed', error: String(err) })));
       if (this.meta('feeBps') === null) {
-        const fee = await publicClient(this.env).readContract({ address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'feeBps' });
+        const fee = await publicClient(this.env).readContract({ address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'feeBps' });
         this.setMeta('feeBps', String(fee));
       }
       this.feeBps = Number(this.meta('feeBps') ?? 100);
@@ -440,8 +440,8 @@ export class Agents extends DurableObject<Env> {
     // Balances and claimable payouts, in one multicall.
     const reads = await pc.multicall({
       contracts: traders.flatMap((r) => [
-        { address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] } as const,
-        { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [this.address(r)] } as const,
+        { address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] } as const,
+        { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [this.address(r)] } as const,
       ]),
       allowFailure: true,
     });
@@ -562,7 +562,7 @@ export class Agents extends DurableObject<Env> {
     const last = sent[sent.length - 1]!;
     const receipt = await publicClient(this.env).getTransactionReceipt({ hash: last.hash });
     for (const log of receipt.logs) {
-      if (!same(log.address, SEPOLIA.oddsBook)) continue;
+      if (!same(log.address, CHAIN.oddsBook)) continue;
       try {
         const ev = decodeEventLog({ abi: oddsBookAbi, topics: log.topics as [ViemHex, ...ViemHex[]], data: log.data });
         if (ev.eventName === 'OfferPosted') return { offerId: Number((ev.args as { offerId: bigint }).offerId), hash: last.hash };
@@ -601,7 +601,7 @@ export class Agents extends DurableObject<Env> {
     // 1. Winnings the contract couldn't push.
     if (claimable > 0n) {
       try {
-        await this.send(r, [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), label: 'claim' }]);
+        await this.send(r, [{ to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'claim' }), label: 'claim' }]);
         await this.act(r.label, 'claim', `Claimed ${formatUsd(claimable)} of winnings the contract held for it.`);
       } catch (err) {
         await this.fail(r.label, 'claim', err);
@@ -639,11 +639,11 @@ export class Agents extends DurableObject<Env> {
           const calls = [
             ...(await this.approvals(r, prop.stakes.offererStake)),
             // An offer on the legacy book (D53) is cancelled there and posted fresh on OddsBook v2.
-            ...(bookFor(cur.offer_id) === SEPOLIA.oddsBook
-              ? [{ to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'replaceOffer', args: [BigInt(cur.offer_id), this.offerInput(prop, expiresAt)] }), label: 'replace' } as Call]
+            ...(bookFor(cur.offer_id) === CHAIN.oddsBook
+              ? [{ to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'replaceOffer', args: [BigInt(cur.offer_id), this.offerInput(prop, expiresAt)] }), label: 'replace' } as Call]
               : [
                   { to: bookFor(cur.offer_id), data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'cancelOffer', args: [BigInt(cur.offer_id)] }), label: 'cancel' } as Call,
-                  { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'post' } as Call,
+                  { to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'post' } as Call,
                 ]),
           ];
           const res = await this.sendOffer(r, calls);
@@ -671,7 +671,7 @@ export class Agents extends DurableObject<Env> {
         try {
           const calls = [
             ...(await this.approvals(r, prop.stakes.offererStake)),
-            { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'post' } as Call,
+            { to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'post' } as Call,
           ];
           const res = await this.sendOffer(r, calls);
           this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, ?, ?, ?, ?, ?, 1)', res.offerId, r.label, slot, JSON.stringify(prop.params), prop.durationS, expiresAt, prop.p);
@@ -775,7 +775,7 @@ export class Agents extends DurableObject<Env> {
     if (!reg.live || /^0x0{40}$/i.test(reg.resolver)) return null;
     await agentWallet(this.env, label, reg.resolver);
     const [sent] = await this.send({ label }, [preferenceCall(reg.resolver, fullName(label), token)]);
-    await this.act(label, 'preference', `Set its ENS payment-preference to ${token} on Sepolia; winnings it gets from now on are paid in ${token}.`);
+    await this.act(label, 'preference', `Set its ENS payment-preference to ${token} on ${CHAIN_LABEL}; winnings it gets from now on are paid in ${token}.`);
     return { txHash: sent!.hash };
   }
 
@@ -827,7 +827,7 @@ export class Agents extends DurableObject<Env> {
     if (this.history.latest('ETH/USD') === null || t - (this.history.latest('ETH/USD')?.t ?? 0) > 60_000) await this.history.poll().catch(() => 0);
     const view = this.history.view(t);
     const s = parseSettings(r.settings)!;
-    const balance = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
+    const balance = await publicClient(this.env).readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
     const dur = Math.max(2 * 60, Math.min(24 * 3600, Math.round(durationS)));
     if (!marketsOpen(params, t, t + (QUOTE_EXPIRY_S + START_DELAY_S + dur) * 1000)) return null;
     const prop = this.inJob(r.label, priceOffer(s, { params, durationS: dur, why }, r.idx, view, this.budget(balance), this.feeBps, 'Quoted'));
@@ -835,7 +835,7 @@ export class Agents extends DurableObject<Env> {
     const expiresAt = Math.floor(t / 1000) + QUOTE_EXPIRY_S;
     const res = await this.sendOffer(r, [
       ...(await this.approvals(r, prop.stakes.offererStake)),
-      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'quote' },
+      { to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [this.offerInput(prop, expiresAt)] }), label: 'quote' },
     ]);
     this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, -1, ?, ?, ?, ?, 1)', res.offerId, r.label, JSON.stringify(prop.params), prop.durationS, expiresAt, prop.p);
     this.notePost(res.offerId, r.label, expiresAt);
@@ -875,7 +875,7 @@ export class Agents extends DurableObject<Env> {
             res.report ? JSON.stringify(res.report) : null,
             r.label,
           );
-          if (step === 'erc8004' && res.agentId && res.txs.length) await this.act(r.label, 'erc8004', `Registered in the ERC-8004 agent registry on Sepolia as agent #${res.agentId}; its ENS name will link to that entry (ENSIP-25).`);
+          if (step === 'erc8004' && res.agentId && res.txs.length) await this.act(r.label, 'erc8004', `Registered in the ERC-8004 agent registry on ${CHAIN_LABEL} as agent #${res.agentId}; its ENS name will link to that entry (ENSIP-25).`);
           if (step === 'register' && res.txs.length) await this.act(HOUSE_LABEL, 'name', `Registered ${fullName(r.label)} on a ${r.label === HOUSE_LABEL ? 'one-year' : 'one-day'} lease, with its own resolver.`);
           if (res.report) await this.reportVerify(r.label, res.report);
           if (res.note) await this.act(HOUSE_LABEL, 'name', `Name step ${step}: ${res.note}.`);
@@ -1023,12 +1023,12 @@ export class Agents extends DurableObject<Env> {
     if (!r) return null;
     await this.loadWallets([r]);
     const [sent] = await sendCalls(this.env, relayerAccount(this.env), [
-      { to: SEPOLIA.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [this.address(r)] }), label: `${label}:sync` },
+      { to: CHAIN.ensRecordHook, data: encodeFunctionData({ abi: ensRecordHookAbi, functionName: 'sync', args: [this.address(r)] }), label: `${label}:sync` },
     ]);
     const receipt = await publicClient(this.env).getTransactionReceipt({ hash: sent!.hash });
     // RecordUpdated(account, text, written): written is false when the resolver refused the hook's setText.
     const written = receipt.logs.some((l) => {
-      if (!same(l.address, SEPOLIA.ensRecordHook)) return false;
+      if (!same(l.address, CHAIN.ensRecordHook)) return false;
       try {
         const ev = decodeEventLog({ abi: ensRecordHookAbi, topics: l.topics as [ViemHex, ...ViemHex[]], data: l.data });
         return ev.eventName === 'RecordUpdated' && ev.args.written === true;
@@ -1081,7 +1081,7 @@ export class Agents extends DurableObject<Env> {
     const rows = this.rows();
     const pc = publicClient(this.env);
     const recs = await pc.multicall({
-      contracts: rows.map((r) => ({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [this.address(r)] }) as const),
+      contracts: rows.map((r) => ({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [this.address(r)] }) as const),
       allowFailure: true,
     });
     const regs = await Promise.all(rows.map((r) => (r.status === 'pruned' && r.pruned_at ? Promise.resolve(null) : registryState(this.env, r.label).catch(() => null))));
@@ -1147,9 +1147,9 @@ export class Agents extends DurableObject<Env> {
     // Sweep its USDC back to the house.
     let swept = 0n;
     try {
-      const bal = await publicClient(this.env).readContract({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
+      const bal = await publicClient(this.env).readContract({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] });
       if (bal > 0n) {
-        await this.send(r, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [house, bal] }), label: 'sweep' }]);
+        await this.send(r, [{ to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [house, bal] }), label: 'sweep' }]);
         swept = bal;
       }
     } catch (err) {
@@ -1236,13 +1236,13 @@ export class Agents extends DurableObject<Env> {
     const [[bal, claim], [rec, ...kidRecs]] = await Promise.all([
       pc.multicall({
         contracts: [
-          { address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] } as const,
-          { address: SEPOLIA.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [addr] } as const,
+          { address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [addr] } as const,
+          { address: CHAIN.oddsBook, abi: oddsBookAbi, functionName: 'claimable', args: [addr] } as const,
         ],
         allowFailure: true,
       }),
       pc.multicall({
-        contracts: [addr, ...kids.map((k) => this.address(k))].map((a) => ({ address: SEPOLIA.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [a] }) as const),
+        contracts: [addr, ...kids.map((k) => this.address(k))].map((a) => ({ address: CHAIN.ensRecordHook, abi: ensRecordHookAbi, functionName: 'records', args: [a] }) as const),
         allowFailure: true,
       }),
     ]);
@@ -1358,7 +1358,7 @@ export class Agents extends DurableObject<Env> {
     const offer = { source, params: encoded, offererStake, takerStake, expiresAt: BigInt(expiresAt), deadline: 0n, duration: BigInt(durationS), challengeTo: input.challengeTo ?? ZERO };
     const res = await this.sendOffer(r, [
       ...(await this.approvals(r, offererStake)),
-      { to: SEPOLIA.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] }), label: input.challengeTo ? 'callout' : 'post' },
+      { to: CHAIN.oddsBook, data: encodeFunctionData({ abi: oddsBookAbi, functionName: 'postOffer', args: [offer] }), label: input.challengeTo ? 'callout' : 'post' },
     ]);
     this.sql.exec('INSERT OR REPLACE INTO own_offers (offer_id, label, slot, params, duration_s, expires_at, p, open) VALUES (?, ?, 9, ?, ?, ?, 0, 1)', res.offerId, label, JSON.stringify(params), durationS, expiresAt);
     this.notePost(res.offerId, label, expiresAt);
@@ -1428,7 +1428,7 @@ export class Agents extends DurableObject<Env> {
     this.addrs.set(label, childAddr);
     const bankroll = BigInt(c.bankroll);
     // The parent pays the bankroll first; the provisioning "fund" step then finds it funded.
-    const [sent] = await this.send(p, [{ to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [childAddr, bankroll] }), label: 'bankroll' }]);
+    const [sent] = await this.send(p, [{ to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [childAddr, bankroll] }), label: 'bankroll' }]);
     this.sql.exec(
       `INSERT INTO agents (label, idx, settings, parent, topic, status, step, spawned, reason, spawned_at) VALUES (?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
       label,
@@ -1452,7 +1452,7 @@ export class Agents extends DurableObject<Env> {
 
   /** A parent retires its child: offers cancelled, USDC back to the parent, name unregistered. */
   async mindRetire(parentLabel: string, childName: string, reason: string): Promise<{ swept: string; unregTx: string }> {
-    const label = childName.endsWith(`.${SEPOLIA.ensParent}`) ? childName.slice(0, -`.${SEPOLIA.ensParent}`.length) : childName;
+    const label = childName.endsWith(`.${CHAIN.ensParent}`) ? childName.slice(0, -`.${CHAIN.ensParent}`.length) : childName;
     const r = this.row(label);
     if (!r || r.parent !== parentLabel) throw new Error(`${childName} is not your child`);
     if (r.status === 'pruned') throw new Error(`${childName} is already retired`);
@@ -1481,7 +1481,7 @@ export class Agents extends DurableObject<Env> {
     const r = this.row(label);
     if (!r) throw new Error('unknown agent');
     const [sent] = await this.send(r, [
-      { to: SEPOLIA.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [relayerAccount(this.env).address, BigInt(amount)] }), label: 'thinking' },
+      { to: CHAIN.usdc, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [relayerAccount(this.env).address, BigInt(amount)] }), label: 'thinking' },
     ]);
     return { txHash: sent!.hash };
   }
@@ -1628,7 +1628,7 @@ export class Agents extends DurableObject<Env> {
   }
 
   private evoSettings(): EvolutionSettings {
-    const d = defaultEvolution(demoPace(this.env));
+    const d = defaultEvolution(demoPace(this.env), mainnetPace(this.env));
     const raw = this.meta('evo:settings');
     return raw ? { ...d, ...(JSON.parse(raw) as Partial<EvolutionSettings>) } : d;
   }
@@ -2121,7 +2121,7 @@ export class Agents extends DurableObject<Env> {
     const pc = publicClient(this.env);
     const [fit, bals] = await Promise.all([
       this.fitnessMap(members),
-      pc.multicall({ contracts: members.map((m) => ({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(m.row)] }) as const), allowFailure: true }),
+      pc.multicall({ contracts: members.map((m) => ({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(m.row)] }) as const), allowFailure: true }),
     ]);
     return Promise.all(
       members.map(async (m, i): Promise<AdminMind> => {
@@ -2204,7 +2204,7 @@ export class Agents extends DurableObject<Env> {
     const members = await this.members();
     const pc = publicClient(this.env);
     const bals = await pc.multicall({
-      contracts: members.map((m) => ({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(m.row)] }) as const),
+      contracts: members.map((m) => ({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(m.row)] }) as const),
       allowFailure: true,
     });
     const latestSeq = await this.env.EVENT_LOG.getByName(eventLogName(this.env)).latestSeq();
@@ -2271,7 +2271,7 @@ export class Agents extends DurableObject<Env> {
   /** The ERC-8004 registration file for /agents/<label>/registration.json. */
   registration(raw: string): Record<string, unknown> | null {
     // Accepts the stored label, the full name, or a flat label from before D62 (the agentURI some entries were registered with).
-    const bare = raw.endsWith(`.${SEPOLIA.ensParent}`) ? raw.slice(0, -`.${SEPOLIA.ensParent}`.length) : raw;
+    const bare = raw.endsWith(`.${CHAIN.ensParent}`) ? raw.slice(0, -`.${CHAIN.ensParent}`.length) : raw;
     const label = RENAMED[bare] ?? bare;
     const r = this.row(label);
     if (!r || r.status === 'pruned') return null;
@@ -2280,7 +2280,7 @@ export class Agents extends DurableObject<Env> {
       label,
       name: fullName(label),
       context: agentContext({ label, settings: s.settings, topic: s.topic, parent: s.parent }),
-      ...(r.agent_id ? { registration: { chainId: 11155111, registry: IDENTITY_REGISTRY, agentId: BigInt(r.agent_id) } } : {}),
+      ...(r.agent_id ? { registration: { chainId: CHAIN.chainId, registry: IDENTITY_REGISTRY, agentId: BigInt(r.agent_id) } } : {}),
     });
   }
 
@@ -2321,7 +2321,7 @@ export class Agents extends DurableObject<Env> {
     const pc = publicClient(this.env);
     const [eth, usdc] = await Promise.all([
       Promise.all(rows.map((r) => pc.getBalance({ address: this.address(r) }).catch(() => 0n))),
-      pc.multicall({ contracts: rows.map((r) => ({ address: SEPOLIA.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] }) as const), allowFailure: true }),
+      pc.multicall({ contracts: rows.map((r) => ({ address: CHAIN.usdc, abi: erc20Abi, functionName: 'balanceOf', args: [this.address(r)] }) as const), allowFailure: true }),
     ]);
     return rows.map((r, i) => {
       const last = this.sql.exec<{ at: number; action: string; reason: string }>('SELECT at, action, reason FROM actions WHERE label = ? ORDER BY at DESC LIMIT 1', r.label).toArray()[0];

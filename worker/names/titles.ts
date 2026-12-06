@@ -10,7 +10,7 @@
 
 import { encodeFunctionData } from 'viem';
 import { titlesAbi } from '../../core/abi';
-import { SEPOLIA } from '../../core/chain';
+import { CHAIN } from '../../core/chain';
 import type { Title } from '../../core/grid';
 import type { Hex } from '../../core/types';
 import { ensText } from '../live/ens';
@@ -35,17 +35,17 @@ const ZERO = /^0x0{40}$/i;
 /** Every title in the Titles contract with its lease end (one multicall). */
 export async function titlesOnChain(env: Env): Promise<OnChainTitle[]> {
   const pc = publicClient(env);
-  const count = Number(await pc.readContract({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'titleCount' }));
+  const count = Number(await pc.readContract({ address: CHAIN.titles, abi: titlesAbi, functionName: 'titleCount' }));
   if (count === 0) return [];
   const ids = (await pc.multicall({
     allowFailure: false,
-    contracts: Array.from({ length: count }, (_, i) => ({ address: SEPOLIA.titles, abi: titlesAbi, functionName: 'titleIds', args: [BigInt(i)] }) as const),
+    contracts: Array.from({ length: count }, (_, i) => ({ address: CHAIN.titles, abi: titlesAbi, functionName: 'titleIds', args: [BigInt(i)] }) as const),
   })) as Hex[];
   const rows = await pc.multicall({
     allowFailure: false,
     contracts: ids.flatMap((id) => [
-      { address: SEPOLIA.titles, abi: titlesAbi, functionName: 'getTitle', args: [id] } as const,
-      { address: SEPOLIA.titles, abi: titlesAbi, functionName: 'status', args: [id] } as const,
+      { address: CHAIN.titles, abi: titlesAbi, functionName: 'getTitle', args: [id] } as const,
+      { address: CHAIN.titles, abi: titlesAbi, functionName: 'status', args: [id] } as const,
     ]),
   });
   return ids.map((id, i) => {
@@ -60,7 +60,7 @@ export async function readTitles(env: Env): Promise<Title[]> {
   const chain = await titlesOnChain(env);
   return Promise.all(
     chain.map(async (t) => {
-      const name = `${t.label}.${SEPOLIA.titleParent}`;
+      const name = `${t.label}.${CHAIN.titleParent}`;
       let holder: string | null = null;
       let defences = 0;
       if (t.expiry * 1000 > Date.now()) {
@@ -95,9 +95,9 @@ export async function vacateLapsed(env: Env, now = Date.now()): Promise<Array<{ 
   const out: Array<{ title: string; txHash: Hex }> = [];
   for (const t of due) {
     const [tx] = await sendCalls(env, relayerAccount(env), [
-      { to: SEPOLIA.titles, data: encodeFunctionData({ abi: titlesAbi, functionName: 'vacate', args: [t.id] }), label: `vacate:${t.label}` },
+      { to: CHAIN.titles, data: encodeFunctionData({ abi: titlesAbi, functionName: 'vacate', args: [t.id] }), label: `vacate:${t.label}` },
     ]);
-    if (tx) out.push({ title: `${t.label}.${SEPOLIA.titleParent}`, txHash: tx.hash });
+    if (tx) out.push({ title: `${t.label}.${CHAIN.titleParent}`, txHash: tx.hash });
   }
   return out;
 }

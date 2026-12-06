@@ -177,12 +177,14 @@ export async function verifyAndSettle(payload: PaymentPayload): Promise<Settleme
 
 /**
  * The buyer's whole round trip against a paid URL: ask, read the price, pay, ask again. Returns the data
- * and the settlement, or throws with the reason. `fetcher` lets the Worker call its own route directly.
+ * and the settlement, or throws with the reason. `fetcher` lets the Worker call its own route directly; `build`
+ * signs the payment (tests pass a stand-in: the Node build of @hashgraph/sdk is too large for the workerd test pool).
  */
 export async function buy<T>(
   url: string,
   buyer: Writer,
   fetcher: (req: Request) => Promise<Response> = (req) => fetch(req),
+  build: (buyer: Writer, req: PaymentRequirements) => Promise<string> = buildPayment,
 ): Promise<{ data: T; settlement: Settlement }> {
   const first = await fetcher(new Request(url));
   if (first.status !== 402) throw new Error(`expected 402 Payment Required, got ${first.status}`);
@@ -190,7 +192,7 @@ export async function buy<T>(
   const req = asked?.accepts.find((a) => a.scheme === 'exact' && a.network === X402.network && a.asset === '0.0.0');
   if (!req) throw new Error('the seller asked for no HBAR payment on Hedera testnet');
   if (Number(req.amount) > X402.priceTinybars) throw new Error(`the seller asked ${req.amount} tinybars, more than the ${X402.priceTinybars} the agent will pay`);
-  const transaction = await buildPayment(buyer, req);
+  const transaction = await build(buyer, req);
   const payload: PaymentPayload = { x402Version: 2, resource: asked?.resource, accepted: req, payload: { transaction } };
   const second = await fetcher(new Request(url, { headers: { 'PAYMENT-SIGNATURE': b64json(payload) } }));
   const settlement = decodeHeader<Settlement>(second.headers.get('PAYMENT-RESPONSE')) ?? { success: false };

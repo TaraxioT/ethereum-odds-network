@@ -10,8 +10,10 @@ export default defineConfig({
   outputDir: 'videos/out',
   use: {
     baseURL: process.env.BASE_URL ?? 'https://oddsdesk.mathew.workers.dev',
-    viewport: { width: 1280, height: 800 },
-    video: { mode: 'on', size: { width: 1280, height: 800 } },
+    // 1080p: a 1440x810 layout drawn at 4/3 device pixels, so the frame is 1920x1080 and the three columns fill it.
+    viewport: { width: 1440, height: 810 },
+    deviceScaleFactor: 4 / 3,
+    video: { mode: 'on', size: { width: 1920, height: 1080 } },
     launchOptions: { slowMo: 120 },
     colorScheme: 'dark',
   },

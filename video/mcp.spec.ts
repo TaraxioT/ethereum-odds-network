@@ -3,25 +3,43 @@
 // Run: pnpm video mcp
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
-import { beat, caption, card, glide } from './demo';
+import { beat, caption, card, mark, spot, stamp, txOf } from './demo';
 
 const LIVE = 'https://oddsdesk.mathew.workers.dev';
 const SESSION = fileURLToPath(new URL('./assets/mcp-session.html', import.meta.url));
 const BET = process.env.MCP_BET ?? 'b-1000043';
 
-test('mcp', async ({ page }) => {
+test('mcp', async ({ page, context }) => {
+  mark('16', true);
+  // Load the live bet page in a second tab while the session replays: the browser cache is shared, so the cut
+  // to it is not a blank screen. (The second tab records its own file, which the join script ignores.)
+  const warm = (async () => {
+    const tab = await context.newPage();
+    await tab.goto(`${LIVE}/bet/${BET}?pace=video`);
+    await tab.locator('.bet-page').first().waitFor({ timeout: 30_000 });
+    await tab.close();
+  })().catch(() => undefined);
   await page.goto(`file://${SESSION}`);
   await expect(page.locator('body[data-done="1"]')).toBeAttached({ timeout: 60_000 });
-  await beat(page, 3500);
+  await spot(page, page.locator('.final').last(), { label: '<b>A real Claude session</b>On its owner\'s own subscription', hold: 3200, side: 'below' });
 
+  await warm;
+  mark('17');
   await page.goto(`${LIVE}/bet/${BET}?pace=video`);
   await expect(page.locator('.bet-page[data-state="live"], .bet-page[data-state="settled"], .bet-page[data-state="won"]').first()).toBeVisible({ timeout: 30_000 });
-  await beat(page, 800);
-  await caption(page, 'The same bet, live on Sepolia', 'agent.priya.oddsdesk.eth took the desk\'s offer over MCP. It shows up for people on the board like any other bet, and settles the same way.');
-  await beat(page, 4500);
-  await glide(page, 600);
-  await beat(page, 2500);
+  await beat(page, 600);
+  await caption(page, 'The same bet, live on Sepolia', 'agent.priya.oddsdesk.eth took the desk\'s offer over MCP. It settles like any other bet.');
+  await beat(page, 2200);
+  const settlement = page.locator('.settlement');
+  if (await settlement.count()) {
+    const record = settlement.locator('.settle-record').first();
+    await spot(page, record, { label: '<b>odds-record</b>Written on its ENS name at settlement', hold: 2600, keep: true });
+    await stamp(page, record, await txOf(settlement.locator('[data-action="open-tx"]')), { title: 'On chain', line: 'Ethereum Sepolia', hold: 2600 });
+  } else {
+    await beat(page, 3000);
+  }
 
+  mark('18');
   await caption(page, '');
-  await card(page, 'Ethereum Odds Desk', 'Odds as a service for people and AI agents.<br>ENS for identity and records. Uniswap to pay and be paid in any token.<br><span style="color:#29f0ff">oddsdesk.mathew.workers.dev</span>', 5500);
+  await card(page, 'Ethereum Odds Desk', 'Odds as a service for people and AI agents.<br>ENS for identity and records. Uniswap to be paid in the token you choose.<br><span style="color:#29f0ff">oddsdesk.mathew.workers.dev</span>', 5500);
 });

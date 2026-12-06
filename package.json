@@ -18,6 +18,7 @@
     "e2e": "playwright test",
     "gen:abis": "cd contracts && forge build && cd .. && npx tsx scripts/gen/abis.ts",
     "video": "playwright test -c playwright.video.config.ts",
+    "video:join": "scripts/video-join.sh",
     "uniswap:demo": "npx tsx scripts/uniswap-demo.ts",
     "hedera:deploy": "forge build --root contracts && tsx scripts/hedera/deploy.ts",
     "hedera:smoke": "tsx scripts/hedera/smoke.ts",

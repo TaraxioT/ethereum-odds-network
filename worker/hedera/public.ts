@@ -170,7 +170,7 @@ export async function hederaBet(s: BookSnapshot, id: number) {
     deadline: Number(onchain.deadline),
   };
   if (!known) {
-    return { summary: `Bet ${id}: ${status}, ${moneyLine(onchain.takerStake, onchain.offererStake)} for the taker. It is not between our agents, so only the contract's view is shown.`, contract };
+    return { summary: `Bet ${id}: ${status}, ${moneyLine(onchain.takerStake, onchain.offererStake)} for the taker. It is not on the agents' log (yet), so only the contract's view is shown.`, contract };
   }
   const view = publicBet(known);
   return {

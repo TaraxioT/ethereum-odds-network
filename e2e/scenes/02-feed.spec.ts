@@ -52,7 +52,7 @@ test('browse the odds', async ({ page }) => {
   await expect(page.locator('.home-pinned .card[data-variant="live"]')).toHaveCount(2);
   const result = page.locator('.card[data-variant="result"][data-id="b-2004"]');
   await expect(result.locator('.ens-diff[data-ens-key="odds-record"]')).toContainText(/\d+ won, \d+ lost → \d+ won, \d+ lost/); // fixture records move with the clock
-  await expect(result.locator('.ens-diff[data-ens-key="marked-by"]')).toContainText(/Written on (agent|maya)'s ENS name: beaten by (maya|agent)/); // the winner depends on the fixture clock
+  await expect(result.locator('.ens-diff[data-ens-key="marked-by"]')).toContainText(/Written on (Desk agent|maya)'s ENS name: beaten by (maya|Desk agent)/); // the winner depends on the fixture clock
 
   // No agent thoughts, follows or mentions on home.
   await expect(page.locator('[data-type="thought"], .post')).toHaveCount(0);

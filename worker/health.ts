@@ -1,7 +1,7 @@
 // GET /api/health: what is deployed and whether its dependencies answer.
 // Never throws: every probe has a ~3 s timeout and reports null/false on failure.
 
-import { deployment } from '../core/deployment';
+import { BOOK_VERSION, CONTRACTS_DEPLOYED, deployment } from '../core/deployment';
 import { fetchWithTimeout } from './http';
 
 import { DEFAULT_RPC, chainRpc } from './rpc';
@@ -19,7 +19,11 @@ export interface Health {
   chainId: number;
   contracts: Record<string, string>;
   ensParent: string | null;
-  /** Latest Sepolia block number from the RPC, or null if it did not answer. */
+  /** OddsBook version on this network: 2 (Sepolia, on-chain offers) or 3 (mainnet, signed offers; D92). */
+  bookVersion: 2 | 3;
+  /** False until the contract addresses are in the deployment file (mainnet before its deploy). */
+  contractsDeployed: boolean;
+  /** Latest block number from this network's RPC from the RPC, or null if it did not answer. */
   rpcBlock: number | null;
   /** True if Pyth Hermes answered 200 for the ETH/USD latest price. */
   hermes: boolean;
@@ -71,6 +75,8 @@ export async function health(env: Env): Promise<Health> {
     chainId: Number(env.CHAIN_ID),
     contracts: deployment.contracts as Record<string, string>,
     ensParent: (deployment.ensParent as { name: string } | null)?.name ?? null,
+    bookVersion: BOOK_VERSION,
+    contractsDeployed: CONTRACTS_DEPLOYED,
     rpcBlock,
     hermes,
   };

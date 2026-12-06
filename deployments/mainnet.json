@@ -1,6 +1,6 @@
 {
   "chainId": 1,
-  "status": "not deployed: contract addresses are filled in after contracts/script/mainnet/DeployMainnet.s.sol and the ENS setup run (docs/plans/08-mainnet.md)",
+  "status": "not deployed: contract addresses are filled in after contracts/script/mainnet/DeployMainnet.s.sol and the ENS setup run (docs/plans/11-mainnet.md)",
   "ensParent": {
     "name": "oddsdesk.eth",
     "registry": "0xf83A8BaE4935e4545ce835c26aDFaA52Daf1922D",

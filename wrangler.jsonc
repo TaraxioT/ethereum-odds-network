@@ -58,7 +58,7 @@
     // (a separate Worker script, so none of its state is shared). Build it with `CLOUDFLARE_ENV=mainnet pnpm build`
     // (the build then reads deployments/mainnet.json) and deploy with `pnpm deploy:mainnet`. Secrets are set per
     // Worker: `wrangler secret put <NAME> --env mainnet` (MAINNET_RPC_URL instead of SEPOLIA_RPC_URL).
-    // Not deployed yet: see docs/plans/08-mainnet.md.
+    // Not deployed yet: see docs/plans/11-mainnet.md.
     "mainnet": {
       "name": "oddsdesk-mainnet",
       // Create before the first deploy: `wrangler kv namespace create OAUTH_KV --env mainnet`, then put its id here.

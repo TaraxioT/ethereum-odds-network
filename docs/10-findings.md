@@ -270,3 +270,12 @@ The only route is a new resolver for every name (the relayer still holds `ROLE_S
 - The hook's writes sit inside `try/catch`, so a wallet's gas estimate can come out too low and silently skip a record (the same trap as the D63 fact). The relayer's sends for the migration, the taker backfill and `sync` carry a gas floor (`minGas` in `worker/live/tx.ts`).
 - `Cups.linkName` can be called once per account, so cup names can't be moved to a new hook; Cups keeps reading names from the old hook, which keeps its links. New names are linked on both hooks (`worker/names/issue.ts`).
 - A name's wallet policy (Privy) pins the wallet to its own resolver, so the migration updates the stored resolver first and the policy second; a department revived later from an old row would need one more `migrate-resolvers` call for its name.
+
+## Mainnet, read from the chain (6 December 2026)
+
+- **`oddsdesk.eth` is held on ENSv2 by the `ENS_HOLDER_KEY` wallet** (`0xb47C…50fE`, an EIP-7702 delegated account), expiry 6 December 2027, with `SET_SUBREGISTRY` and `SET_RESOLVER` on the name. Its resolver `0xDB0a…8Cac` is set and the holder has every role on it; it has no records. **No subregistry is set**, so subnames can't exist yet. `cast resolve-name` reports "no resolver" because it reads the old ENS registry.
+- ENSv2 mainnet contracts from `docs/research/ethereum-stack.md` all have bytecode; the Universal Resolver answers `isENSv2() = true` with root `0x2553…a91e`, and the root's `eth` subregistry is the ETHRegistry `0xf60a…85e2`.
+- **Pyth on mainnet (`0x4305…69C6`) charges 0 per update**, so mainnet sources need no ETH float.
+- ERC-8004's registries are at their usual addresses on mainnet (`0x8004A169…a432`, `0x8004BAa1…9b63`); Uniswap's Universal Router 2.0 (`0x66a9…A8Af`) has code. UNVERIFIED: that the Trading API targets only that router on mainnet.
+- **Dry runs** (plan 11): contracts 8,957,491 gas (0.0037 ETH at 0.41 gwei; the deployer holds 0.0035 ETH); ENS setup 670,196 gas; one desk-tree name about 1.2M relayer gas.
+

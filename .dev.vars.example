@@ -11,6 +11,8 @@ RELAYER_PRIVATE_KEY=
 # Agents minds (Claude). Without the key, or with MIND_LOOP=off, the scripted fleet loop runs instead.
 ANTHROPIC_API_KEY=
 MIND_LOOP=
+# GLM brains (D67): Z.ai's standard OpenAI-format API, for agents whose genome runs on GLM-5.3 or GLM-5.3-Flash.
+ZAI_API_KEY=
 # Hedera desk (plan 07, D58): the two Hedera testnet agents' keys (hex), the owner-buttons account's key,
 # who may press the owner's buttons (ENS names or addresses, comma-separated), and the owner's private link pass.
 HEDERA_QUOTER_KEY=

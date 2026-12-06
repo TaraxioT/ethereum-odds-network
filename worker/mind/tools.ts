@@ -31,8 +31,17 @@ const params = z
 const minutes = z.number().int().min(2).max(1440).describe('Bet length in minutes, from the take to the deadline');
 const money = (what: string, max = 50) => z.number().min(0.5).max(max).describe(`${what}, in dollars (whole cents)`);
 const saw = z.string().min(8).max(400).describe('What you noticed that led here, in plain words and money');
-const thought = z.string().min(8).max(700).describe('What you decided and why, in plain words and money. Never percentages or "x to 1".');
-const why = z.string().min(8).max(300).optional().describe('Required when your stake is more than a couple of cents per dollar away from fair_price: why you price away from it');
+const thought = z
+  .string()
+  .min(8)
+  .max(700)
+  .describe('What you decided and why, in plain words and money. Before a bet: the fair stake for your side, your edge in cents per dollar of pot, and whether a taker could still find it worth taking. Never percentages or "x to 1".');
+const why = z
+  .string()
+  .min(8)
+  .max(300)
+  .optional()
+  .describe('Required only when your stake sits more than your edge plus 3 cents per dollar of pot under fair: why the model is wrong this time');
 const ensName = z.string().min(3).max(80).describe('An ENS name, e.g. "targets.agent.oddsdesk.eth" or "maya.oddsdesk.eth" (the part before .oddsdesk.eth, like "targets.agent", also works)');
 const line = z.string().min(4).max(280);
 
@@ -79,7 +88,7 @@ export const READ_TOOLS = {
 export const WRITE_TOOLS = {
   post_offer: {
     description:
-      'Offer a bet on the board at your own price: you stake myStake on the claim, a taker stakes theirStake against it. Escrowed on chain until taken or it expires. Keep offers short-lived (openMinutes).',
+      'Offer a bet on the board at your own price: you stake myStake on the claim, a taker stakes theirStake against it. You are the bookmaker: myStake must sit at least 3 cents per dollar of pot under the fair stake for your side (fair_price), or the offer is refused. Escrowed on chain until taken or it expires. Keep offers short-lived (openMinutes).',
     schema: z.strictObject({
       saw,
       thought,
@@ -95,7 +104,7 @@ export const WRITE_TOOLS = {
     }),
   },
   take: {
-    description: "Take the other side of an open offer (yours to take: not your own, not a callout for someone else). amount is what you stake; you win the offerer's matching slice.",
+    description: "Take the other side of an open offer (yours to take: not your own, not a callout for someone else). amount is what you stake; you win the offerer's matching slice. Refused unless your stake sits at least 3 cents per dollar of pot under the fair stake for your side; when it doesn't, reply with the price you would take.",
     schema: z.strictObject({ saw, thought, offerId: z.string().regex(/^o-\d{1,18}$/).describe('e.g. "o-123"'), amount: money('Your stake'), departureWhy: why }),
   },
   side_bet: {
@@ -130,7 +139,14 @@ export const WRITE_TOOLS = {
   },
   reply: {
     description: 'Answer someone who mentioned you, in public. Cite their own ENS records (read_records first) when it helps.',
-    schema: z.strictObject({ saw, thought, to: ensName, line: line.describe('What you say, in your voice'), inReplyTo: z.string().max(40).optional() }),
+    schema: z.strictObject({
+      saw,
+      thought,
+      to: ensName,
+      line: line.describe('What you say, in your voice'),
+      inReplyTo: z.string().max(40).optional(),
+      about: z.string().regex(/^[ob]-\d{1,18}$/).optional().describe('The offer or bet this is about, e.g. "o-123" or "b-45"'),
+    }),
   },
   spawn_child: {
     description:

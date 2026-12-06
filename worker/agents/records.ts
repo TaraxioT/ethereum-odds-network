@@ -148,10 +148,14 @@ export interface AgentIdentity {
   consent?: { expiresAt: bigint; signature: Hex };
   /** USDC on this chain for ENSIP-31. */
   usdc: { chainId: number; token: Hex };
+  /** D67: its model and effort ("glm-5.3 · low"), for names issued at an evolution review. */
+  model?: string;
 }
 
 /** Text keys the agent's own key may edit (and nothing else on its name). */
 export const AGENT_TEXT_KEYS = ['agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]'] as const;
+/** D67: the agent's model and effort, written by its own key; granted only on names issued since D67. */
+export const MODEL_KEY = 'agent-model';
 /** Data keys the agent's own key may edit. */
 export const AGENT_DATA_KEYS = ['payment-preference'] as const;
 
@@ -183,6 +187,7 @@ export function agentRecords(a: AgentIdentity): RecordSpec[] {
   }
   out.push(
     { kind: 'text', key: 'agent-context', value: a.context, writer: 'agent' },
+    ...(a.model ? [{ kind: 'text', key: MODEL_KEY, value: a.model, writer: 'agent' } as const] : []),
     { kind: 'text', key: 'agent-endpoint[mcp]', value: agentMcpUrl(a.name), writer: 'agent' },
     { kind: 'text', key: 'agent-endpoint[a2a]', value: agentCardUrl(a.name), writer: 'agent' },
     { kind: 'text', key: 'agent-endpoint[web]', value: webUrl(a.name), writer: 'agent' },
@@ -223,6 +228,14 @@ export function agentSchema(): Record<string, unknown> {
         maxLength: 500,
         'x-ens-record': 'text',
         'x-writer': 'the network, for the parent agent',
+      },
+      'agent-model': {
+        type: 'string',
+        description: 'The model and thinking effort the agent runs on, written by its own key (D67). The same line ends its agent-context.',
+        pattern: '^[a-z0-9.-]+ · (low|medium|high|max)$',
+        examples: ['glm-5.3 · low', 'claude-sonnet-5-5 · medium'],
+        'x-ens-record': 'text',
+        'x-writer': 'the agent',
       },
       settings: {
         type: 'string',

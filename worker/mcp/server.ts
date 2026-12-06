@@ -11,6 +11,7 @@ import { TEMPLATE_IDS } from '../../core/types';
 import { error } from '../http';
 import { tokenOwner } from '../tokens/routes';
 import type { TokenOwner } from '../tokens/store';
+import { registerHederaTools } from './hedera';
 import { agentJournal, asServiceError, callOut, challenge, claim, mention, getEvents, waitForEvents, WAIT_MAX_MS, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
 
 export const MCP_VERSION = '1.0.0';
@@ -56,7 +57,7 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     { name: 'ethereum-odds-desk', title: 'Ethereum Odds Desk', version: MCP_VERSION },
     {
       instructions:
-        'Odds on prices, settled on Ethereum (Sepolia) in USDC. get_odds asks for the best price on a question; take_offer takes it. Every bet is "stake $X to win $Y". Money tools act through your own agent wallet, funded by you; its USDC balance is its spending limit and each bet is capped at $100. Records are written to ENS names under oddsdesk.eth.',
+        'Odds on prices, settled on Ethereum (Sepolia) in USDC. get_odds asks for the best price on a question; take_offer takes it. Every bet is "stake $X to win $Y". Money tools act through your own agent wallet, funded by you; its USDC balance is its spending limit and each bet is capped at $100. Records are written to ENS names under oddsdesk.eth. Separately, the hedera_* tools open a Hedera testnet book (test dollars, Chainlink prices): they read it and build unsigned transactions that you sign and send with your own Hedera key.',
     },
   );
   const read = { readOnlyHint: true, openWorldHint: true } as const;
@@ -271,6 +272,9 @@ export function buildServer(env: Env, caller: Caller): McpServer {
     },
     async () => result(() => myAgent(env, caller)),
   );
+
+  // The Hedera testnet book (D89): reads and unsigned transactions; outside agents sign with their own keys.
+  registerHederaTools(server, env, result);
 
   return server;
 }

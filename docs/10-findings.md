@@ -270,3 +270,11 @@ The only route is a new resolver for every name (the relayer still holds `ROLE_S
 - The hook's writes sit inside `try/catch`, so a wallet's gas estimate can come out too low and silently skip a record (the same trap as the D63 fact). The relayer's sends for the migration, the taker backfill and `sync` carry a gas floor (`minGas` in `worker/live/tx.ts`).
 - `Cups.linkName` can be called once per account, so cup names can't be moved to a new hook; Cups keeps reading names from the old hook, which keeps its links. New names are linked on both hooks (`worker/names/issue.ts`).
 - A name's wallet policy (Privy) pins the wallet to its own resolver, so the migration updates the stored resolver first and the policy second; a department revived later from an old row would need one more `migrate-resolvers` call for its name.
+
+## HIP-1215 on Hedera testnet: who pays a schedule (measured 6 December 2026, D90)
+
+The research notes assumed the scheduling contract pays a schedule from its own HBAR. Measured with `ScheduledSettler` (`0xb088ff73…8042`) arming bet 67 at 15:48 UTC ([transaction](https://hashscan.io/testnet/transaction/0xc8a65900554fb74246b18b3df94f401c41aed804377ab6918e5e43279566cfe3)):
+
+- **The creation fee is charged to the caller as gas.** `arm` used **1,486,025 gas** (the relay estimated it correctly; limit 1,888,724) at 1,770 gwei-equivalent per gas, about **2.5 HBAR** from the formula's account (152.05 → 149.54 HBAR). The settler's balance stayed at exactly 50 HBAR.
+- **The schedule's payer is the contract** (`payer_account_id` `0.0.11764752` on [schedule 0.0.11764778](https://testnet.mirrornode.hedera.com/api/v1/schedules/0.0.11764778)), so the scheduled call's own gas (limit 200,000) is charged to the settler when it runs. `wait_for_expiry` is true, and the schedule has an admin key (the contract).
+- **What it changes:** the cost of each armed bet lands on the formula's fuel, not the settler's. The formula arms only while it has 30 HBAR or more, and a 400k fallback gas limit would have failed: the fallback is 1.8M.

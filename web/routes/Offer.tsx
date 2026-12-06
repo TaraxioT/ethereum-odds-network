@@ -20,7 +20,7 @@ import { EnsName } from '../components/EnsName';
 import { IdentityDisc } from '../components/IdentityDisc';
 import { PriceTrail } from '../components/PriceTrail';
 import { TxButton, useTxProgress } from '../components/TxButton';
-import { ApiError, useLive } from '../lib/api';
+import { ApiError, useLive, useChainWait } from '../lib/api';
 import { remaining, takeQuote } from '../lib/bets';
 import { circuitColor, rememberKinds } from '../lib/circuit';
 import { usePrices } from '../lib/prices';
@@ -32,6 +32,7 @@ import { swapWords } from '../live/pay';
 export function OfferPage() {
   const { id = '' } = useParams();
   const res = useLive<OfferResponse>(`/api/offers/${encodeURIComponent(id)}`, 10_000);
+  const waitingForChain = useChainWait(res);
   const now = useNow();
   const { me } = useSession();
   const actions = useActions();
@@ -60,6 +61,20 @@ export function OfferPage() {
           <i />
         </div>
         <p className="loading">Loading the offer…</p>
+      </article>
+    );
+  }
+  if (waitingForChain) {
+    return (
+      <article className="offer-page" data-state="waiting" aria-busy="true">
+        <div className="card offer-skel" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <p className="loading" role="status">
+          Waiting for the chain: this offer is on its way into a block. It opens here as soon as it is read.
+        </p>
       </article>
     );
   }

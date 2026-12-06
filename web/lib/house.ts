@@ -89,6 +89,8 @@ export function identityVar(name: string, kind?: PartyKind, other = 'var(--ink)'
   if (tone === 'desk') return '#ffffff';
   if (tone === 'department') return `var(--${houseOf(name, null, kind).department})`;
   if (tone === 'agent') return 'var(--ink-2)';
+  // An unnamed person (shown by a short address) is never the viewer's cyan: only a real ENS name can be "you".
+  if (!name.endsWith('.eth')) return other;
   return `var(${viewerProp(personOf(name))}, ${other})`;
 }
 

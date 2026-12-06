@@ -29,7 +29,7 @@ import { SidePool } from '../components/SidePool';
 import { Reactions, ShareToX, shareText } from '../components/Social';
 import type { TxHandle } from '../components/TxButton';
 import { oddsRecordText } from '../components/Wire';
-import { ApiError, getJson, useLive } from '../lib/api';
+import { ApiError, getJson, useChainWait, useLive } from '../lib/api';
 import { betState, usdUnits } from '../lib/bets';
 import { pairColors, rememberKinds } from '../lib/circuit';
 import { subscribe } from '../lib/live';
@@ -110,6 +110,7 @@ export function BetPage() {
   const location = useLocation();
   const handed = (location.state as { bet?: Bet } | null)?.bet;
   const res = useLive<BetResponse>(`/api/bets/${encodeURIComponent(id)}`, 10_000);
+  const waitingForChain = useChainWait(res);
   const now = useNow();
   const { me } = useSession();
   const actions = useActions();
@@ -192,6 +193,20 @@ export function BetPage() {
   const series = usePrices(feeds, from, bet ? bet.deadline : null);
 
   if (!bet) {
+    if (waitingForChain) {
+      return (
+        <article className="bet-page arena" data-state="waiting" aria-busy="true">
+          <div className="arena-skel" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </div>
+          <p className="loading" role="status">
+            Waiting for the chain: this bet is on its way into a block. It opens here as soon as it is read.
+          </p>
+        </article>
+      );
+    }
     if (res.state === 'error') {
       return (
         <section className="arena-missing" data-state="error">
@@ -289,12 +304,17 @@ export function BetPage() {
         <p className="arena-meta">
           {templateName(bet.offer.template)} on {feeds.map(assetLabel).join(' and ')}, priced by Pyth.
         </p>
-        {!ready && res.state !== 'error' && (
+        {!ready && res.state !== 'error' && !waitingForChain && (
           <p className="arena-loading" data-state="loading" role="status">
             Bet is live. Loading the side bets…
           </p>
         )}
-        {!ready && res.state === 'error' && (
+        {!ready && waitingForChain && (
+          <p className="arena-loading" data-state="waiting" role="status">
+            Bet is live. Waiting for the chain to index it before the side bets open here…
+          </p>
+        )}
+        {!ready && res.state === 'error' && !waitingForChain && (
           <p className="arena-loading" data-state="error" role="status">
             Couldn't load this bet ({res.message}). What you see may be out of date.{' '}
             <button type="button" className="link-button" data-action="retry" aria-label="Try loading this bet again" onClick={res.reload}>

@@ -1858,6 +1858,9 @@ export class Agents extends DurableObject<Env> {
       const g = JSON.parse(e.genome) as Genome;
       const want = modelValue(g);
       if (this.meta(`ctxmodel:${r.label}`) === want) continue;
+      // A failed write waits 10 minutes before the next try (a missing role must not resend every tick).
+      if (now() - Number(this.meta(`ctxmodel-try:${r.label}`) ?? 0) < 10 * 60_000) continue;
+      this.setMeta(`ctxmodel-try:${r.label}`, String(now()));
       try {
         const name = fullName(r.label);
         const reg = await registryState(this.env, r.label);

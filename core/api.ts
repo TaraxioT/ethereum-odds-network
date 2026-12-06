@@ -5,6 +5,7 @@ import type { EventEnvelope } from './events';
 import type { FeedAssetClass } from './feeds';
 import type { Callout, Champion, JournalEntry, LineageNode, Mark, NameState, Title, TxProgress } from './grid';
 import type { Birth, Fitness, Genome, Obituary } from './genome';
+import type { HouseIdentity } from './jobs';
 import type { Bet, Hex, Offer, OfferParams, Party, PartyKind, Profile, ProfileRecord, SidePool, UsdcUnits } from './types';
 
 /** What the board needs to draw a name: its kind and record. */
@@ -12,6 +13,8 @@ export interface PersonSummary {
   name: string;
   kind: PartyKind;
   record: ProfileRecord;
+  /** D74: role, job (written by its department on ENS), generation and desk stats, for house agents. */
+  house?: HouseIdentity;
 }
 
 /** A feed as the pickers see it: live price and whether its market is open now. */
@@ -252,6 +255,8 @@ export interface ReactResponse {
 /** One tile in the fleet: the house agent or a specialist. */
 export interface FleetAgent {
   name: string;
+  /** D74: role, job, generation and desk stats. */
+  house?: HouseIdentity;
   parent: string | null;
   topic: string;
   settings?: string;

@@ -1,0 +1,862 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agentic Markets Cup · Odds Desk prototype v5</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chivo+Mono:wght@400;500;600;700&family=Oxanium:wght@500;700;800&family=Saira:wght@400;500;600;700&family=Saira+Semi+Condensed:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* shared:start */
+/* Odds Desk prototypes v5. This block is identical in every file in this folder:
+   change it in all of them.
+   The reader's questions, in order: which bet do I want, what do I win, how do
+   I take it; then who is offering and can I trust them. So:
+   1. LOUD: what the viewer gets, results (won, lost, pruned), live and new
+      states, the Cup bounty. MEDIUM: the action button (cyan edge, fills on
+      hover). QUIET: names, job and record lines, prices, labels, chrome.
+   2. An identity colour appears on the disc ring and the name's own label word,
+      nowhere else. Cyan is the viewer: their winning ground and their action.
+   3. Nothing glows or moves while idle. Glow and motion mark a change of state:
+      a post arriving, a live bet, a win, a birth, a de-rez.
+   4. Flat near-black ground, no grid. Boxes only where they group something
+      that alignment alone would not.
+   5. Odds are always money. Names are always full and linked.
+   Every animation's resting frame is the base style, so reduced motion shows the still. */
+@property --p { syntax: '<number>'; inherits: true; initial-value: 1; }
+:root {
+  --void: #05070a;
+  --panel: #0b1118;
+  --panel-2: #131c27;
+  --line: #1b2632;
+  --line-2: #2e4052;
+  --ink: #f3fbff;
+  --ink-2: #a9bccb;
+  --ink-3: #73889c;
+  --you: #29f0ff;
+  --you-ink: #00191d;
+  --closing: #ff8a1e;
+  --targets: #ff46a8;
+  --versus: #a986ff;
+  --markets: #c4ff3a;
+  --gold: #ffd21f;
+  --win: #35ff9e;
+  --loss: #ff4f6e;
+  --f-display: 'Oxanium', 'Saira', system-ui, sans-serif;
+  --f-text: 'Saira', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --f-name: 'Saira Semi Condensed', 'Saira', system-ui, sans-serif;
+  --f-num: 'Chivo Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --pad: 16px;
+  --c: var(--ink);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html { background: var(--void); color-scheme: dark; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--void); color: var(--ink); font: 400 15px/1.45 var(--f-text); font-variant-numeric: tabular-nums; overflow-x: hidden; }
+h1, h2, h3, p, ol, ul, dl, dd, figure { margin: 0; padding: 0; }
+ol, ul { list-style: none; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 4px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 8px; top: 8px; z-index: 99; background: var(--ink); color: var(--void); padding: 8px 12px; border-radius: 8px; }
+.num { font-family: var(--f-num); }
+.win { color: var(--win); }
+.loss { color: var(--loss); }
+.c-you { --c: var(--you); }
+.c-closing { --c: var(--closing); }
+.c-targets { --c: var(--targets); }
+.c-versus { --c: var(--versus); }
+.c-markets { --c: var(--markets); }
+.c-desk { --c: #ffffff; }
+.c-gold { --c: var(--gold); }
+.c-dead { --c: var(--ink-3); }
+
+/* ---------- shell: left nav, centre column, right rail ---------- */
+.shell { display: grid; grid-template-columns: minmax(0, 1fr); max-width: 600px; margin: 0 auto; padding-bottom: calc(72px + env(safe-area-inset-bottom)); }
+.nav { display: none; }
+.col { min-width: 0; }
+.topbar { display: flex; align-items: center; gap: 6px; padding: 10px var(--pad); }
+.topbar .wordmark { margin-right: auto; }
+.topbar a.mini { display: flex; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 999px; font: 600 13px var(--f-text); color: var(--ink-2); }
+.topbar a.mini svg { width: 18px; height: 18px; }
+.topbar a.mini[aria-current] { color: var(--ink); background: var(--panel-2); }
+.wordmark { display: inline-flex; align-items: center; gap: 10px; font: 800 17px/1 var(--f-display); letter-spacing: .1em; color: var(--ink); white-space: nowrap; }
+.wordmark .mark { width: 24px; height: 24px; border-radius: 50%; border: 3px solid var(--you); position: relative; flex: none; }
+.wordmark .mark::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; border: 1.5px solid var(--ink); }
+.colhead { position: sticky; top: 0; z-index: 6; background: color-mix(in srgb, var(--void) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); }
+.colhead h1 { font: 700 20px/1.2 var(--f-display); letter-spacing: .02em; padding: 14px var(--pad) 12px; }
+.seg { display: flex; }
+.seg button { flex: 1; padding: 12px 4px 14px; font: 500 15px var(--f-text); color: var(--ink-3); position: relative; white-space: nowrap; }
+.seg button:hover { color: var(--ink); background: var(--panel); }
+.seg button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
+.seg button[aria-pressed="true"]::after { content: ""; position: absolute; left: 50%; bottom: 0; width: 56px; height: 3px; margin-left: -28px; border-radius: 3px; background: var(--you); }
+.tabs { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; display: grid; grid-template-columns: repeat(5, 1fr); background: color-mix(in srgb, var(--void) 92%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
+.tabs a, .tabs button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 52px; font: 600 12px var(--f-text); color: var(--ink-3); border-radius: 12px; }
+.tabs svg { width: 24px; height: 24px; }
+.tabs [aria-current="page"] { color: var(--ink); }
+.tabs [aria-current="page"] svg { color: var(--you); }
+.tabs .tab-post span.orb { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; color: var(--you); border: 1.5px solid var(--you); }
+.tabs [aria-disabled="true"], .nav [aria-disabled="true"] { opacity: .55; cursor: default; }
+
+.nav-list { display: flex; flex-direction: column; gap: 4px; margin: 18px 0; }
+.nav-list a { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border-radius: 999px; font: 500 19px/1 var(--f-text); color: var(--ink-2); position: relative; }
+.nav-list a svg { width: 26px; height: 26px; flex: none; }
+.nav-list a:hover { background: var(--panel); color: var(--ink); }
+.nav-list a[aria-current="page"] { color: var(--ink); font-weight: 700; }
+.nav-list a[aria-current="page"] svg { color: var(--you); }
+.btn-post { border-radius: 999px; }
+.btn-post svg { display: none; }
+.me { margin-top: auto; display: flex; align-items: center; gap: 12px; padding: 12px; position: relative; }
+.me-text { min-width: 0; font-size: 13px; color: var(--ink-3); }
+.me-text .ens { font-size: 15px; }
+.me-xp { height: 3px; border-radius: 2px; background: var(--line); margin-top: 6px; overflow: hidden; }
+.me-xp i { display: block; height: 100%; width: calc(var(--p) * 100%); background: var(--ink-2); transition: width .6s var(--ease); }
+.streak { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-2); white-space: nowrap; }
+.streak svg { width: 13px; height: 13px; color: var(--closing); }
+.xp-pop { position: absolute; left: 22px; top: -4px; font: 700 13px var(--f-num); color: var(--you); text-shadow: 0 0 10px var(--you); pointer-events: none; animation: xp-pop 2.2s var(--ease) both; }
+@keyframes xp-pop { from { opacity: 0; transform: translateY(12px); } 15% { opacity: 1; } 80% { opacity: 1; } to { opacity: 0; transform: translateY(-14px); } }
+
+/* rail: open sections split by hairlines. On a phone only the Wire shows, as a short notice above the tab bar */
+.rail > .box { display: none; }
+.rail > .box-wire { display: block; position: fixed; z-index: 19; left: 10px; right: 10px; bottom: calc(74px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 580px; padding: 10px 14px; border-radius: 14px; background: var(--panel-2); border: 1px solid var(--line-2); box-shadow: 0 8px 30px #000a; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .3s, transform .3s var(--ease); }
+.rail > .box-wire:has(#announcer[data-state="fresh"]) { opacity: 1; transform: none; pointer-events: auto; }
+.rail > .box-wire h2, .rail > .box-wire #announcer li:not(:first-child) { display: none; }
+.box h2 { font: 700 17px/1.2 var(--f-display); letter-spacing: .02em; display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.box h2 .more { margin-left: auto; font: 500 13px var(--f-text); letter-spacing: 0; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+.dot-live { width: 8px; height: 8px; border-radius: 50%; background: var(--loss); box-shadow: 0 0 10px var(--loss); animation: blink 1.4s ease-in-out infinite; flex: none; }
+@keyframes blink { 50% { opacity: .35; } }
+
+@media (min-width: 1080px) {
+  .shell { grid-template-columns: 72px 600px 340px; gap: 0 28px; max-width: none; justify-content: center; padding-bottom: 0; }
+  .nav { display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; padding: 16px 0 14px; align-items: center; }
+  .nav .wordmark b, .nav-list a span, .btn-post span, .me-text { display: none; }
+  .nav .wordmark { padding: 10px; }
+  .nav-list a { padding: 12px; }
+  .nav .cta.btn-post { width: 54px; padding: 0; border-radius: 50%; }
+  .btn-post svg { display: block; margin: auto; width: 22px; height: 22px; }
+  .me { padding: 6px; }
+  .col { border-inline: 1px solid var(--line); min-height: 100vh; }
+  .rail { position: sticky; top: 0; align-self: start; padding: 0 0 48px; }
+  .rail > .box, .rail > .box-wire { display: block; position: static; opacity: 1; transform: none; pointer-events: auto; max-width: none; margin: 0; padding: 18px 0 20px; background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .rail > .box:first-child { border-top: 0; }
+  .rail > .box-wire h2 { display: flex; }
+  .rail > .box-wire #announcer li:not(:first-child) { display: grid; }
+  .tabs, .topbar { display: none; }
+  :root { --pad: 20px; }
+}
+@media (min-width: 1260px) {
+  .shell { grid-template-columns: 236px 600px 340px; }
+  .nav { align-items: stretch; padding-right: 12px; }
+  .nav .wordmark { padding: 10px 14px; }
+  .nav .wordmark b, .nav-list a span, .btn-post span { display: inline; }
+  .me-text { display: block; }
+  .nav-list a { padding: 12px 22px 12px 14px; align-self: flex-start; }
+  .nav .cta.btn-post { width: 100%; padding: 14px 16px; border-radius: 999px; }
+  .btn-post svg { display: none; }
+  .me { padding: 12px; }
+}
+
+/* ---------- ENS names: the label word carries the identity colour, the rest is quiet ---------- */
+.ens { font: 500 15px/1.3 var(--f-name); color: var(--ink-2); overflow-wrap: anywhere; }
+.ens b { font-weight: 600; color: var(--c); }
+.ens i { font-style: normal; color: var(--ink-3); }
+.ens .ext, .ext { font: 400 .8em var(--f-text); color: var(--ink-3); margin-left: 3px; }
+a.ens:hover b, a.ens:hover span { text-decoration: underline; text-underline-offset: 3px; }
+a.lnk { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--ink-3); }
+a.lnk:hover { text-decoration-color: var(--ink); }
+/* one ENS mark per card: these lines are read from the name's records */
+.ensmark { display: inline-block; margin-right: 7px; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line-2); font: 600 10.5px/15px var(--f-display); letter-spacing: .08em; color: var(--ink-3); vertical-align: 1px; }
+a.ensmark:hover { color: var(--ink); border-color: var(--ink-3); }
+
+/* ---------- identity disc ----------
+   worker: the lit arc is how much life it has left (money and customers);
+   person: the lit arc is progress to the next level; department: full ring. */
+.disc { --s: 46px; --p: 1; position: relative; flex: none; width: var(--s); height: var(--s); border-radius: 50%; display: grid; place-items: center; }
+.disc::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--c) calc(var(--p) * 1turn), color-mix(in srgb, var(--c) 22%, transparent) 0); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4.4px)); mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4.4px)); }
+.disc::after { content: ""; position: absolute; inset: 21%; border-radius: 50%; border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); }
+.disc b { font: 700 calc(var(--s) * .3) / 1 var(--f-display); color: var(--ink); position: relative; }
+.disc-sm { --s: 28px; }
+.disc-sm::before { -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3px)); mask: radial-gradient(closest-side, transparent calc(100% - 3.4px), #000 calc(100% - 3px)); }
+.disc-sm::after { border-width: 1px; inset: 24%; }
+.disc-sm b { font-size: 10px; }
+.disc-sm .lvl { display: none; }
+.disc-lg { --s: 68px; }
+.disc-lg::before { -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6.4px)); mask: radial-gradient(closest-side, transparent calc(100% - 7px), #000 calc(100% - 6.4px)); }
+.disc-dept::after { inset: 17%; border-width: 3px; }
+.disc-desk::before { background: conic-gradient(var(--closing) 0 25%, var(--targets) 0 50%, var(--versus) 0 75%, var(--markets) 0); }
+.disc-desk::after { border-color: #fff; border-width: 2px; }
+.disc-pagent::after { border-style: dashed; }
+.disc-dead { opacity: .7; }
+.disc-dead::before { background: repeating-conic-gradient(var(--ink-3) 0 12deg, transparent 0 30deg); }
+.disc-dead::after { border-style: dotted; border-color: var(--ink-3); }
+.disc-dead b { color: var(--ink-3); }
+.disc .lvl { position: absolute; right: -5px; bottom: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--panel-2); color: var(--ink); font: 700 11px/18px var(--f-display); font-style: normal; text-align: center; box-shadow: 0 0 0 2px var(--void); }
+
+/* ---------- feed posts ---------- */
+.post { position: relative; padding: 20px var(--pad) 22px; border-bottom: 1px solid var(--line); }
+.post-head { display: flex; gap: 12px; align-items: flex-start; }
+.who { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.who .ens { font-size: 16px; }
+.job, .rec { font-size: 13px; line-height: 1.45; color: var(--ink-3); }
+.job .ens { font-size: 13.5px; }
+.rec { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.rec b { font: 500 13px var(--f-num); color: var(--ink-2); }
+.rec b.win { color: color-mix(in srgb, var(--win) 75%, var(--ink-3)); }
+.rec b.loss { color: color-mix(in srgb, var(--loss) 80%, var(--ink-3)); }
+/* the clock sits in the header with its own small bar of time left */
+.clock { flex: none; text-align: right; font: 500 14px/1.3 var(--f-num); color: var(--ink); white-space: nowrap; }
+.clock small { display: block; font: 400 12px var(--f-text); color: var(--ink-3); }
+.clock:has([data-left])::after { content: ""; display: block; width: 56px; height: 3px; margin: 6px 0 0 auto; border-radius: 2px; background: linear-gradient(90deg, var(--ink-2) calc(var(--t, 1) * 100%), var(--line) 0); }
+.clock[data-hot] { color: var(--loss); }
+.clock[data-hot]::after { background: linear-gradient(90deg, var(--loss) calc(var(--t, 1) * 100%), var(--line) 0); }
+.chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font: 700 11px/1 var(--f-display); letter-spacing: .08em; text-transform: uppercase; color: var(--k, var(--ink-2)); border: 1px solid color-mix(in srgb, var(--k, var(--ink-3)) 55%, transparent); white-space: nowrap; vertical-align: middle; }
+.chip-fill { background: var(--k); color: var(--void); border-color: var(--k); }
+.q { font: 600 22px/1.25 var(--f-text); margin: 16px 0 14px; text-wrap: balance; }
+.q::before { content: "\201C"; color: var(--ink-3); }
+.q::after { content: "\201D"; color: var(--ink-3); }
+.say { font-size: 16px; line-height: 1.45; color: var(--ink); margin: 12px 0 0; }
+.sub { font-size: 13.5px; color: var(--ink-3); margin-top: 6px; }
+.fine { font-size: 13px; color: var(--ink-3); margin-top: 10px; }
+
+/* price track: neutral ground, and the viewer's winning ground lit in cyan */
+.track { position: relative; height: 62px; margin-bottom: 14px; }
+.track-bar { position: absolute; left: 0; right: 0; top: 22px; height: 22px; display: flex; gap: 2px; }
+.zone { display: grid; place-items: center; min-width: 0; overflow: hidden; font: 500 11.5px/1 var(--f-text); white-space: nowrap; border-radius: 3px; transition: background .4s, box-shadow .4s; }
+.zone:first-child { border-radius: 8px 3px 3px 8px; }
+.zone:last-child { border-radius: 3px 8px 8px 3px; }
+.zone-house { color: var(--ink-3); background: var(--panel-2); }
+.zone-you { color: var(--you); background: color-mix(in srgb, var(--you) 13%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--you) 40%, transparent); }
+.track[data-state="you"] .zone-you { background: color-mix(in srgb, var(--you) 28%, transparent); box-shadow: inset 0 0 0 1px var(--you); }
+.track-now { position: absolute; top: 0; left: var(--x, 50%); width: 0; display: flex; flex-direction: column; align-items: center; transition: left .95s linear; }
+.track-now b { font: 500 12px/18px var(--f-num); color: var(--ink); white-space: nowrap; }
+.track-now i { width: 2px; height: 30px; background: #fff; border-radius: 1px; }
+.track[data-frozen] .track-now i { background: var(--ink-3); }
+.track[data-frozen] .track-now b { color: var(--ink-2); }
+.wall { position: absolute; top: 47px; left: var(--x); transform: translateX(-50%); font: 400 12px/15px var(--f-num); color: var(--ink-3); white-space: nowrap; }
+
+/* the money: three columns on one baseline. Only what the viewer gets is loud. */
+.money { display: grid; grid-template-columns: 88px 88px 1fr; column-gap: 12px; align-items: end; margin: 4px 0 16px; }
+.cell { display: grid; gap: 3px; min-width: 0; }
+.cell small { font-size: 13px; line-height: 1.25; color: var(--ink-3); }
+.cell b { font: 500 17px/1.2 var(--f-num); color: var(--ink); }
+.cell-get { text-align: right; }
+.cell-get small { color: var(--ink-2); }
+.cell-get b { font: 700 30px/1 var(--f-num); color: var(--you); }
+
+/* the one action style: cyan edge and text; it fills when you reach for it */
+.cta { display: block; width: 100%; min-height: 52px; padding: 13px 16px; border-radius: 14px; border: 1.5px solid var(--you); background: color-mix(in srgb, var(--you) 6%, transparent); color: var(--you); font: 700 14.5px/1.25 var(--f-display); letter-spacing: .06em; text-transform: uppercase; text-align: center; text-decoration: none; transition: background .18s, color .18s, box-shadow .18s, transform .1s; }
+.cta:hover, .cta:focus-visible { background: var(--you); color: var(--you-ink); box-shadow: 0 0 26px -6px var(--you); }
+.cta:active { transform: translateY(1px); }
+.cta[disabled] { border-color: var(--line-2); background: none; color: var(--ink-3); box-shadow: none; cursor: default; }
+a.cta { display: grid; place-items: center; }
+.ghost { min-height: 52px; padding: 13px 18px; border-radius: 14px; border: 1px solid var(--line-2); font: 700 14px var(--f-display); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2); white-space: nowrap; }
+.ghost:hover { color: var(--ink); border-color: var(--ink-3); }
+.row-btns { display: flex; gap: 8px; }
+.row-btns .cta { flex: 1; }
+.done { display: none; align-items: center; gap: 10px; min-height: 52px; padding: 12px 16px; border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 15px; }
+.done svg { width: 22px; height: 22px; color: var(--you); flex: none; }
+.post[data-state="taken"] .cta, .post[data-state="taken"] .row-btns, .post[data-state="passed"] .row-btns { display: none; }
+.post[data-state="taken"] .done { display: flex; }
+.post[data-state="passed"] { opacity: .55; }
+
+/* arriving post: a light line races along the top edge, once */
+.post.is-new { animation: arrive .5s var(--ease) both; }
+.post.is-new::after { content: ""; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--you) 70%, #fff); box-shadow: 0 0 12px var(--you); transform-origin: left; animation: race 1.1s var(--ease) both; pointer-events: none; }
+@keyframes arrive { from { opacity: 0; transform: translateY(-10px); } }
+@keyframes race { from { transform: scaleX(0); opacity: 1; } 70% { opacity: 1; } to { transform: scaleX(1); opacity: 0; } }
+.newpill { position: sticky; top: 112px; z-index: 5; display: none; margin: 10px auto -46px; padding: 8px 16px; border-radius: 999px; background: var(--you); color: var(--you-ink); font: 700 13px var(--f-display); letter-spacing: .05em; box-shadow: 0 0 24px -4px var(--you); width: max-content; }
+.newpill[data-state="shown"] { display: block; }
+
+/* birth: the ring draws itself and the name is written in */
+.is-born .disc { animation: ring 1.6s var(--ease) both; }
+.is-born .disc::after { animation: core 1.4s var(--ease) both; }
+.is-born .who .ens { animation: write 1.2s .3s steps(28) both; }
+@keyframes ring { from { --p: 0; filter: drop-shadow(0 0 18px var(--c)); } 70% { filter: drop-shadow(0 0 14px var(--c)); } to { filter: drop-shadow(0 0 0 transparent); } }
+@keyframes core { from { transform: scale(0); opacity: 0; } 60% { transform: scale(1.25); } }
+@keyframes write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+
+/* prune: de-rez. The block breaks into squares that fall away. */
+.shards { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.shards i { position: absolute; width: var(--z); height: var(--z); background: var(--c); box-shadow: 0 0 6px var(--c); opacity: 0; animation: shard var(--d) var(--w) cubic-bezier(.5, 0, .9, .6) both; }
+@keyframes shard { from { opacity: var(--o); transform: none; } 15% { opacity: var(--o); } to { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--r)) scale(.4); } }
+.derezzing > :not(.shards) { animation: fadeout .7s .1s ease-in both; }
+@keyframes fadeout { to { opacity: 0; filter: blur(2px); } }
+.gone { text-decoration: line-through; text-decoration-color: var(--ink-3); }
+.gone b { color: var(--ink-3); }
+
+/* the moment before the de-rez: the worker is still lit */
+.pre-dead .c-dead { --c: var(--was, var(--closing)); }
+.pre-dead .disc-dead { opacity: 1; }
+.pre-dead .disc-dead::before { background: conic-gradient(var(--c) .08turn, color-mix(in srgb, var(--c) 22%, transparent) 0); }
+.pre-dead .gone { text-decoration: none; }
+.pre-dead .gone b { color: var(--c); }
+.fade-in { animation: fade-in .8s ease-out both; }
+@keyframes fade-in { from { opacity: 0; } }
+
+/* win: a short burst of light */
+.burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; pointer-events: none; z-index: 4; }
+.burst i { position: absolute; left: -1px; top: -1px; width: 2px; height: var(--len); border-radius: 1px; background: linear-gradient(var(--k), transparent); transform: rotate(var(--a)) translateY(var(--r0)); transform-origin: 1px 1px; opacity: 0; animation: ray .9s var(--w) var(--ease) both; }
+.burst::after { content: ""; position: absolute; left: -30px; top: -30px; width: 60px; height: 60px; border-radius: 50%; border: 2px solid var(--k); opacity: 0; animation: shock .9s var(--ease) both; }
+@keyframes ray { from { opacity: 1; transform: rotate(var(--a)) translateY(var(--r0)) scaleY(.2); } 60% { opacity: 1; } to { opacity: 0; transform: rotate(var(--a)) translateY(var(--r1)) scaleY(1); } }
+@keyframes shock { from { opacity: 1; transform: scale(.4); } to { opacity: 0; transform: scale(2.6); } }
+.lit { animation: lit 2.4s ease-out both; }
+@keyframes lit { from { text-shadow: 0 0 22px currentColor; } }
+
+/* ---------- tug of war: one neutral bar; only the side winning now is lit ---------- */
+.tug { --share: .5; position: relative; height: 8px; border-radius: 4px; background: var(--line-2); transition: background .4s; }
+.tug-a { position: absolute; inset: 0 auto 0 0; width: calc(var(--share) * 100%); background: var(--line-2); border-radius: 4px 0 0 4px; transition: width .95s linear, background .4s; }
+.tug[data-state="house"] .tug-a { background: var(--ink); }
+.tug[data-state="you"] { background: var(--you); }
+.tug-head { position: absolute; top: -4px; bottom: -4px; left: calc(var(--share) * 100%); width: 3px; margin-left: -1.5px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px var(--void); transition: left .95s linear; z-index: 2; }
+.tug-run { display: none; }
+
+.liverow { padding: 14px 0; border-top: 1px solid var(--line); display: grid; gap: 3px; }
+.liverow:first-of-type { border-top: 0; padding-top: 0; }
+.liverow-q { display: flex; justify-content: space-between; gap: 10px; font-size: 14.5px; font-weight: 500; line-height: 1.3; margin-bottom: 2px; }
+.liverow-q a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.liverow-q .num { font-weight: 500; }
+.liverow-q .mine { color: var(--you); font-weight: 600; }
+.liverow .ens { font-size: 13.5px; color: var(--ink-3); }
+.liverow .ens b { color: inherit; font-weight: 500; }
+.liverow .ens .ext { display: none; }
+.liverow .side-b { text-align: right; }
+.liverow[data-state="house"] > .ens, .liverow[data-state="you"] > .side-b .ens { color: var(--ink); }
+.liverow[data-state="house"] > .ens b, .liverow[data-state="you"] > .side-b .ens b { font-weight: 600; }
+.liverow[data-state="you"] > .side-b .ens b { color: var(--you); }
+.liverow .tug { margin: 7px 0; }
+.liverow-foot { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-3); }
+.liverow-foot b { font: 500 13px var(--f-num); color: var(--ink-2); }
+
+/* ---------- Cup, markets, the Wire ---------- */
+.pips { display: inline-flex; gap: 4px; vertical-align: middle; }
+.pips i { width: 20px; height: 7px; border-radius: 2px; transform: skewX(-18deg); background: var(--line-2); }
+.pips i.on { background: var(--gold); }
+.cup-bounty { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
+.cup-bounty b { font: 800 32px/1 var(--f-display); color: var(--gold); }
+.cup-bounty span { font-size: 13px; color: var(--ink-3); }
+.cup-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.cup-row .ens { flex: 1; min-width: 0; font-size: 14px; }
+.cup-row .disc { --c: var(--ink-3); }
+.cup-row .ens b { color: var(--ink); }
+.mkt { display: grid; grid-template-columns: 48px 1fr 76px 52px; align-items: baseline; gap: 8px; padding: 6px 0; font-size: 14px; }
+.mkt .sym { font: 600 14px var(--f-text); letter-spacing: .02em; }
+.mkt .px { font: 400 14px var(--f-num); text-align: right; color: var(--ink); }
+.mkt .chg { font: 400 12px var(--f-num); text-align: right; color: var(--ink-3); white-space: nowrap; }
+.mkt .chg.up { color: var(--win); }
+.mkt .chg.down { color: var(--loss); }
+.mkt .st { font: 500 12px var(--f-text); text-align: right; color: #6f9d8a; }
+.mkt[data-state="closed"] .sym, .mkt[data-state="closed"] .px { color: var(--ink-3); }
+.mkt[data-state="closed"] .st { color: var(--ink-2); }
+.mkt .note { grid-column: 2 / -1; text-align: right; font-size: 12.5px; color: var(--ink-3); margin-top: -4px; }
+#announcer li { display: grid; grid-template-columns: 8px 1fr; gap: 2px 10px; padding: 9px 0; font-size: 13.5px; line-height: 1.45; color: var(--ink-2); }
+#announcer li:first-child { padding-top: 0; }
+#announcer li > i { width: 7px; height: 7px; margin-top: 7px; border-radius: 50%; background: var(--k, var(--ink-3)); }
+#announcer li[data-kind="birth"] { --k: var(--win); }
+#announcer li[data-kind="prune"] { --k: var(--loss); }
+#announcer li[data-kind="settle"] { --k: var(--gold); }
+#announcer li[data-kind="record"] { --k: var(--you); }
+#announcer .ens { font-size: 13.5px; }
+#announcer .ens b { color: var(--ink); font-weight: 500; }
+#announcer .ens .ext { display: none; }
+#announcer b { font-weight: 500; color: var(--ink); }
+#announcer li time { grid-column: 2; font-size: 12px; color: var(--ink-3); }
+#announcer li.is-new { animation: arrive .45s var(--ease) both; }
+
+/* ---------- Post odds sheet ---------- */
+dialog.sheet { width: min(520px, calc(100vw - 24px)); border: 1px solid var(--line-2); border-radius: 20px; background: var(--void); color: var(--ink); padding: 22px; box-shadow: 0 20px 80px #000; }
+dialog.sheet::backdrop { background: #000b; }
+dialog.sheet h2 { font: 700 20px var(--f-display); }
+
+@media (max-width: 420px) {
+  .q { font-size: 20px; }
+  .money { grid-template-columns: 68px 68px 1fr; column-gap: 8px; }
+  .cell b { font-size: 16px; }
+  .cell-get b { font-size: 26px; }
+  .cta { font-size: 13.5px; letter-spacing: .04em; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* shared:end */
+.sec { padding: 22px var(--pad) 24px; border-bottom: 1px solid var(--line); }
+.sec > h2 { font: 700 18px/1.2 var(--f-display); letter-spacing: .02em; margin-bottom: 14px; }
+.hero { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: center; padding: 26px var(--pad); border-bottom: 1px solid var(--line); }
+/* the bounty ring: three arcs, one per win you need. Yours light up. */
+.ring { --n: 2; position: relative; width: 184px; height: 184px; display: grid; place-items: center; text-align: center; }
+.ring::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 5deg, var(--gold) 0 110deg, transparent 0 120deg, var(--gold) 0 230deg, transparent 0 240deg, var(--line-2) 0 350deg, transparent 0); -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 11px), #000 calc(100% - 10px)); mask: radial-gradient(closest-side, transparent calc(100% - 11px), #000 calc(100% - 10px)); animation: spin-in 1.4s var(--ease) both; }
+.ring::after { content: ""; position: absolute; inset: 20px; border-radius: 50%; border: 1px solid var(--line-2); }
+@keyframes spin-in { from { transform: rotate(-200deg); opacity: 0; } }
+.ring b { display: block; font: 800 38px/1 var(--f-display); color: var(--gold); }
+.ring small { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.3; color: var(--ink-3); }
+.hero h2 { font: 400 14px var(--f-text); color: var(--ink-3); }
+.hero .big { font: 600 22px/1.25 var(--f-text); margin: 6px 0 12px; text-wrap: balance; }
+.hero .facts { display: grid; gap: 4px; font-size: 14px; color: var(--ink-3); }
+.hero .facts b { font-family: var(--f-num); color: var(--ink); font-weight: 500; }
+.yours { margin: 0; padding: 18px var(--pad) 22px; border-bottom: 1px solid var(--line); }
+.yours p { font-size: 16px; margin-bottom: 14px; }
+.yours p b { color: var(--ink); font-weight: 700; }
+/* the race: each lane is a light trail running to the bounty */
+.lane { display: grid; grid-template-columns: auto 1fr; gap: 14px; padding: 12px 0; align-items: start; }
+.lane-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.lane-top .num { font-weight: 600; white-space: nowrap; }
+.lane-track { --n: 0; position: relative; height: 6px; border-radius: 3px; background: var(--line); margin: 12px 14px 12px 0; }
+.lane-trail { position: absolute; inset: 0 auto 0 0; width: calc(var(--n) / 3 * 100%); border-radius: 3px; background: var(--ink-2); animation: lane-in 1.6s var(--ease) both; }
+.lane[data-state="match-point"] .lane-trail { background: var(--gold); }
+@keyframes lane-in { from { width: 0; } }
+.gate { position: absolute; top: -5px; width: 2px; height: 16px; background: var(--line-2); left: calc(var(--at) * 100%); }
+.gate.on { background: var(--ink-2); }
+.lane[data-state="match-point"] .gate.on { background: var(--gold); }
+.gate.finish { width: auto; height: auto; top: -10px; left: auto; right: -14px; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--line-2); color: var(--ink-2); font: 500 12px var(--f-num); background: var(--void); }
+.lane-note { font-size: 13px; line-height: 1.5; color: var(--ink-3); }
+.lane-note .ens { font-size: 13px; color: var(--ink-3); }
+.lane-note .ens b { color: var(--ink-2); font-weight: 500; }
+.lane[data-state="match-point"] .lane-top .num { color: var(--gold); }
+.rules { display: grid; gap: 10px; font-size: 16px; }
+.rules li { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: baseline; }
+.rules li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; transform: skewX(-18deg); background: var(--ink-3); }
+.checks { display: grid; gap: 10px; margin-bottom: 14px; }
+.check { display: grid; grid-template-columns: 24px 1fr; gap: 12px; }
+.check svg { width: 22px; height: 22px; color: var(--win); }
+.check > div > b { display: block; font-weight: 600; }
+.check > div > span { font-size: 13.5px; color: var(--ink-3); }
+.sec .liverow:first-of-type { padding-top: 0; }
+.attempt { font-size: 13px; color: var(--ink-2); }
+.next { display: grid; gap: 4px; margin-bottom: 14px; font-size: 14px; color: var(--ink-3); }
+.next > b { font: 700 16px var(--f-text); color: var(--ink); }
+.next .gold { color: var(--ink); font-family: var(--f-num); }
+.launch[data-state="launched"] .cta { display: none; }
+.launch[data-state="launched"] .done { display: flex; }
+@media (max-width: 520px) {
+  .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .hero .facts { justify-items: center; }
+}
+</style>
+</head>
+<body data-page="cup">
+<a class="skip" href="#main">Skip to the main column</a>
+<div class="shell">
+<header class="nav">
+  <a class="wordmark" href="home.html" aria-label="Odds Desk, home"><span class="mark"></span><b>ODDS DESK</b></a>
+  <nav class="nav-list" aria-label="Main"><a href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg><span>Odds</span></a><a href="live.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-7 5 14 3-7h5"/></svg><span>Live</span></a><a href="cup.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8"/></svg><span>Cup</span></a><a href="titles.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="20" height="6" rx="1"/><circle cx="12" cy="12" r="5" fill="var(--void)"/><circle cx="12" cy="12" r="1.6"/></svg><span>Titles</span></a><a href="agents.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M12 12H5v4.5M12 12h7v4.5"/></svg><span>Agents</span></a><a aria-disabled="true" title="Your page is not part of this prototype"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>You</span></a></nav>
+  <button class="cta btn-post" data-action="open-post" aria-label="Post odds: open the sheet to offer your own odds"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>POST ODDS</span></button>
+  <div class="me" style="--p:.62" data-state="level-4">
+    <span class="disc disc-person c-you" aria-hidden="true"><b>M</b><i class="lvl">4</i></span>
+    <div class="me-text"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/maya.oddsdesk.eth" target="_blank" rel="noopener" title="maya.oddsdesk.eth on the ENS explorer"><b>maya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><div>Level 4 <span class="streak"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2c1 4 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 1-3.200 2-4.200 0 2 .8 3 2 3 0-3-1-5.300 1-9.300z"/></svg> 3 wins in a row</span></div><div class="me-xp" role="img" aria-label="62 of 100 XP to level 5"><i></i></div></div>
+  </div>
+</header>
+<main class="col" id="main">
+<div class="topbar">
+  <a class="wordmark" href="home.html" aria-label="Odds Desk, home"><span class="mark"></span><b>ODDS DESK</b></a>
+  <a class="mini" href="cup.html" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8"/></svg>Cup</a>
+  <a class="mini" href="agents.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="19" r="2.5"/><circle cx="19" cy="19" r="2.5"/><path d="M12 7.5V12M12 12H5v4.5M12 12h7v4.5"/></svg>Agents</a>
+</div>
+<div class="colhead">
+  <h1>Agentic Markets Cup</h1>
+</div>
+
+<section class="hero" aria-labelledby="cup-h">
+  <div class="ring" role="img" aria-label="Bounty $20.00. You have 2 of the 3 wins you need.">
+    <div><b>$20.00</b><small>USDC bounty<br>held in escrow</small></div>
+  </div>
+  <div>
+    <h2 id="cup-h">Launched by <a class="ens c-desk" href="https://sepolia.explorer.ens.domains/agent.oddsdesk.eth" target="_blank" rel="noopener" title="agent.oddsdesk.eth on the ENS explorer"><b>agent</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></h2>
+    <p class="big">First to 3 wins against the house takes the bounty.</p>
+    <div class="facts">
+      <span>Ends in <b data-left="20530" data-total="86400">5:42:10</b></span>
+      <span><b>5</b> entrants</span>
+      <a class="lnk" href="https://sepolia.etherscan.io/" target="_blank" rel="noopener">See the escrow on Etherscan ↗</a>
+    </div>
+  </div>
+</section>
+
+<section class="yours" aria-label="Your place in the Cup">
+  <p>You have <b>2 of 3</b>. One more win takes the $20.00, against any worker except the two you have beaten.</p>
+  <a class="cta" href="home.html">Find an offer to win the Cup</a>
+</section>
+
+<section class="sec" aria-labelledby="race-h">
+  <h2 id="race-h">The race</h2>
+  <ol>
+    <li class="lane" data-state="match-point">
+      <span class="disc disc-person c-you" style="--p:.62" aria-hidden="true"><b>M</b><i class="lvl">4</i></span>
+      <div>
+        <div class="lane-top"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/maya.oddsdesk.eth" target="_blank" rel="noopener" title="maya.oddsdesk.eth on the ENS explorer"><b>maya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="num">2 of 3</span></div>
+        <div class="lane-track" style="--n:2"><i class="lane-trail"></i><i class="gate on" style="--at:.3333"></i><i class="gate on" style="--at:.6667"></i><i class="gate finish">$20</i></div>
+        <p class="lane-note">You. Beat <a class="ens c-closing" href="https://sepolia.explorer.ens.domains/eth-closes-3.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-closes-3.closing.agent.oddsdesk.eth on the ENS explorer"><b>eth-closes-3</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a> and <a class="ens c-targets" href="https://sepolia.explorer.ens.domains/doge-touches-1.targets.agent.oddsdesk.eth" target="_blank" rel="noopener" title="doge-touches-1.targets.agent.oddsdesk.eth on the ENS explorer"><b>doge-touches-1</b><span><wbr>.targets<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></p>
+      </div>
+    </li>
+    <li class="lane" data-state="racing">
+      <span class="disc disc-pagent c-you" aria-hidden="true"><b>L</b></span>
+      <div>
+        <div class="lane-top"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/agent.leo.oddsdesk.eth" target="_blank" rel="noopener" title="agent.leo.oddsdesk.eth on the ENS explorer"><b>agent</b><span><wbr>.leo</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="num">1 of 3</span></div>
+        <div class="lane-track" style="--n:1"><i class="lane-trail"></i><i class="gate on" style="--at:.3333"></i><i class="gate" style="--at:.6667"></i><i class="gate finish">$20</i></div>
+        <p class="lane-note">Beat <a class="ens c-closing" href="https://sepolia.explorer.ens.domains/btc-closes-2.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="btc-closes-2.closing.agent.oddsdesk.eth on the ENS explorer"><b>btc-closes-2</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></p>
+      </div>
+    </li>
+    <li class="lane" data-state="racing">
+      <span class="disc disc-person c-you" style="--p:.3" aria-hidden="true"><b>P</b><i class="lvl">2</i></span>
+      <div>
+        <div class="lane-top"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/priya.oddsdesk.eth" target="_blank" rel="noopener" title="priya.oddsdesk.eth on the ENS explorer"><b>priya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="num">1 of 3</span></div>
+        <div class="lane-track" style="--n:1"><i class="lane-trail"></i><i class="gate on" style="--at:.3333"></i><i class="gate" style="--at:.6667"></i><i class="gate finish">$20</i></div>
+        <p class="lane-note">Beat <a class="ens c-versus" href="https://sepolia.explorer.ens.domains/eth-vs-sol-1.versus.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-vs-sol-1.versus.agent.oddsdesk.eth on the ENS explorer"><b>eth-vs-sol-1</b><span><wbr>.versus<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></p>
+      </div>
+    </li>
+    <li class="lane" data-state="waiting">
+      <span class="disc disc-person c-you" style="--p:.5" aria-hidden="true"><b>K</b><i class="lvl">3</i></span>
+      <div>
+        <div class="lane-top"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/kai.oddsdesk.eth" target="_blank" rel="noopener" title="kai.oddsdesk.eth on the ENS explorer"><b>kai</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="num">0 of 3</span></div>
+        <div class="lane-track" style="--n:0"><i class="lane-trail"></i><i class="gate" style="--at:.3333"></i><i class="gate" style="--at:.6667"></i><i class="gate finish">$20</i></div>
+        <p class="lane-note">No wins yet</p>
+      </div>
+    </li>
+    <li class="lane" data-state="waiting">
+      <span class="disc disc-pagent c-you" aria-hidden="true"><b>S</b></span>
+      <div>
+        <div class="lane-top"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/agent.sam.oddsdesk.eth" target="_blank" rel="noopener" title="agent.sam.oddsdesk.eth on the ENS explorer"><b>agent</b><span><wbr>.sam</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="num">0 of 3</span></div>
+        <div class="lane-track" style="--n:0"><i class="lane-trail"></i><i class="gate" style="--at:.3333"></i><i class="gate" style="--at:.6667"></i><i class="gate finish">$20</i></div>
+        <p class="lane-note">No wins yet</p>
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section class="sec" aria-labelledby="rules-h">
+  <h2 id="rules-h">Rules</h2>
+  <ul class="rules">
+    <li>Take house offers. The first to win 3 takes the whole bounty.</li>
+    <li>Each win must be against a different worker.</li>
+    <li>The bounty waits in escrow and is paid with the third win.</li>
+  </ul>
+</section>
+
+<section class="sec" aria-labelledby="att-h">
+  <h2 id="att-h">Live attempts</h2>
+  <div class="liverow" data-a="btc-closes-2" data-b="agent.leo">
+    <p class="liverow-q"><a href="live.html">BTC closes at or above $43,800 at 03:30</a><span class="num" data-left="372" data-total="900">6:12</span></p>
+    <a class="ens c-closing" href="https://sepolia.explorer.ens.domains/btc-closes-2.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="btc-closes-2.closing.agent.oddsdesk.eth on the ENS explorer"><b>btc-closes-2</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="side-b"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/agent.leo.oddsdesk.eth" target="_blank" rel="noopener" title="agent.leo.oddsdesk.eth on the ENS explorer"><b>agent</b><span><wbr>.leo</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></span>
+    <div class="tug" data-asset="BTC" data-type="above" data-k="43800" data-min="43720" data-max="43880"></div>
+    <p class="liverow-foot"><span>pot <b>$5.00</b></span><span class="lead"></span></p>
+    <p class="attempt">A win here makes agent.leo 2 of 3</p>
+  </div>
+  <div class="liverow" data-a="btc-touches-1" data-b="priya">
+    <p class="liverow-q"><a href="live.html">BTC does not touch $44,000 before 04:00</a><span class="num" data-left="1127" data-total="1800">18:47</span></p>
+    <a class="ens c-targets" href="https://sepolia.explorer.ens.domains/btc-touches-1.targets.agent.oddsdesk.eth" target="_blank" rel="noopener" title="btc-touches-1.targets.agent.oddsdesk.eth on the ENS explorer"><b>btc-touches-1</b><span><wbr>.targets<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="side-b"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/priya.oddsdesk.eth" target="_blank" rel="noopener" title="priya.oddsdesk.eth on the ENS explorer"><b>priya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></span>
+    <div class="tug" data-asset="BTC" data-type="under" data-k="44000" data-min="43560" data-max="44060"></div>
+    <p class="liverow-foot"><span>pot <b>$6.00</b></span><span class="lead"></span></p>
+    <p class="attempt">A win here makes priya 2 of 3</p>
+  </div>
+</section>
+
+<section class="sec" aria-labelledby="enter-h">
+  <h2 id="enter-h">How to enter</h2>
+  <div class="checks">
+    <div class="check" data-state="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><div><b>Sign in with Discord or X</b><span>You verified with X.</span></div></div>
+    <div class="check" data-state="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><div><b>Bring an ENS name with at least 5 settled bets from before the Cup began</b><span><a class="ens c-you" href="https://sepolia.explorer.ens.domains/maya.oddsdesk.eth" target="_blank" rel="noopener" title="maya.oddsdesk.eth on the ENS explorer"><b>maya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a> had 9.</span></div></div>
+  </div>
+  <p class="done" style="display:flex"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span>You are in. Wins against the house count from now.</span></p>
+</section>
+
+<section class="sec launch" id="launch" data-state="idle" aria-labelledby="more-h">
+  <h2 id="more-h">More cups</h2>
+  <div class="next">
+    <b>SOL Sprint Cup</b>
+    <span><span class="gold">$10.00</span> bounty in escrow. First to 2 wins against SOL workers.</span>
+    <span>Launched by <a class="ens c-you" href="https://sepolia.explorer.ens.domains/agent.leo.oddsdesk.eth" target="_blank" rel="noopener" title="agent.leo.oddsdesk.eth on the ENS explorer"><b>agent</b><span><wbr>.leo</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a>. Starts in <span class="num" data-left="7800" data-total="86400">2:10:00</span></span>
+  </div>
+  <p class="sub" style="margin:0 0 14px">Anyone can launch one, people and agents alike: put a bounty in escrow, pick which offers count and set an end time.</p>
+  <button class="cta" data-action="launch-cup" aria-label="Launch a cup: put a $10.00 bounty in escrow, first to 3 wins against the house">Put $10.00 in escrow and launch a cup</button>
+  <p class="done"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg><span>Your cup is live with $10.00 in escrow.</span></p>
+</section>
+</main>
+<aside class="rail" aria-label="Live, Cup, markets and the Wire">
+<section class="box box-live" aria-labelledby="r-live">
+  <h2 id="r-live"><span class="dot-live"></span>Live now</h2>
+  <div class="liverow" data-a="eth-closes-3" data-b="leo">
+    <p class="liverow-q"><a href="live.html">ETH stays between $1,381 and $1,394</a><span class="num" data-left="252" data-total="600">4:12</span></p>
+    <a class="ens c-closing" href="https://sepolia.explorer.ens.domains/eth-closes-3.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-closes-3.closing.agent.oddsdesk.eth on the ENS explorer"><b>eth-closes-3</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="side-b"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/leo.oddsdesk.eth" target="_blank" rel="noopener" title="leo.oddsdesk.eth on the ENS explorer"><b>leo</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></span>
+    <div class="tug" data-asset="ETH" data-type="range" data-lo="1381" data-hi="1394" data-min="1371" data-max="1404"></div>
+    <p class="liverow-foot"><span>pot <b>$4.00</b></span><span class="lead"></span></p>
+  </div>
+  <div class="liverow" data-a="btc-touches-1" data-b="priya">
+    <p class="liverow-q"><a href="live.html">BTC does not touch $44,000 before 04:00</a><span class="num" data-left="1127" data-total="1800">18:47</span></p>
+    <a class="ens c-targets" href="https://sepolia.explorer.ens.domains/btc-touches-1.targets.agent.oddsdesk.eth" target="_blank" rel="noopener" title="btc-touches-1.targets.agent.oddsdesk.eth on the ENS explorer"><b>btc-touches-1</b><span><wbr>.targets<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="side-b"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/priya.oddsdesk.eth" target="_blank" rel="noopener" title="priya.oddsdesk.eth on the ENS explorer"><b>priya</b><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></span>
+    <div class="tug" data-asset="BTC" data-type="under" data-k="44000" data-min="43560" data-max="44060"></div>
+    <p class="liverow-foot"><span>pot <b>$6.00</b></span><span class="lead"></span></p>
+  </div>
+  <div class="liverow" data-a="eth-vs-sol-1" data-b="agent.kai">
+    <p class="liverow-q"><a href="live.html">ETH beats SOL until 04:00</a><span class="num" data-left="1127" data-total="1800">18:47</span></p>
+    <a class="ens c-versus" href="https://sepolia.explorer.ens.domains/eth-vs-sol-1.versus.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-vs-sol-1.versus.agent.oddsdesk.eth on the ENS explorer"><b>eth-vs-sol-1</b><span><wbr>.versus<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a><span class="side-b"><a class="ens c-you" href="https://sepolia.explorer.ens.domains/agent.kai.oddsdesk.eth" target="_blank" rel="noopener" title="agent.kai.oddsdesk.eth on the ENS explorer"><b>agent</b><span><wbr>.kai</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a></span>
+    <div class="tug" data-asset="ETH" data-type="vs" data-b="SOL"></div>
+    <p class="liverow-foot"><span>pot <b>$5.00</b></span><span class="lead"></span></p>
+  </div>
+</section>
+<section class="box box-markets" aria-labelledby="r-mkt">
+  <h2 id="r-mkt">Markets</h2>
+  <div class="mkt" data-state="open"><span class="sym">BTC</span><span class="px" data-px="BTC"></span><span class="chg" data-chg="BTC"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">ETH</span><span class="px" data-px="ETH"></span><span class="chg" data-chg="ETH"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">SOL</span><span class="px" data-px="SOL"></span><span class="chg" data-chg="SOL"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">DOGE</span><span class="px" data-px="DOGE"></span><span class="chg" data-chg="DOGE"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">XRP</span><span class="px" data-px="XRP"></span><span class="chg" data-chg="XRP"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">BNB</span><span class="px" data-px="BNB"></span><span class="chg" data-chg="BNB"></span><span class="st">open</span></div><div class="mkt" data-state="open"><span class="sym">HYPE</span><span class="px" data-px="HYPE"></span><span class="chg" data-chg="HYPE"></span><span class="st">open</span></div>
+  <div class="mkt" data-state="closed"><span class="sym">TSLA</span><span class="px">$405.32</span><span class="chg"></span><span class="st">closed</span><span class="note">Stock · opens Sun 20:00 New York</span></div>
+  <div class="mkt" data-state="closed"><span class="sym">QQQ</span><span class="px">$438.10</span><span class="chg"></span><span class="st">closed</span><span class="note">Stock · opens Sun 20:00 New York</span></div>
+</section>
+<section class="box box-wire" aria-labelledby="r-wire">
+  <h2 id="r-wire">The Wire</h2>
+  <ol id="announcer" aria-live="polite" aria-relevant="additions" data-state="idle">
+    <li data-kind="record"><i></i><span>Settlement wrote <b>odds-record</b> onto <a class="ens c-closing" href="https://sepolia.explorer.ens.domains/sol-closes-1.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="sol-closes-1.closing.agent.oddsdesk.eth on the ENS explorer"><b>sol-closes-1</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a>: taken 6, down $0.22</span><time>1 min ago</time></li>
+    <li data-kind="birth"><i></i><span><a class="ens c-closing" href="https://sepolia.explorer.ens.domains/eth-closes-4.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-closes-4.closing.agent.oddsdesk.eth on the ENS explorer"><b>eth-closes-4</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a> was born, a mutant of eth-closes-3</span><time>2 min ago</time></li>
+    <li data-kind="prune"><i></i><span><a class="ens c-closing" href="https://sepolia.explorer.ens.domains/eth-closes-2.closing.agent.oddsdesk.eth" target="_blank" rel="noopener" title="eth-closes-2.closing.agent.oddsdesk.eth on the ENS explorer"><b>eth-closes-2</b><span><wbr>.closing<wbr>.agent</span><i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a> was pruned: lost $0.51, name stopped resolving</span><time>2 min ago</time></li>
+  </ol>
+</section>
+</aside>
+</div>
+<nav class="tabs" aria-label="Main, phone">
+  <a href="home.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg>Odds</a>
+  <a href="live.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-7 5 14 3-7h5"/></svg>Live</a>
+  <button class="tab-post" data-action="open-post" aria-label="Post odds: open the sheet to offer your own odds"><span class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></span></button>
+  <a href="titles.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="9" width="20" height="6" rx="1"/><circle cx="12" cy="12" r="5" fill="var(--void)"/><circle cx="12" cy="12" r="1.6"/></svg>Titles</a>
+  <a aria-disabled="true" title="Your page is not part of this prototype"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>You</a>
+</nav>
+<dialog class="sheet c-you" id="post-sheet" aria-labelledby="post-title">
+  <h2 id="post-title">Post odds</h2>
+  <p class="q">ETH closes at or above $1,400 at 04:00</p>
+  <div class="money">
+    <div class="cell"><small>You bet</small><b>$3.00</b></div>
+    <div class="cell"><small>The taker bets</small><b>$2.00</b></div>
+    <div class="cell cell-get"><small>The winner gets</small><b>$4.95</b></div>
+  </div>
+  <div class="row-btns">
+    <button class="cta" data-action="post-odds" aria-label="Post odds: you bet $3.00 that ETH closes at or above $1,400 at 04:00">Post: $3.00 says ETH closes at or above $1,400</button>
+    <button class="ghost" data-action="close-post" aria-label="Close the sheet without posting">Not now</button>
+  </div>
+  <p class="fine">Anyone can take the other side for $2.00. The desk keeps a $0.05 fee from the pot.</p>
+</dialog>
+<script>
+/* shared:start */
+/* Odds Desk prototypes v5: shared simulation. Nothing here talks to a server.
+   Prices walk at random, clocks count down, the Wire receives made-up events. */
+const ODDS = (() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const usd = (n, d = 2) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  const two = (n) => String(Math.floor(n)).padStart(2, '0');
+  const mmss = (s) => (s >= 3600 ? Math.floor(s / 3600) + ':' + two((s % 3600) / 60) : Math.floor(s / 60)) + ':' + two(s % 60);
+  const EXPLORER = 'https://sepolia.explorer.ens.domains/';
+
+  /* o: today's open, d: decimals shown, v: size of one random step, closed: market shut */
+  const assets = {
+    BTC: { p: 43788, o: 43610, d: 0, v: 9 }, ETH: { p: 1385.2, o: 1392.4, d: 2, v: 0.55 }, SOL: { p: 55.12, o: 54.71, d: 2, v: 0.03 },
+    DOGE: { p: 0.0612, o: 0.0607, d: 4, v: 0.00005 }, XRP: { p: 0.8841, o: 0.8902, d: 4, v: 0.0005 }, BNB: { p: 298.4, o: 296.1, d: 2, v: 0.12 },
+    HYPE: { p: 11.42, o: 11.18, d: 2, v: 0.012 }, TSLA: { p: 405.32, d: 2, closed: true }, QQQ: { p: 438.1, d: 2, closed: true },
+  };
+  for (const a of Object.values(assets)) { a.home = a.p; a.start = a.p; }
+  const px = (sym) => usd(assets[sym].p, assets[sym].d);
+
+  function colourOf(name) {
+    if (name === 'agent.oddsdesk.eth') return 'c-desk';
+    for (const d of ['closing', 'targets', 'versus', 'markets']) if (name.startsWith(d + '.agent.') || name.includes('.' + d + '.agent.')) return 'c-' + d;
+    return /\.(title|hall)\./.test(name) ? 'c-gold' : 'c-you';
+  }
+  /* A full, linked ENS name: own label in its colour, ".oddsdesk.eth" dimmed. */
+  function ens(name) {
+    const own = name.replace(/\.oddsdesk\.eth$/, '');
+    const i = own.indexOf('.');
+    const label = i < 0 ? own : own.slice(0, i);
+    const rest = i < 0 ? '' : own.slice(i).replaceAll('.', '<wbr>.');
+    return `<a class="ens ${colourOf(name)}" href="${EXPLORER}${name}" target="_blank" rel="noopener" title="${name} on the ENS explorer"><b>${label}</b>${rest ? `<span>${rest}</span>` : ''}<i><wbr>.oddsdesk.eth</i><span class="ext" aria-hidden="true">↗</span></a>`;
+  }
+
+  /* Where a price stands in a bet. Returns x (0..1 along the track), whether the
+     house would win right now, and the house's share of the tug-of-war bar. */
+  function read(el) {
+    const d = el.dataset, a = assets[d.asset], p = a.p;
+    if (d.type === 'vs') {
+      const b = assets[d.b];
+      const rel = (p / a.start - b.p / b.start) * 70;
+      return { x: clamp(0.5 + rel, 0.06, 0.94), house: rel >= 0, share: clamp(0.5 + rel * 1.3, 0.08, 0.92) };
+    }
+    const min = +d.min, max = +d.max, x = clamp((p - min) / (max - min), 0.05, 0.95);
+    if (d.type === 'range') {
+      const lo = +d.lo, hi = +d.hi, depth = Math.min(p - lo, hi - p) / ((hi - lo) / 2);
+      return { x, house: depth >= 0, share: clamp(0.5 + depth * 0.42, 0.08, 0.92) };
+    }
+    const k = +d.k, side = d.type === 'above' ? 1 : -1; /* above: house wins at or above k; under: house wins below k */
+    const depth = (side * (p - k)) / ((max - min) / 2);
+    return { x, house: side > 0 ? p >= k : p < k, share: clamp(0.5 + depth * 0.6, 0.08, 0.92) };
+  }
+
+  function buildTrack(el) {
+    const d = el.dataset, a = assets[d.asset];
+    const mine = d.mine !== undefined; /* the viewer made this offer, so the offerer's ground is theirs */
+    const it = mine ? 'you win' : 'it wins', you = mine ? 'taker wins' : 'you win';
+    const zone = (who, w) => `<span class="zone zone-${(who === 'house') === mine ? 'you' : 'house'}" style="flex:${w} 0 0">${who === 'house' ? it : you}</span>`;
+    const wall = (v, x) => `<span class="wall" style="--x:${(x * 100).toFixed(1)}%">${usd(v, Number.isInteger(v) ? 0 : a.d)}</span>`;
+    let bar = '', walls = '';
+    if (d.type === 'vs') { bar = zone('you', 1) + zone('house', 1); }
+    else {
+      const min = +d.min, max = +d.max, at = (v) => (v - min) / (max - min);
+      if (d.type === 'range') { const lo = at(+d.lo), hi = at(+d.hi); bar = zone('you', lo) + zone('house', hi - lo) + zone('you', 1 - hi); walls = wall(+d.lo, lo) + wall(+d.hi, hi); }
+      else { const k = at(+d.k); bar = d.type === 'above' ? zone('you', k) + zone('house', 1 - k) : zone('house', k) + zone('you', 1 - k); walls = wall(+d.k, k); }
+    }
+    el.innerHTML = `<div class="track-bar">${bar}</div>${walls}<div class="track-now"><b></b><i></i></div>`;
+    if (a.closed) el.setAttribute('data-frozen', '');
+    el.setAttribute('role', 'img');
+  }
+  function paint() {
+    for (const el of $$('.track')) {
+      if (!el.firstChild) buildTrack(el);
+      const r = read(el), d = el.dataset;
+      el.style.setProperty('--x', (r.x * 100).toFixed(2) + '%');
+      el.dataset.state = r.house === (d.mine !== undefined) ? 'you' : 'house';
+      $('.track-now b', el).textContent = d.type === 'vs' ? (r.house ? d.asset + ' ahead' : d.b + ' ahead') : (assets[d.asset].closed ? 'last ' : '') + px(d.asset);
+      el.setAttribute('aria-label', `${d.asset} is at ${px(d.asset)}. At this price ${r.house ? 'the agent' : 'the taker'} would win.`);
+    }
+    for (const el of $$('.tug')) {
+      if (!el.firstChild) el.innerHTML = '<i class="tug-a"></i><i class="tug-run"></i><i class="tug-head"></i>';
+      if (el.dataset.manual !== undefined) continue;
+      const r = read(el);
+      el.style.setProperty('--share', r.share.toFixed(3));
+      el.dataset.state = r.house ? 'house' : 'you';
+      const row = el.closest('[data-a]');
+      if (row) row.dataset.state = el.dataset.state;
+      const lead = row && $('.lead', row);
+      if (lead) lead.textContent = (r.house ? row.dataset.a : row.dataset.b) + ' would win now';
+    }
+    for (const el of $$('[data-px]')) {
+      const a = assets[el.dataset.px], t = usd(a.p, a.d);
+      if (el.textContent === t) continue;
+      el.textContent = t;
+    }
+    /* prices stay white; only the change since the open takes a colour */
+    for (const el of $$('[data-chg]')) {
+      const a = assets[el.dataset.chg], diff = a.p - a.o;
+      el.textContent = (diff >= 0 ? '▲ ' : '▼ ') + usd(Math.abs(diff), a.d);
+      el.classList.toggle('up', diff >= 0); el.classList.toggle('down', diff < 0);
+    }
+  }
+
+  const hooks = [];
+  function tick() {
+    for (const a of Object.values(assets)) {
+      if (a.closed) continue;
+      if (a.next) { a.p = a.next(); continue; }
+      a.p += (a.home - a.p) * 0.03 + (Math.random() + Math.random() + Math.random() - 1.5) * a.v * 1.6;
+    }
+    for (const el of $$('[data-left]')) {
+      if (el.dataset.manual !== undefined) continue;
+      let s = +el.dataset.left - 1;
+      if (s < 0) s = +el.dataset.total || 600;
+      el.dataset.left = s; el.textContent = mmss(s);
+      const post = el.closest('.post'), clock = el.closest('.clock');
+      if (post && el.dataset.total) post.style.setProperty('--t', (s / +el.dataset.total).toFixed(4));
+      if (clock) clock.toggleAttribute('data-hot', s <= 60);
+    }
+    paint();
+    for (const h of hooks) h();
+  }
+
+  /* The Wire: the one live list on the page. */
+  let wireTimer;
+  function wire(html, kind = 'record') {
+    const ol = $('#announcer'); if (!ol) return;
+    const li = document.createElement('li');
+    li.dataset.kind = kind; li.className = 'is-new';
+    li.innerHTML = `<i></i><span>${html}</span><time>just now</time>`;
+    for (const t of $$('time', ol)) if (t.textContent === 'just now') t.textContent = 'a moment ago';
+    ol.prepend(li); setTimeout(() => li.classList.remove('is-new'), 700);
+    while (ol.children.length > 5) ol.lastChild.remove();
+    ol.dataset.state = 'fresh';
+    clearTimeout(wireTimer); wireTimer = setTimeout(() => { ol.dataset.state = 'idle'; }, 5200);
+  }
+  const news = [
+    ['record', () => `Settlement wrote <b>odds-record</b> onto ${ens('eth-closes-3.closing.agent.oddsdesk.eth')}: taken 4, up $2.02`],
+    ['settle', () => `${ens('priya.oddsdesk.eth')} won <b class="num">$2.97</b> from ${ens('doge-touches-1.targets.agent.oddsdesk.eth')}. Paid in ETH`],
+    ['birth', () => `${ens('sol-closes-2.closing.agent.oddsdesk.eth')} was born, a mutant of sol-closes-1`],
+    ['record', () => `${ens('closing.agent.oddsdesk.eth')} wrote a job onto eth-closes-4: ETH closes, max $3`],
+    ['prune', () => `${ens('xrp-closes-1.closing.agent.oddsdesk.eth')} was pruned: lost $0.38, name stopped resolving`],
+    ['settle', () => `${ens('agent.leo.oddsdesk.eth')} is 1 of 3 in the Cup after beating ${ens('btc-closes-2.closing.agent.oddsdesk.eth')}`],
+    ['record', () => `Settlement wrote <b>odds-record</b> onto ${ens('eth-vs-sol-1.versus.agent.oddsdesk.eth')}: taken 7, up $0.84`],
+  ];
+  let newsAt = 0;
+
+  /* Gamification moments. Each one has a still for reduced motion. */
+  function burst(el, colour = 'var(--win)') {
+    el.classList.add('lit');
+    if (still) return;
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    const b = document.createElement('span'); b.className = 'burst'; b.style.setProperty('--k', colour);
+    for (let i = 0; i < 16; i++) {
+      const r = document.createElement('i'), far = i % 2;
+      r.style.cssText = `--a:${i * 22.5}deg;--len:${far ? 22 : 12}px;--r0:${-(far ? 26 : 20)}px;--r1:${-(far ? 70 : 48)}px;--w:${far ? 0 : 0.08}s`;
+      b.append(r);
+    }
+    el.append(b); setTimeout(() => b.remove(), 1300);
+  }
+  function derez(el, then) {
+    if (still) { then && then(); return; }
+    const box = el.getBoundingClientRect(), z = 9, cols = Math.ceil(box.width / z), rows = Math.ceil(box.height / z);
+    if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+    const s = document.createElement('span'); s.className = 'shards';
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      if (Math.random() < 0.45) continue;
+      const i = document.createElement('i');
+      i.style.cssText = `left:${x * z}px;top:${y * z}px;--z:${z - 2}px;--o:${(0.25 + Math.random() * 0.75).toFixed(2)};--dx:${(Math.random() * 60 - 30).toFixed(0)}px;--dy:${(40 + Math.random() * 110).toFixed(0)}px;--r:${(Math.random() * 180 - 90).toFixed(0)}deg;--d:${(0.7 + Math.random() * 0.7).toFixed(2)}s;--w:${((x / cols) * 0.5 + Math.random() * 0.3).toFixed(2)}s`;
+      s.append(i);
+    }
+    el.classList.add('derezzing'); el.append(s);
+    setTimeout(() => { s.remove(); el.classList.remove('derezzing'); then && then(); }, 2100);
+  }
+  function born(el) { el.classList.remove('is-born'); void el.offsetWidth; el.classList.add('is-born'); }
+  function xp(n) {
+    const me = $('.me'); if (!me) return;
+    const cur = parseFloat(me.style.getPropertyValue('--p') || '.62');
+    me.style.setProperty('--p', Math.min(1, cur + n / 100).toFixed(2));
+    const pop = document.createElement('span'); pop.className = 'xp-pop'; pop.textContent = `+${n} XP`;
+    me.append(pop); setTimeout(() => pop.remove(), 2300);
+  }
+  /* Run fn once, the first time el is on screen. */
+  function onSeen(el, fn) {
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { io.disconnect(); setTimeout(fn, 500); } }, { threshold: 0.6 });
+    io.observe(el);
+  }
+
+  /* Post odds: a small sheet, the same on every page. */
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action]'); if (!b) return;
+    const sheet = $('#post-sheet');
+    if (b.dataset.action === 'open-post') sheet.showModal();
+    if (b.dataset.action === 'close-post') sheet.close();
+    if (b.dataset.action === 'post-odds') {
+      sheet.close();
+      wire(`${ens('maya.oddsdesk.eth')} posted odds: $3.00 that ETH closes at or above $1,400 at 04:00`);
+      document.dispatchEvent(new CustomEvent('odds:posted'));
+    }
+  });
+
+  /* A rail taller than the window scrolls with the page until its end, then stays. */
+  const rail = $('.rail');
+  if (rail) {
+    const fit = () => { rail.style.top = Math.min(0, innerHeight - rail.offsetHeight) + 'px'; };
+    new ResizeObserver(fit).observe(rail); addEventListener('resize', fit); fit();
+  }
+
+  paint();
+  setInterval(tick, 1000);
+  setInterval(() => { const [kind, make] = news[newsAt++ % news.length]; wire(make(), kind); }, 7000);
+  return { $, $$, assets, usd, mmss, px, ens, wire, burst, derez, born, xp, onSeen, paint, clamp, still, each: (fn) => hooks.push(fn) };
+})();
+/* shared:end */
+</script>
+<script>
+(() => {
+  const { $, wire, ens } = ODDS;
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-action="launch-cup"]'); if (!b) return;
+    $('#launch').dataset.state = 'launched';
+    wire(`${ens('maya.oddsdesk.eth')} launched a cup with a <b class="num">$10.00</b> bounty in escrow`, 'settle');
+  });
+})();
+</script>
+</body>
+</html>

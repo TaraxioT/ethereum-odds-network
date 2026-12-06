@@ -143,8 +143,8 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
       const d = e.data;
       const where = d.via === 'https' ? ` (${hostOf(d.endpoint)})` : '';
       return d.status === 'delivered'
-        ? { text: `Delivered ${shortName(d.from)}'s ${d.what} to ${d.to} via its ENS agent-endpoint[a2a]${where}`, tone: 'ens', who: d.to }
-        : { text: `Could not deliver ${shortName(d.from)}'s ${d.what} to ${d.to} at its ENS agent-endpoint[a2a]${where}: ${d.detail ?? d.status}`, tone: 'keeper', who: d.to };
+        ? { text: `Delivered ${nameText(d.from)}'s ${d.what} to ${d.to} via its ENS agent-endpoint[a2a]${where}`, tone: 'ens', who: d.to }
+        : { text: `Could not deliver ${nameText(d.from)}'s ${d.what} to ${d.to} at its ENS agent-endpoint[a2a]${where}: ${d.detail ?? d.status}`, tone: 'keeper', who: d.to };
     }
     default:
       return null;

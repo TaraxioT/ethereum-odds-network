@@ -9,6 +9,8 @@ import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import type { FleetAgent, FleetResponse, PeopleResponse, PersonSummary, ProfileResponse } from '../../core/api';
 import type { Department } from '../../core/jobs';
+import { HEDERA_AGENTS, HEDERA_AGENT_ROLES, HEDERA_DEPT_NAME, hederaRegistrationUrl, registeredOf } from '../../core/hedera-identity';
+import { hashscanTx } from '../../core/hedera';
 import { announce } from '../components/Announcer';
 import { EnsName } from '../components/EnsName';
 import { plainReason } from '../components/FleetTile';
@@ -245,6 +247,7 @@ export function AgentsPage() {
           ))}
         </section>
       ))}
+      <HederaDepartment />
       {others.length > 0 && (
         <section className="fam" aria-label="Other agents">
           <h3 className="jobname">Other agents</h3>
@@ -254,6 +257,65 @@ export function AgentsPage() {
 
       {wide && slot && picked && createPortal(<Records name={picked} rows={rows} />, slot)}
     </article>
+  );
+}
+
+/**
+ * D87: the fifth department, hedera.agent.oddsdesk.eth: the two agents that bet against each other on Hedera
+ * testnet. They carry identity records only (no odds-record), so they are listed here, not from the fleet.
+ */
+function HederaDepartment() {
+  return (
+    <section className="fam hedera-dept" data-department="hedera" aria-label="Hedera department">
+      <ol className="gens">
+        <li className="gen" data-state="permanent" data-name={HEDERA_DEPT_NAME} data-role="department">
+          <IdentityDisc name={HEDERA_DEPT_NAME} kind="agent" size={44} />
+          <div className="who">
+            <EnsName name={HEDERA_DEPT_NAME} kind="agent" link={false} explorer />
+            <p className="job">
+              Department: a formula and an AI agent bet against each other on Hedera testnet.{' '}
+              <Link className="lnk" to="/hedera" data-action="open-hedera" aria-label="Open the Hedera page: the formula versus the AI agent">
+                Watch them
+              </Link>
+            </p>
+          </div>
+        </li>
+      </ol>
+      <ol className="gens">
+        {HEDERA_AGENT_ROLES.map((role) => {
+          const a = HEDERA_AGENTS[role];
+          const reg = registeredOf(role);
+          return (
+            <li key={role} className="gen" data-state="permanent" data-name={a.name} data-role="hedera-agent">
+              <IdentityDisc name={a.name} kind="agent" size={44} />
+              <div className="who">
+                <EnsName name={a.name} kind="agent" link={false} explorer />
+                <p className="job">
+                  Hedera account <span className="num">{a.accountId}</span>
+                  {reg && (
+                    <>
+                      {' · '}
+                      <a className="lnk" href={hashscanTx(reg.tx)} target="_blank" rel="noreferrer" aria-label={`${a.name} is agent number ${reg.agentId} in the ERC-8004 registry on Hedera testnet (opens HashScan)`}>
+                        ERC-8004 agent #{reg.agentId}
+                      </a>
+                      {' · '}
+                      <a className="lnk" href={hederaRegistrationUrl(a.leaf)} target="_blank" rel="noreferrer" aria-label={`${a.name}'s ERC-8004 registration file`}>
+                        file
+                      </a>
+                    </>
+                  )}
+                </p>
+                {reg && (
+                  <p className="rec num hedera-uaid" title={reg.uaid} data-uaid={reg.uaid}>
+                    HCS-14 {reg.uaid}
+                  </p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 

@@ -196,7 +196,18 @@ export interface HaltMsg {
   note?: string;
 }
 
-export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg;
+/** D87: who the writer is on chain, written once by each agent: its ERC-8004 entry on Hedera, its HCS-14 id, its ENS name. */
+export interface IdentityMsg {
+  t: 'identity';
+  /** ERC-8004 agent number in `registry` (chain 296). */
+  agentId: number;
+  registry: string;
+  uaid: string;
+  ens: string;
+  tx: string;
+}
+
+export type LogMsg = QuoteMsg | ClosedMsg | DecisionMsg | ApprovalMsg | ExecutedMsg | FailedMsg | TakenMsg | SettledMsg | HaltMsg | IdentityMsg;
 
 /** One message as the mirror node returns it, decoded. */
 export interface LogEntry {

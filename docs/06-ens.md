@@ -64,3 +64,5 @@ Mainnet gas is low but not free. To keep record writes affordable: one compact `
 ## The link to Hedera Odds
 
 An agent's ENS name lists its **Hedera account** under ENSIP-28 with that account's signed consent, and can point to its Hedera ledger topic. That one name is the agent's identity on both products.
+
+**As built (D87, 6 December 2026).** A fifth department, `hedera.agent.oddsdesk.eth`, sits under the desk agent, with the two Hedera testnet agents below it: `hbar-formula.hedera.agent.oddsdesk.eth` (the formula, Hedera `0.0.11747061`) and `hbar-thinker.hedera.agent.oddsdesk.eth` (the AI agent, `0.0.11747066`). Each carries `accounts[296]` with consent signed by its Hedera key (listing the EVM alias), ENSIP-25 `agent-registration[…]` for its ERC-8004 entry on Hedera (#618, #619), ENSIP-26 endpoints, `agent-context` and `parent`, and no `odds-record`. The names are issued by the relayer through `runStep` (resolver, register, grants, revoke), so it holds no role afterwards (D63). See [hedera-usage.md](hedera-usage.md#on-chain-identity).

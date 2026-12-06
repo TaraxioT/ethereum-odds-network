@@ -2869,3 +2869,11 @@ a.lnk {
     display: none;
   }
 }
+
+/* D87: the Hedera department on /agents: the UAID is long, so it is cut with an ellipsis (full text in the title) */
+.hedera-dept .hedera-uaid {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}

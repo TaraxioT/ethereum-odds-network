@@ -13,6 +13,7 @@ import type { EventEnvelope } from '../../core/events';
 import { describeClaim } from '../../core/describe';
 import { formatUsd, payoutFor } from '../../core/money';
 import { takeLine } from '../lib/bets';
+import { birthLine, scoreWords } from '../lib/lives';
 import { nameText } from '../lib/names';
 import { circuitColor, kindOf } from '../lib/circuit';
 import { subscribe } from '../lib/live';
@@ -128,9 +129,15 @@ function lineOf(e: EventEnvelope): Omit<WireLine, 'id' | 'at'> | null {
     case 'champion.crowned':
       return { text: `${nameText(e.data.champion.holder)} crowned: ${e.data.champion.name}, a permanent name`, tone: 'title', who: e.data.champion.holder, ...(e.data.txHash ? { txHash: e.data.txHash } : {}) };
     case 'agent.spawned':
+      // D71: a birth from the evolution review says what it was copied from and what changed.
+      if (e.data.birth) return { text: birthLine(e.data.agent, e.data.birth), tone: 'ok', who: e.data.agent };
       return { text: `${nameText(e.data.parent)} spawned ${e.data.agent}`, tone: 'ok', who: e.data.agent };
-    case 'agent.pruned':
+    case 'agent.pruned': {
+      const o = e.data.obituary;
+      // D71: a prune by the review carries its score in money and the agent's last words.
+      if (o) return { text: `${nameText(e.data.agent)} pruned: ${scoreWords(o)}. Last words: “${o.lastWords.length > 110 ? `${o.lastWords.slice(0, 107)}…` : o.lastWords}”`, tone: 'hostile', who: e.data.agent };
       return { text: `${nameText(e.data.agent)} pruned: name not renewed, left to expire`, tone: 'hostile', who: e.data.agent };
+    }
     case 'bet.settled': {
       const { winner, loser } = e.data;
       const tx = e.data.txHash ? { txHash: e.data.txHash } : {};

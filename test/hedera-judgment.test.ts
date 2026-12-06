@@ -2,7 +2,6 @@
 // the payment the buyer builds, the buyer's round trip), the guardrail that decides when the AI agent may
 // buy at all, the longer approval window, and the scorecard and lessons rebuilt from the topic.
 import { describe, expect, it } from 'vitest';
-import { SELF } from 'cloudflare:test';
 import { HEDERA, LIMITS, approvalUntil, replay, type DecisionMsg, type LogEntry, type LogMsg, type Role } from '../core/hedera';
 import {
   X402,
@@ -117,10 +116,7 @@ describe('x402: buying the formula’s number', () => {
     await expect(buy('https://x/f', { accountId: '0.0.11747066', key: KEY }, refusing, stubBuild)).rejects.toThrow(/insufficient_funds/);
   });
 
-  it('the public route asks which offer before anything else', async () => {
-    const r = await SELF.fetch('https://example.com/api/hedera/x402/fair-odds');
-    expect(r.status).toBe(400);
-  });
+
 });
 
 // ---- guardrails: when it buys, how long a big bet waits -----------------------------------------

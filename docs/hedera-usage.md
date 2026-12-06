@@ -5,23 +5,27 @@ For Hedera's **"Smartest DeFi Agent"** prize. This is one feature (decisions D46
 - **Watch it:** https://oddsdesk.mathew.workers.dev/hedera
 - **The decision log:** HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234) on HashScan
 - **The agents' status:** [`/api/hedera/desk`](https://oddsdesk.mathew.workers.dev/api/hedera/desk) (public)
+- **The AI agent's scorecard, lessons and x402 books:** [`/api/hedera/scorecard`](https://oddsdesk.mathew.workers.dev/api/hedera/scorecard) (public)
+- **The formula's paid number:** `GET /api/hedera/x402/fair-odds?offer=<id>`, 0.01 HBAR over x402 (public; see [Paid data over x402](#paid-data-over-x402))
 
 ## The two agents
 
 - **The formula** posts offers such as "ETH above $1,363.70 at 02:34 UTC. To take the other side: Stake $4.78 to win $3.22", priced from recent Chainlink prices plus a margin. It replaces an offer when a new price makes it a loser, and settles bets after the deadline. Code: [`quoterTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/quoter.ts#L157-L177).
-- **The AI agent** (Claude Haiku 5.5) reads live data once a minute and decides for itself: take one of the formula's offers, post its own, or pass. Code: [`aiTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L286-L422).
+- **The AI agent** (Claude Haiku 5.5) reads live data once a minute and decides for itself: take one of the formula's offers, post its own, or pass. Code: [`aiTurn`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L384-L562).
 
-Both run on our server in one Durable Object, `HederaDesk`, which takes their turns on alarms while an admin has it turned on ([`/api/hedera/desk`](https://oddsdesk.mathew.workers.dev/api/hedera/desk) shows `on`; it was off at 11:10 UTC on 6 December, between runs): [`worker/durable/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L1-L11), [`tick`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L278-L330).
+Both run on our server in one Durable Object, `HederaDesk`, which takes their turns on alarms while an admin has it turned on ([`/api/hedera/desk`](https://oddsdesk.mathew.workers.dev/api/hedera/desk) shows `on`; it was off at 11:10 UTC on 6 December, between runs): [`worker/durable/hedera.ts`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L1-L11), [`tick`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/durable/hedera.ts#L337-L391).
 
 ## How the AI agent decides
 
 One turn, once a minute:
 
-1. **Gather live data.** Chainlink prices for HBAR, BTC and ETH with their update times, the offers open on the contract, its own record and balance, and news headlines.
-2. **Ask the model for one action** (take, post or pass) with a reason in plain words and a confidence, in a fixed shape.
-3. **Check the answer in code.** The model proposes; code decides. Nine checks: the kill switch, at most **$5** a bet, at most **$15** at risk, stop after losing **$10** in 24 hours, enough balance, at least **60 seconds** to the deadline, a price under an hour old, a bet the formula doesn't price as giving away more than **15 cents per dollar of pot**, and a person's approval above **$3**. Code: [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L410-L432), [`checkGuardrails`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L454-L501).
-4. **Write the decision to the topic first**: the action, the reason and every check's result, blocked decisions included ([L410-L421](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L410-L421)).
-5. **Act.** Above $3 it waits up to 2 minutes for the owner's **Approve this bet** on `/hedera`. Then it sends the transaction and writes what happened, failures included: [`settleWaiting`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L245-L282).
+0. **Write a lesson** about one of its bets that has settled since the last turn (D88): what it expected (its stated chance), what happened, and what it will do differently, in at most 300 characters, as a `lesson` message on the topic. Code: [`writeLesson`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L319-L349).
+1. **Gather live data.** Chainlink prices for HBAR, BTC and ETH with their update times, **SaucerSwap's HBAR price** (it moves continuously while Chainlink on testnet updates every few minutes; a model input only), the offers open on the contract, its own record and balance, **its scorecard and last five lessons**, and news headlines.
+   - **Buy the formula's number over x402** (D86). When at least one open offer is inside its limits (checked with the same guardrails a real bet must pass, [`offersWorthBuying`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera-judgment.ts#L74-L84)), it pays 0.01 HBAR from its own account for the formula's fair chance on the soonest-closing one, and writes a `paid` message. With nothing inside its limits it buys nothing. If the facilitator is down it decides without the number, and the decision says why. Code: [L401-L412](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L401-L412), [`buyFor`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L366-L376).
+2. **Ask the model for one action** (take, post or pass) with a reason in plain words, a confidence, and **its chance out of 100 that the claim comes true** (D88). A pass names the offer it judged most closely, so its chance can be checked too.
+3. **Check the answer in code.** The model proposes; code decides. Nine checks: the kill switch, at most **$5** a bet, at most **$15** at risk, stop after losing **$10** in 24 hours, enough balance, at least **60 seconds** to the deadline, a price under an hour old, a bet the formula doesn't price as giving away more than **15 cents per dollar of pot**, and a person's approval above **$3**. Code: [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L492-L521), [`checkGuardrails`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L547-L590).
+4. **Write the decision to the topic first**: the action, the reason, the stated chance, the paid number and its Hedera transaction id, and every check's result, blocked decisions included ([L548-L559](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L548-L559)).
+5. **Act.** Above $3 it waits for the owner's **Approve this bet** on `/hedera` until **90 seconds before the offer closes** (at most 10 minutes; it was 2 minutes before D88, and 11 of 12 such bets lapsed). Waiting bets show at the top of `/hedera`. Then it sends the transaction and writes what happened, failures included: [`settleWaiting`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/ai.ts#L273-L305).
 
 The model never sees a key. It can move money only through steps 3 to 5.
 
@@ -36,6 +40,8 @@ flowchart LR
   CL["Chainlink feeds<br/>HBAR, BTC, ETH"] --> F
   CL --> A
   N["Headlines"] --> A
+  SS["SaucerSwap HBAR price"] --> A
+  A -- "0.01 HBAR over x402<br/>(x402.org facilitator pays the fee)" --> F
   F -- "offers, settlements" --> OB["OddsBook on Hedera testnet<br/>ChainlinkAtTimeSource settles"]
   A -- "takes, posts" --> OB
   F -- "quotes, outcomes" --> T["HCS topic 0.0.11747234"]
@@ -44,9 +50,28 @@ flowchart LR
   T --> P["/hedera page<br/>reads the mirror node"]
 ```
 
-- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L358), so what the page shows is what is on Hedera.
-- **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message: [`decodeTopicMessages`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L518-L552). Only three accounts can write to the topic.
+- **The topic is the only shared memory.** Both agents and the page rebuild everything from its messages with [`replay`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L435), so what the page shows is what is on Hedera.
+- **A message's author is the account that paid for it** (`payer_account_id` on the mirror node), never a field inside the message: [`decodeTopicMessages`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L612-L641). Only three accounts can write to the topic.
 - **Settlement uses Chainlink at the deadline:** [`ChainlinkAtTimeSource.resolve`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/contracts/src/sources/ChainlinkAtTimeSource.sol#L99-L132).
+
+## Paid data over x402
+
+x402 is a way to pay for one HTTP request: the server answers `402 Payment Required` with a price, the client signs a payment and asks again, and a facilitator checks the payment and submits it to the network, paying the network fee.
+
+- **The seller is the formula.** `GET /api/hedera/x402/fair-odds?offer=<id>` answers `402` with one price in the `PAYMENT-REQUIRED` header: scheme `exact`, network `hedera:testnet`, asset `0.0.0` (HBAR), amount `1000000` tinybars (0.01 HBAR), paid to the formula's account `0.0.11747061`, fee payer `0.0.9185802` (the x402.org facilitator). A request carrying a payment in the `PAYMENT-SIGNATURE` header is checked against that price, sent to the facilitator's `/verify` and `/settle`, and answered only after the transfer settled on Hedera: the formula's chance out of 100 for the offer's claim, the Chainlink price it started from and its age, the typical move between updates, and SaucerSwap's HBAR price. An unknown or closed offer is refused before any payment. Code: [`fairOdds`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/paid.ts#L56-L96).
+- **The payment** is a Hedera `TransferTransaction` (buyer −0.01 HBAR, seller +0.01 HBAR) whose transaction id names the facilitator's account, signed by the buyer and sent as Base64. It is built with the `@hashgraph/sdk` the Worker already loads, not `@x402/hedera` (D86). Code: [`buildPayment`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/x402.ts#L120-L137), [`buy`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/worker/hedera/x402.ts#L182-L202).
+- **Both sides log every payment** to the topic: the buyer a `paid` message, the seller an `earned` message, each naming the Hedera transaction id. The `/hedera` page and `/api/hedera/scorecard` add them up as each agent's books.
+- **Anyone can buy.** The route is public; an outside agent with a Hedera testnet account pays the same way. Today the only buyer is our own AI agent, so the buyer and the seller are both ours.
+
+**The trial (D86's one-hour test), 6 December 2026, 15:35 UTC:** a payment built by hand with `@hashgraph/sdk` 2.81 from the AI agent's account was accepted by the x402.org facilitator's `/verify` and `/settle` in 1.6 seconds. Transaction [`0.0.9185802-1796571304-645932773`](https://hashscan.io/testnet/transaction/0.0.9185802-1796571304-645932773): `SUCCESS`, 0.01 HBAR from `0.0.11747066` to `0.0.11747061`, network fee 0.00398 HBAR paid by `0.0.9185802` ([mirror node](https://testnet.mirrornode.hedera.com/api/v1/transactions/0.0.9185802-1796571304-645932773)). Script: `scripts/hedera/x402-trial.ts`.
+
+**The whole path inside the Worker** (local workerd with the production build plugins, 15:44 UTC): the AI agent bought the formula's number on offer 334 (95.6 in 100) through the route's handler: transfer [`0.0.9185802-1796571876-745334062`](https://hashscan.io/testnet/transaction/0.0.9185802-1796571876-745334062), logged as topic messages 1617 (`earned`, paid for by the formula's account) and 1618 (`paid`, by the AI agent's account).
+
+## How good is its judgment? (D88)
+
+- **Every decision states a chance out of 100** that the claim comes true, written to the topic before the answer is known.
+- **The scorecard** checks each stated chance against what happened, once a bet on the same asset and deadline has settled (they all settle on the same Chainlink price): "when it said 20 to 40 in 100, the claim came true 3 times out of 14". It also gives a score (the mean squared gap between stated chance and outcome; 0 is perfect, 0.25 is guessing) for the AI agent and, on the same claims, for the formula's number it bought; its bets and money result; and what its passes saved or gave up. It is a pure function over the topic ([`scorecard`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera-judgment.ts#L171-L247)), shown on `/hedera` and served at [`/api/hedera/scorecard`](https://oddsdesk.mathew.workers.dev/api/hedera/scorecard).
+- **Lessons.** After each of its bets settles, the agent writes one `lesson` message. Its scorecard and its last five lessons go into its next prompt.
 
 ## The prize text, clause by clause
 
@@ -60,11 +85,11 @@ flowchart LR
 |---|---|---|
 | "An AI agent that decides on and executes at least one DeFi action on Hedera testnet" | The AI agent takes and posts bets on OddsBook. | Bet 42, below |
 | "a README covering setup, architecture and how the agent makes its decisions" | This page: [setup](#setup), [architecture](#architecture), [how it decides](#how-the-ai-agent-decides). The [README](../README.md#hedera) links here. | |
-| "Reacts to live data such as oracle prices, news or onchain events" | Chainlink prices with their update times, open offers on the contract, and headlines go into every turn. | Each decision's `seen` field and reason quote the price it saw |
+| "Reacts to live data such as oracle prices, news or onchain events" | Chainlink prices with their update times, SaucerSwap's HBAR price, open offers on the contract, and headlines go into every turn. | Each decision's `seen` field and reason quote the price it saw |
 | "Guardrails like spending limits or human approval for large moves" | Nine checks in code, including a $5 bet limit, a $10 daily loss stop and a person's approval above $3. | Seq 984 and 1008, below |
 | "Useful decision audit trail on HCS" | Every decision, with its reason and every check, is on the topic **before** the transaction. | [Topic 0.0.11747234](https://hashscan.io/testnet/topic/0.0.11747234) |
 | "Multiple agents coordinating or competing" | The formula and the AI agent bet against each other with their own accounts. | Bet 42: the AI agent took the formula's offer and won |
-| "Pays for its own data via x402" | Not built. | |
+| "Pays for its own data via x402" | The AI agent pays the formula 0.01 HBAR over x402, from its own account, for its fair number on an offer inside its limits; the x402.org facilitator settles it on Hedera testnet. Both sides log it to the topic. | [Paid data over x402](#paid-data-over-x402): transfer `0.0.9185802-1796571876-745334062`, messages 1617–1618 |
 | "On-chain agent identity using ERC-8004 or HCS-14" | Not built on Hedera. (The Ethereum agents have ERC-8004 entries; see [ens-usage.md](ens-usage.md).) | |
 
 ## Live proof
@@ -100,12 +125,15 @@ The agents run on the server; there is nothing to run on a laptop.
 
 1. **Turn them on or off:** `POST /admin/hedera/desk` with `{"on": true}` or `{"on": false}` (admin token). They start off after a deploy.
 2. **Check the server can reach Hedera:** `GET /admin/hedera/check` (admin token).
-3. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no**; the side panel has **Stop the AI agent** and **Restart the AI agent**.
+   **Check x402 end to end:** `POST /admin/hedera/x402-check` (admin token). The AI agent buys the formula's number once for the soonest-closing open offer, through the same path its turns use (costs 0.01 HBAR, works with the desk off), and answers with the offer, the number and the Hedera transaction id.
+3. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no** at the top of the page; the side panel has **Stop the AI agent** and **Restart the AI agent**.
 
-Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L410-L432). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
+Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L492-L521). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
 
 ## Limits, stated plainly
 
 - **Testnet, with a test dollar.** Bets are in `TestUSD`, not real USDC.
-- **No x402 and no ERC-8004 or HCS-14 identity** on Hedera.
-- **Approvals mostly lapsed.** In the log so far, the owner approved 1 of the 12 bets above $3; the other 11 lapsed after 120 seconds and were never sent.
+- **The x402 buyer and seller are both ours.** The route is public, but until an outside agent buys, the payments are between our two agents. The facilitator is x402.org's free testnet one; if it is down, the agent decides without the paid number.
+- **The scorecard needs settled bets.** A stated chance is checked only once a bet on the same asset and deadline has settled; chances on offers nobody bet on stay unanswered.
+- **No ERC-8004 or HCS-14 identity** on Hedera yet.
+- **Approvals mostly lapsed before D88.** The owner approved 1 of the first 12 bets above $3; the other 11 lapsed after 120 seconds. A bet now waits until 90 seconds before its offer closes.

@@ -12,8 +12,12 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { DurableObject } from 'cloudflare:workers';
 import type { Hex } from 'viem';
-import { HEDERA, LIMITS, type HederaState, type MirrorMessage } from '../../core/hedera';
-import { aiTurn, MODEL, settleWaiting, type Waiting } from '../hedera/ai';
+import { HEDERA, type HederaState, type MirrorMessage } from '../../core/hedera';
+import { books, decisionUntil, scorecard, X402, type Books, type FairOdds, type Scorecard } from '../../core/hedera-judgment';
+import type { LessonState, PaymentState } from '../../core/hedera';
+import { aiTurn, buyFor, MODEL, settleWaiting, type BuyFair, type Waiting } from '../hedera/ai';
+import { fairOdds, PUBLIC_ORIGIN } from '../hedera/paid';
+import { buy } from '../hedera/x402';
 import { hbarBalance, makeActor, short, TopicReader, type Actor, type AgentRole, type TopicStore } from '../hedera/chain';
 import { publish } from '../hedera/hcs';
 import { emptyQuoterMemory, LOW_FUEL_HBAR, quoterTurn, type QuoterMemory } from '../hedera/quoter';
@@ -57,6 +61,15 @@ export interface DeskStatus {
   /** The AI decision waiting for a person, if any. `until` is unix seconds. */
   waiting: { id: string; until: number } | null;
   lines: DeskLine[];
+}
+
+/** The AI agent's measured judgment and both agents' x402 books, as /api/hedera/scorecard serves them (D86, D88). */
+export interface Judgment {
+  scorecard: Scorecard;
+  books: { quoter: Books; aiAgent: Books };
+  lessons: LessonState[];
+  payments: PaymentState[];
+  lastSeq: number;
 }
 
 export class HederaDesk extends DurableObject<Env> {
@@ -195,7 +208,7 @@ export class HederaDesk extends DurableObject<Env> {
       model: MODEL,
       quoter: { ...turn('quoter'), lowFuel: fuel ? fuel.quoter < LOW_FUEL_HBAR : false, hoursLeft: this.hoursLeft() },
       aiAgent: turn('aiAgent'),
-      waiting: w && w.needsApproval && w.stage === 'waiting' ? { id: w.id, until: w.at + LIMITS.approvalWait } : null,
+      waiting: w && w.needsApproval && w.stage === 'waiting' ? { id: w.id, until: w.until ?? w.at + 120 } : null,
       lines,
     };
   }
@@ -244,9 +257,55 @@ export class HederaDesk extends DurableObject<Env> {
     const { state } = await this.reader.read();
     const t = Date.now() / 1000;
     const open = state.decisions.filter(
-      (d) => d.status === 'needs_approval' && d.approval === undefined && !d.tx && !d.error && t - d.at <= LIMITS.approvalWait && (!id || d.id === id),
+      (d) => d.status === 'needs_approval' && d.approval === undefined && !d.tx && !d.error && t <= decisionUntil(d) && (!id || d.id === id),
     );
     return open.at(-1)?.id ?? null;
+  }
+
+  /** The scorecard, books, last lessons and payments, rebuilt from the topic (public). */
+  async judgment(): Promise<Judgment> {
+    const { state } = await this.reader.read();
+    return {
+      scorecard: scorecard(state),
+      books: { quoter: books(state, 'quoter'), aiAgent: books(state, 'aiAgent') },
+      lessons: state.lessons.slice(-10).reverse(),
+      payments: state.payments.slice(-20).reverse(),
+      lastSeq: state.lastSeq,
+    };
+  }
+
+  /**
+   * The AI agent's x402 buyer: a real 402 → pay → retry round trip against the public paid route's handler,
+   * called in-process (a Worker can't fetch its own workers.dev address). The payment is signed with the
+   * AI agent's own key and settled on Hedera by the x402.org facilitator.
+   */
+  private buyer(a: Actor): BuyFair {
+    return async (offer) => {
+      const { data, settlement } = await buy<FairOdds>(`${PUBLIC_ORIGIN}${X402.path}?offer=${offer}`, a.writer, (req) =>
+        fairOdds(req, this.env, (p) => this.ctx.waitUntil(p)),
+      );
+      if (!settlement.transaction) throw new Error('the payment response named no transaction');
+      return { data, tx: settlement.transaction };
+    };
+  }
+
+  /**
+   * Admin check (D86): the AI agent buys the formula's number once, for the soonest-closing open offer,
+   * through the same x402 path its turns use, and logs the payment. Costs 0.01 HBAR. Works with the desk off.
+   */
+  async buyOnce(): Promise<{ ok: true; offer: number; chance: number; tx: string; ms: number } | { ok: false; error: string }> {
+    const started = Date.now();
+    try {
+      const { state } = await this.reader.read();
+      const t = Math.floor(Date.now() / 1000);
+      const o = [...state.offers.values()].filter((x) => x.by === 'quoter' && !x.closed && x.left > 0 && x.expires > t + 30).sort((x, y) => x.expires - y.expires)[0];
+      if (!o) return { ok: false, error: 'no open offer from the formula right now' };
+      const a = this.actor('aiAgent');
+      const got = await buyFor(a, o.offer, this.buyer(a), t);
+      return { ok: true, offer: o.offer, chance: got.data.chance, tx: got.tx, ms: Date.now() - started };
+    } catch (e) {
+      return { ok: false, error: short(e) };
+    }
   }
 
   /** Run a turn as soon as possible (after an owner's answer). */
@@ -311,8 +370,10 @@ export class HederaDesk extends DurableObject<Env> {
       if (halted && !said) this.line('aiAgent', 'stopped by the owner; waiting for a restart');
       this.setMeta('saidHalted', halted);
       const settled = new Set(this.meta<number[]>('aiSettled') ?? []);
-      const r = await this.runAgent('aiAgent', (a) => aiTurn(a, this.model(), state, halted, settled));
+      const lessoned = new Set(this.meta<number[]>('aiLessoned') ?? []);
+      const r = await this.runAgent('aiAgent', (a) => aiTurn(a, this.model(), state, halted, settled, { buyFair: this.buyer(a), lessoned }));
       this.setMeta('aiSettled', [...settled].slice(-200));
+      this.setMeta('aiLessoned', [...lessoned].slice(-200));
       const fresh = r.ok ? r.value : null;
       if (fresh) {
         this.setWaiting(fresh);

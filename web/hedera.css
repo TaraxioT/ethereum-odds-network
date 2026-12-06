@@ -532,3 +532,28 @@
     grid-column: 2;
   }
 }
+
+/* ---------- judgment and paid data (D86, D88) ---------- */
+.hd-waiting {
+  margin: 0 0 20px;
+  border: 1px solid rgba(255, 154, 61, 0.5);
+}
+
+.hd-waiting > h2 {
+  font-size: 17px;
+  margin-bottom: 4px;
+}
+
+.hd-paid {
+  margin: 6px 0 0;
+  color: var(--text-2);
+}
+
+.hd-lessons .hd-list p {
+  margin: 0 0 4px;
+}
+
+.hd-books code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

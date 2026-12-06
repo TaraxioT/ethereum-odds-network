@@ -27,10 +27,12 @@ import {
   type OfferState,
   type Role,
 } from '../../core/hedera';
+import { decisionUntil } from '../../core/hedera-judgment';
 import { formatUsd } from '../../core/money';
 import { announce } from '../components/Announcer';
 import { formatAgo, formatLeft, useNow } from '../lib/time';
 import '../hedera.css';
+import { JudgmentPanels, PaidLine, WaitingBanner } from './HederaJudgment';
 
 const POLL = 4_000;
 const DESK_POLL = 5_000;
@@ -300,7 +302,7 @@ function fateOf(d: DecisionState, s: HederaState, now: number): Fate {
   }
   if (!d.tx) {
     if (d.status === 'needs_approval' && d.approval === undefined) {
-      return now - d.at <= LIMITS.approvalWait + 20 ? { k: 'waiting', text: 'Waiting for a person' } : { k: 'lapsed', text: 'Nobody approved it' };
+      return now <= decisionUntil(d) + 20 ? { k: 'waiting', text: 'Waiting for a person' } : { k: 'lapsed', text: 'Nobody approved it' };
     }
     return now - d.at < 90 ? { k: 'sending', text: 'Sending' } : { k: 'failed', text: 'Not sent' };
   }
@@ -554,6 +556,7 @@ function Decision({ d, s, now, first, own }: { d: DecisionState; s: HederaState;
       <p className="hd-reason">
         {d.reason} <span className="muted small">Confidence: {d.confidence}.</span>
       </p>
+      <PaidLine d={d} />
       {fate.bet?.outcome && fate.bet.price !== undefined ? (
         <p className="small muted">
           Chainlink price at the deadline: <span className="num">{formatLevel(fate.bet.asset, fate.bet.price)}</span>
@@ -568,7 +571,8 @@ function Decision({ d, s, now, first, own }: { d: DecisionState; s: HederaState;
       {fate.k === 'waiting' ? (
         <div className="hd-approve" data-state={own.owner ? 'owner' : 'watching'}>
           <p className="small">
-            Above {usd(LIMITS.approvalAbove)}, so a person decides. <span className="num">{formatLeft((d.at + LIMITS.approvalWait - now) * 1000)}</span> left, then it is dropped.
+            Above {usd(LIMITS.approvalAbove)}, so a person decides. <span className="num">{formatLeft(Math.max(0, decisionUntil(d) - now) * 1000)}</span> left, then it is
+            dropped ({LIMITS.approvalCloseBefore} s before the offer closes).
           </p>
           {own.owner ? (
             <div className="hd-approve-buttons">
@@ -635,6 +639,7 @@ function Decision({ d, s, now, first, own }: { d: DecisionState; s: HederaState;
             <span>what it looked at</span>
             <span className="muted">
               {d.seen.asset && d.seen.price !== undefined ? `${d.seen.asset} at ${formatLevel(d.seen.asset, d.seen.price)}, ` : ''}
+              {d.seen.saucer ? `SaucerSwap HBAR at $${d.seen.saucer.toFixed(5)}, ` : ''}
               {d.seen.headlines} headline{d.seen.headlines === 1 ? '' : 's'}, model {d.model}
             </span>
           </li>
@@ -793,6 +798,10 @@ export function HederaPage() {
         </p>
       ) : null}
 
+      <WaitingBanner s={s} now={now} own={own}>
+        {(d) => <Decision key={d.id} d={d} s={s} now={now} first={false} own={own} />}
+      </WaitingBanner>
+
       <section className="hd-duel" aria-label="The two agents">
         <AgentCard role="quoter" s={s} now={now} />
         <span className="hd-vs" aria-hidden="true">
@@ -859,6 +868,7 @@ export function HederaPage() {
         <aside className="hd-side">
           <DeskPanel desk={desk} s={s} now={now} pass={pass} setPass={setPass} reload={reload} />
           <Limits s={s} now={now} />
+          <JudgmentPanels s={s} now={now} />
 
           <section className="panel" aria-labelledby="hd-offers-h">
             <h2 id="hd-offers-h">Open offers</h2>
@@ -889,12 +899,19 @@ export function HederaPage() {
           <section className="panel hd-how" aria-labelledby="hd-how-h">
             <h2 id="hd-how-h">How one turn goes</h2>
             <ol>
-              <li>The AI agent reads live Chainlink prices on Hedera, the formula's open offers, its own results and the latest news headlines.</li>
-              <li>The model picks one: take an offer, make its own, or pass. It gives a reason.</li>
-              <li>Code checks the pick against the limits. A bet above {usd(LIMITS.approvalAbove)} waits for a person.</li>
+              <li>
+                The AI agent reads live Chainlink prices on Hedera, SaucerSwap's HBAR price, the formula's open offers, its own results, scorecard and lessons, and the latest
+                news headlines.
+              </li>
+              <li>When an offer is inside its limits, it pays the formula 0.01 HBAR over x402 for its fair number on that offer, from its own account.</li>
+              <li>The model picks one: take an offer, make its own, or pass. It gives a reason and its chance out of 100 that the claim comes true.</li>
+              <li>
+                Code checks the pick against the limits. A bet above {usd(LIMITS.approvalAbove)} waits for a person until {LIMITS.approvalCloseBefore} s before the offer closes.
+              </li>
               <li>The decision and every check go onto Hedera's public log. Only then is the transaction sent.</li>
               <li>The formula answers within about 20 seconds: it takes the AI agent's offer if the price is good, or leaves it.</li>
               <li>At the deadline the contract reads the Chainlink price itself and pays the winner.</li>
+              <li>The AI agent writes a lesson about each of its settled bets. Its scorecard checks every stated chance against what happened.</li>
             </ol>
           </section>
         </aside>

@@ -30,8 +30,10 @@ These are things to check, not tasks to schedule. Each says what it decides.
 - Where the two agents run during judging: they are local scripts, so a laptop has to stay on. Moving them into the Worker is not planned before the deadline.
 - How long 10 HBAR per agent lasts: about 1.1 HBAR a bet, plus a fraction of a cent per log message.
 - Whether the AI agent stays ahead now that the formula replaces offers when the price moves. The page's score since the change is the measure.
-- ~~A bet that waits for a person often loses its offer.~~ Mostly answered by D58: the formula replaces an offer on a price move at most once per 10 minutes per asset, longer than the 2-minute approval window.
-- Not started: scheduled settlement (HIP-1215), x402 for paid data, and an on-chain identity (ERC-8004 or HCS-14).
+- ~~A bet that waits for a person often loses its offer.~~ Mostly answered by D58: the formula replaces an offer on a price move at most once per 10 minutes per asset. Since D88 a bet waits until 90 seconds before its offer closes (at most 10 minutes).
+- ~~x402 for paid data.~~ Built (D86): the trial passed on 6 December, see `docs/hedera-usage.md`. Open: whether any outside agent buys the formula's number.
+- Whether the AI agent's stated chances turn out well calibrated. The scorecard on `/hedera` is the measure; it needs a day of settled bets.
+- Not started: scheduled settlement (HIP-1215) and an on-chain identity (ERC-8004 or HCS-14).
 
 ## Interfaces
 Mostly answered in [research/agent-interfaces.md](research/agent-interfaces.md). Still open:

@@ -174,6 +174,15 @@ Txs: registry [`0x388651b5…`](https://sepolia.etherscan.io/tx/0x388651b5d3257e
 - **A topic's submit key can't change without an admin key**, and ours has none. A new writer (the desk account behind the owner's buttons) therefore pays for its message and has it co-signed by one of the three allowed keys (the quoter's). Checked live: message 391, payer `0.0.11750379`, read back as the owner.
 - **Fuel.** A bet costs about 1.1 HBAR and the formula posted an offer per asset every few minutes. Offers now last 20 minutes, a price-move replacement happens at most once per 10 minutes per asset, and below 10 HBAR the formula only settles and takes. The desk reports hours of gas left from about two hours of balance readings.
 - Sources: https://docs.hedera.com/hedera/sdks-and-apis/rest-api/topics, https://docs.chain.link/data-feeds/price-feeds/addresses?network=hedera; live calls on Hedera testnet on 5 December 2026.
+
+## Hedera testnet: x402 paid data (checked 6 December 2026)
+
+- **The x402.org facilitator accepts a payment built by hand with `@hashgraph/sdk` 2.81** (D86's trial). A `TransferTransaction` (buyer −1,000,000 tinybars, seller +1,000,000) with `TransactionId.generate(<fee payer 0.0.9185802>)`, frozen, signed by the buyer and sent as Base64 passed `/verify` and `/settle` in 1.6 s: [`0.0.9185802-1796571304-645932773`](https://hashscan.io/testnet/transaction/0.0.9185802-1796571304-645932773), `SUCCESS`, network fee 0.00398 HBAR charged to the facilitator. So `@x402/hedera` and its second Hedera SDK are not needed.
+- **The facilitator's `/settle` answer names the buyer as `payer`** (`0.0.11747066`), not the fee payer the scheme document describes, and the transaction id as `transaction` (`0.0.9185802@1796571304.645932773`). The code accepts `transaction` or `transactionId`.
+- **The same payment works from inside the Worker build** (local workerd with the `hederaWebBuild` plugin): transfer `0.0.9185802-1796571876-745334062`, logged on the topic as messages 1617 and 1618.
+- **A Worker can't fetch its own workers.dev address**, so the AI agent buys through the paid route's handler called in-process: the same 402 → pay → retry exchange over `Request` and `Response` objects, and the same facilitator calls.
+- **SaucerSwap's `GET /tokens/0.0.1456986`** (mainnet WHBAR) returns `priceUsd` with no key ($0.05165 at 15:30 UTC), one small response instead of the 1,544-token list.
+- Sources: https://github.com/x402-foundation/x402/blob/main/specs/schemes/exact/scheme_exact_hedera.md , https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/http.md , https://x402.org/facilitator/supported ; live calls on 6 December 2026.
 ## ENSv2 for titles, the Hall and lineage (probed on Sepolia, 5 December 2026)
 
 Probes ran against a throwaway UserRegistry (`scripts/ens/probe-v2.sh`, run `probe-1796484182`, registry `0x3c56…8B7c`, deployed from the Sepolia UserRegistry implementation `0x0822…a126`). Source read alongside: ensdomains/contracts-v2, branch `post-audit-2` (`PermissionedRegistry.sol`, `EnhancedAccessControl.sol`, `RegistryRolesLib.sol`).

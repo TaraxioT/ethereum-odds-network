@@ -202,7 +202,7 @@ Contracts the integration talks to (Sepolia): Universal Router [`0x3A9D48AB…F9
 
 ## Hedera
 
-For Hedera's "Smartest DeFi Agent" prize, two agents bet against each other on **Hedera testnet**: a formula that posts offers from Chainlink prices, and an AI agent (Claude Haiku 5.5) that decides once a minute to take, post or pass. Every decision, with its reason and the result of nine checks written in code, goes onto an HCS topic **before** any transaction; bets above $3 wait for a person. Both run on our server in the `HederaDesk` Durable Object, which an admin turns on or off; watch them at [`/hedera`](https://oddsdesk.mathew.workers.dev/hedera). This feature is separate from the Sepolia house above.
+For Hedera's "Smartest DeFi Agent" prize, two agents bet against each other on **Hedera testnet**: a formula that posts offers from Chainlink prices, and an AI agent (Claude Haiku 5.5) that decides once a minute to take, post or pass. Every decision, with its reason, its chance out of 100 and the result of nine checks written in code, goes onto an HCS topic **before** any transaction; bets above $3 wait for a person. The AI agent pays the formula 0.01 HBAR over **x402** for its fair number on an offer it could take, and writes a lesson after each settled bet; a public scorecard checks its stated chances against what happened. Both run on our server in the `HederaDesk` Durable Object, which an admin turns on or off; watch them at [`/hedera`](https://oddsdesk.mathew.workers.dev/hedera). This feature is separate from the Sepolia house above.
 
 Setup, architecture, how the agent decides, and live proof: **[docs/hedera-usage.md](docs/hedera-usage.md)**. Decision log: HCS topic [`0.0.11747234`](https://hashscan.io/testnet/topic/0.0.11747234).
 

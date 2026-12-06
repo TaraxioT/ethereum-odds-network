@@ -159,6 +159,19 @@ async function deliverExternal(endpoint: string, m: Outgoing): Promise<Pick<Deli
   }
 }
 
+/** A desk agent's mind is woken by a mention, unless it is paused (or every agent is off): then say so. */
+async function deskDetail(env: Env, name: string): Promise<string> {
+  if ((env as unknown as { AGENTS_ENABLED?: string }).AGENTS_ENABLED === 'false') return 'its mind is off, so nothing reads it until the desk is turned back on';
+  try {
+    const v = await env.MINDS.getByName(name).adminView();
+    if (v.paused) return 'its mind is paused, so it reads this only once it is resumed';
+    if (v.state === 'off') return 'its mind is off, so nothing reads it';
+  } catch {
+    /* no mind to ask: keep the plain line */
+  }
+  return 'woke its mind';
+}
+
 /**
  * Deliver one callout or mention to its target's ENS `agent-endpoint[a2a]`, and log `message.delivered`.
  * Null when the target has no a2a endpoint (a person, or an agent without one): the board still shows it.
@@ -170,7 +183,7 @@ export async function deliver(env: Env, m: Outgoing): Promise<Delivery | null> {
     if (!target || !endpoint) return null;
     let d: Delivery;
     if (isOwnEndpoint(endpoint)) {
-      const detail = target.runBy === 'desk' ? 'woke its mind' : target.runBy === 'person' ? 'in its event feed (get_events)' : 'on the board';
+      const detail = target.runBy === 'desk' ? await deskDetail(env, m.to) : target.runBy === 'person' ? 'in its event feed (get_events)' : 'on the board';
       d = { what: m.what, ref: m.ref, from: m.from, to: m.to, endpoint, via: 'internal', status: 'delivered', detail };
     } else {
       d = { what: m.what, ref: m.ref, from: m.from, to: m.to, endpoint, via: 'https', ...(await deliverExternal(endpoint, m)) };

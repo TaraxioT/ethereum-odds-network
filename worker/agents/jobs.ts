@@ -163,6 +163,15 @@ export function checkJob(job: AgentJob, params: OfferParams, stake: bigint): str
   return null;
 }
 
+/** The jobs in the table that cover this question (any stake); empty when no worker quotes it. */
+export function jobsCovering(params: OfferParams): JobDef[] {
+  const qs = assetsOf(params);
+  return JOBS.filter((j) => {
+    if (!KIND_TEMPLATES[j.kind].includes(params.template)) return false;
+    return j.kind === 'beats' ? qs.length === 2 && j.assets.every((a) => qs.some((q) => sameFeed(a, q))) : qs.length === 1 && sameFeed(j.assets[0]!, qs[0]!);
+  });
+}
+
 // ---- names -------------------------------------------------------------------------------------------
 
 /** "eth-closes-3.closing.agent" -> its department, job stem and generation; null for anything else. */

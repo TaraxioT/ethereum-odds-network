@@ -7,13 +7,14 @@
 //   POST /api/v1/challenges           { name, template, params, myStake, theirStake, minutes? }
 //   POST /api/v1/claim                { betId? }
 //   GET  /api/v1/events?after=&limit=
+//   GET  /api/v1/events/wait?after=&timeoutMs=   (long poll, at most 25 s)
 //   GET  /api/v1/profiles/:name
 //   GET  /api/v1/me
 // Authorization: Bearer <API token>, required for POSTs and /me.
 
 import { error, json } from '../http';
 import { tokenOwner } from '../tokens/routes';
-import { asServiceError, challenge, claim, getEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
+import { asServiceError, challenge, claim, getEvents, waitForEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
 
 const NUMERIC = new Set(['lineCents', 'lowCents', 'highCents', 'moveBps']);
 const PARAM_KEYS = ['a', 'b', 'feed', 'lineCents', 'direction', 'side', 'lowCents', 'highCents', 'moveBps'];
@@ -103,6 +104,7 @@ export const V1_ROUTES: V1Route[] = [
   { method: 'POST', path: '/api/v1/challenges', write: true, op: (env, c, _u, b) => challenge(env, c, b as never) },
   { method: 'POST', path: '/api/v1/claim', write: true, op: (env, c, _u, b) => claim(env, c, b as never) },
   { method: 'GET', path: '/api/v1/events', op: (env, c, url) => getEvents(env, c, defined({ after: num(q(url, 'after')), limit: num(q(url, 'limit')) })) },
+  { method: 'GET', path: '/api/v1/events/wait', op: (env, c, url) => waitForEvents(env, c, defined({ after: num(q(url, 'after')), timeoutMs: num(q(url, 'timeoutMs')), limit: num(q(url, 'limit')) })) },
   { method: 'GET', path: '/api/v1/profiles/:name', op: (env, c, _u, _b, p) => getProfile(env, c, { name: decodeURIComponent(p.name!) }) },
   { method: 'GET', path: '/api/v1/me', write: true, op: (env, c) => myAgent(env, c) },
 ];

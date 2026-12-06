@@ -39,7 +39,7 @@ import { sepolia } from 'viem/chains';
 import { ensRecordHookAbi, erc20Abi, oddsBookAbi, titlesAbi } from '../core/abi';
 import { SEPOLIA, bookFor, dnsEncode } from '../core/chain';
 import deployment from '../deployments/sepolia.json';
-import { findByExternalId } from '../worker/wallets/send';
+import { findByExternalId, findWallet } from '../worker/wallets/send';
 import { agentWalletLabel } from '../worker/wallets/labels';
 
 // ---- env, clients, links ----------------------------------------------------------------
@@ -159,7 +159,7 @@ async function resolverOf(name: string): Promise<Hex | null> {
 
 /** Record keys an agent's name carries, and the setter bit each needs (PermissionedResolver: text 1<<4, data 1<<24, addr 1<<0). */
 const KEYS: Array<{ key: string; bit: bigint }> = [
-  ...['odds-record', 'marked-by', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]', 'settings', 'thesis', 'parent', 'class'].map((key) => ({ key, bit: 1n << 4n })),
+  ...['odds-record', 'marked-by', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'agent-endpoint[web]', 'settings', 'thesis', 'parent', 'class', 'challenge-cap'].map((key) => ({ key, bit: 1n << 4n })),
   { key: 'payment-preference', bit: 1n << 24n },
 ];
 
@@ -177,7 +177,8 @@ async function printWriters(name: string, indent = '  '): Promise<void> {
     { who: 'relayer', addr: RELAYER },
     { who: 'hook', addr: SEPOLIA.ensRecordHook },
     ...(own ? [{ who: 'own wallet', addr: own }] : []),
-    ...(parentAddr ? [{ who: `parent (${parentName})`, addr: parentAddr }] : []),
+    // A person's agent's parent is its person, who writes its challenge-cap (D78).
+    ...(parentAddr ? [{ who: name.startsWith('agent.') ? `its person (${parentName})` : `parent (${parentName})`, addr: parentAddr }] : []),
   ];
   const resources = [0n, ...KEYS.map((k) => BigInt(keccak256(toBytes(k.key))))];
   const reads = await pc.multicall({
@@ -506,7 +507,12 @@ async function cmdAgent(label?: string): Promise<void> {
   console.log(`  address ${addr}  ${ADDR(addr)}`);
   const exp = await expiryOf(name);
   if (exp !== null) check(exp * 1000 - Date.now() > 6 * 3_600_000, `lease ends ${when(exp)}`);
-  if (privyCreds) {
+  // A person's agent (agent.<person>.<parent>) has a Privy wallet labelled user-agent-<n>; fleet agents have agent-<leaf>.
+  const personsAgent = name.startsWith('agent.') && name !== `agent.${SEPOLIA.ensParent}`;
+  if (privyCreds && personsAgent) {
+    const w = await findWallet(privyCreds, (x) => same(x.address, addr)).catch(() => null);
+    check(!!w && /^user-agent-\d+$/.test(w.external_id ?? ''), `ENS addr = Privy wallet ${w?.external_id ?? 'user-agent-<n> (not found)'}${w ? ` (${w.id})` : ''}`);
+  } else if (privyCreds) {
     const wl = agentWalletLabel(agentLabel(name));
     const w = await findByExternalId(privyCreds, wl).catch(() => null);
     check(!!w && same(w.address, addr), `ENS addr = Privy wallet ${wl}${w ? ` (${w.id})` : ''}`);
@@ -514,7 +520,7 @@ async function cmdAgent(label?: string): Promise<void> {
   console.log('\nWho may write each record key (roles read from the resolver)');
   await printWriters(name);
   console.log('\nENS records (through the Universal Resolver)');
-  for (const key of ['odds-record', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'marked-by', 'thesis', 'parent']) {
+  for (const key of ['odds-record', 'agent-context', 'agent-endpoint[mcp]', 'agent-endpoint[a2a]', 'marked-by', 'thesis', 'parent', ...(personsAgent ? ['challenge-cap'] : [])]) {
     const v = await ensText(name, key);
     console.log(`  ${key.padEnd(20)} ${v ? JSON.stringify(v.length > 110 ? `${v.slice(0, 110)}…` : v) : '(empty)'}`);
   }

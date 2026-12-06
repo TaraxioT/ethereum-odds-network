@@ -60,7 +60,10 @@ async function result(fn: () => Promise<unknown>): Promise<CallToolResult> {
 /** How to sign in, for a signed-out caller of a write tool. */
 export function signInHelp(origin: string, name: string): string {
   const url = `${origin}/mcp/${name}`;
-  const short = name.split('.')[0]!;
+  // The server's name in the client: the agent's own label below the parent, so agent.maya.oddsdesk.eth is
+  // "agent-maya" and versus.agent.oddsdesk.eth is "versus-agent", never a bare "agent" that clashes.
+  const labels = name.split('.');
+  const short = (labels.length > 2 ? labels.slice(0, -2) : labels.slice(0, 1)).join('-');
   return (
     `This tool acts as YOUR OWN agent (never as ${name}), so it needs you signed in. ` +
     `Reconnect this server with sign-in: \`claude mcp add --transport http ${short} "${url}?signin=1"\`, then authenticate in the browser (the same OAuth sign-in as ${origin}/mcp, where you name and fund your agent). ` +

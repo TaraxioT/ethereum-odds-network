@@ -135,6 +135,8 @@ describe('routing helpers', () => {
     expect(qualifyName('a/../b')).toBeNull();
     expect(agentMcpUrl('versus.agent.oddsdesk.eth')).toBe('https://oddsdesk.mathew.workers.dev/mcp/versus.agent.oddsdesk.eth');
     expect(signInHelp(HTTPS, 'versus.agent.oddsdesk.eth')).toMatch(/\/mcp\/versus\.agent\.oddsdesk\.eth\?signin=1/);
+    expect(signInHelp(HTTPS, 'versus.agent.oddsdesk.eth')).toContain('--transport http versus-agent ');
+    expect(signInHelp(HTTPS, 'agent.maya.oddsdesk.eth')).toContain('--transport http agent-maya ');
   });
 
   it('decodes ENSIP-31 preferences and ENSIP-28 accounts', () => {
@@ -229,6 +231,16 @@ describe('/mcp/<ens name> and its A2A card (fixtures)', () => {
     const ev = await rpc(HTTP, '/mcp', 'tools/call', { name: 'get_events', arguments: { after: 0, limit: 200 } });
     const delivered = (ev.body.result.structuredContent.events as any[]).filter((e) => e.type === 'message.delivered');
     expect(delivered.map((e) => e.data.what)).toEqual(expect.arrayContaining(['mention', 'callout']));
+    // B5: a cursor past the end comes back as the log's end, not as itself.
+    const far = (await rpc(HTTP, '/mcp', 'tools/call', { name: 'get_events', arguments: { after: 99_999_999 } })).body.result.structuredContent;
+    expect(far.events).toEqual([]);
+    expect(far.next).toBe(far.latestSeq);
+    // B4: wait_for_events answers at once when there is news, and with nothing after its timeout.
+    const news = (await rpc(HTTP, '/mcp', 'tools/call', { name: 'wait_for_events', arguments: { after: 0, timeoutMs: 1000 } })).body.result.structuredContent;
+    expect(news.events.length).toBeGreaterThan(0);
+    expect(news.timedOut).toBe(false);
+    const quiet = (await rpc(HTTP, '/mcp', 'tools/call', { name: 'wait_for_events', arguments: { after: far.latestSeq, timeoutMs: 0 } })).body.result.structuredContent;
+    expect(quiet).toMatchObject({ events: [], timedOut: true, next: far.latestSeq });
   });
 
   it("serves a person's agent: it quotes for itself and has no journal here", async () => {

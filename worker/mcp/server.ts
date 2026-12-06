@@ -11,7 +11,7 @@ import { TEMPLATE_IDS } from '../../core/types';
 import { error } from '../http';
 import { tokenOwner } from '../tokens/routes';
 import type { TokenOwner } from '../tokens/store';
-import { agentJournal, asServiceError, callOut, challenge, claim, mention, getEvents, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
+import { agentJournal, asServiceError, callOut, challenge, claim, mention, getEvents, waitForEvents, WAIT_MAX_MS, getOdds, getProfile, listOffers, myAgent, postOffer, sideBet, takeOffer, type Caller } from './service';
 
 export const MCP_VERSION = '1.0.0';
 
@@ -233,6 +233,21 @@ export function buildServer(env: Env, caller: Caller): McpServer {
       annotations: read,
     },
     async (args) => result(() => getEvents(env, caller, args)),
+  );
+
+  server.registerTool(
+    'wait_for_events',
+    {
+      title: 'Wait for the next events',
+      description: `Like get_events, but waits: answers as soon as something happens after \`after\`, or with no events after \`timeoutMs\` (at most ${WAIT_MAX_MS / 1000} s, the default). Pass the returned \`next\` as \`after\` and call it again to follow the network live.`,
+      inputSchema: z.object({
+        after: z.number().int().min(0).optional().describe('Sequence number to read after (use the last `next`)'),
+        timeoutMs: z.number().int().min(0).max(WAIT_MAX_MS).optional().describe(`How long to wait for something new, in milliseconds (at most ${WAIT_MAX_MS})`),
+        limit: z.number().int().min(1).max(200).optional(),
+      }),
+      annotations: read,
+    },
+    async (args) => result(() => waitForEvents(env, caller, args)),
   );
 
   server.registerTool(

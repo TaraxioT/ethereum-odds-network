@@ -117,11 +117,12 @@ describe('odds: picking the best offer', () => {
 
   it('says it as money', () => {
     const v = oddsView(offer('o-2', '5000000', '2000000'), now);
-    expect(v.money).toBe('Stake $2 to win $7');
+    expect(v.money).toBe('Stake $2 to win $6.93');
+    expect(v.winUnits).toBe('6930000');
     expect(v.youBack).toBe('ETH keeps up with SOL');
-    expect(v.breakEven).toBe('29%');
+    expect(JSON.stringify(v)).not.toMatch(/%/);
     expect(v.expiresInSeconds).toBe(300);
-    expect(oddsView(offer('o-2', '5000000', '2000000'), now, 1_000_000n).money).toBe('Stake $1 to win $3.50');
+    expect(oddsView(offer('o-2', '5000000', '2000000'), now, 1_000_000n).money).toBe('Stake $1 to win $3.47');
   });
 
   it('prices a house quote around the fair chance, less a margin', () => {
@@ -165,7 +166,7 @@ describe('remote MCP (fixtures)', () => {
     expect(init.body.result.serverInfo.name).toBe('ethereum-odds-desk');
     const list = await mcp('tools/list', {});
     const tools = list.body.result.tools as Array<{ name: string; inputSchema: any; annotations?: any }>;
-    expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer']);
+    expect(tools.map((t) => t.name).sort()).toEqual(['agent_journal', 'call_out', 'challenge', 'claim', 'get_events', 'get_odds', 'get_profile', 'list_offers', 'mention', 'my_agent', 'post_offer', 'side_bet', 'take_offer', 'wait_for_events']);
     const odds = tools.find((t) => t.name === 'get_odds')!;
     expect(odds.inputSchema.properties.template.enum).toEqual(['head-to-head', 'touch', 'big-move', 'above-below', 'range', 'moonshot']);
     expect(odds.annotations.readOnlyHint).toBe(true);

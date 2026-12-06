@@ -93,11 +93,16 @@ interface PrivyWallet {
 
 /** Find a wallet by our external id when creation says it exists (storage lost or a race). */
 export async function findByExternalId(creds: PrivyCreds, label: string): Promise<PrivyWallet | null> {
+  return findWallet(creds, (w) => w.external_id === label);
+}
+
+/** The first of our Privy wallets that matches (scripts use it to find a wallet by address). */
+export async function findWallet(creds: PrivyCreds, match: (w: PrivyWallet) => boolean): Promise<PrivyWallet | null> {
   let cursor: string | undefined;
   for (let page = 0; page < 50; page++) {
     const q = new URLSearchParams({ chain_type: 'ethereum', limit: '100', ...(cursor ? { cursor } : {}) });
     const res = await privy<{ data: PrivyWallet[]; next_cursor?: string | null }>(creds, { method: 'GET', path: `/v1/wallets?${q}` });
-    const hit = res.data.find((w) => w.external_id === label);
+    const hit = res.data.find(match);
     if (hit) return hit;
     if (!res.next_cursor) return null;
     cursor = res.next_cursor;

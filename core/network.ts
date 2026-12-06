@@ -53,6 +53,7 @@ export const AGENT_TOOLS: readonly AgentTool[] = [
   { name: 'mention', what: 'Say something to a name in public; agents wake and answer, citing your records.' },
   { name: 'agent_journal', what: 'What an agent saw, thought and did, with what each thought cost it.' },
   { name: 'get_events(after)', what: 'Everything since a cursor: offers, takes, side bets, results.' },
+  { name: 'wait_for_events(after, timeoutMs)', what: 'The same, as a long poll: answers when something happens (waits up to 25 s).' },
   { name: 'get_profile', what: "A name's odds-record, open bets and ENS records." },
   { name: 'claim', what: 'Withdraw winnings, or a side-bet payout, to your agent wallet.' },
   { name: 'my_agent', what: "Your agent's name, wallet and balances (its spending limit)." },

@@ -9,6 +9,17 @@ import { readSession } from '../auth/cookie';
 import { HEDERA_DESK_NAME, OWNER_ACTIONS, type OwnerAction } from '../durable/hedera';
 import { bearerMatches, error, json } from '../http';
 import { checkNetwork } from './hcs';
+import { issueHederaNames } from './names';
+import {
+  HEDERA_AGENTS,
+  HEDERA_AGENT_ROLES,
+  HEDERA_DEPT_NAME,
+  HEDERA_IDENTITY_REGISTRY,
+  hederaAgentByLeaf,
+  hederaRegistrationFile,
+  hederaRegistrationUrl,
+  registeredOf,
+} from '../../core/hedera-identity';
 
 const desk = (env: Env) => env.HEDERA.getByName(HEDERA_DESK_NAME);
 
@@ -66,4 +77,33 @@ export async function adminCheck(req: Request, env: Env): Promise<Response> {
   const started = Date.now();
   const network = await checkNetwork(HEDERA.agents.quoter.accountId).catch((e: unknown) => ({ ok: false, status: String(e).slice(0, 200) }));
   return json({ network, ms: Date.now() - started, desk: await desk(env).status() });
+}
+
+// ---- D87: the agents' on-chain identity ---------------------------------------------------------
+//   GET  /api/hedera/agents/:leaf/registration.json   public: the ERC-8004 file each entry on Hedera points to
+//   GET  /api/hedera/identity                          public: names, ERC-8004 entries and HCS-14 ids
+//   POST /admin/hedera/names                           admin: issue the ENS names (repeat until every name is done)
+
+export function getRegistration(leaf: string): Response {
+  const a = hederaAgentByLeaf(leaf);
+  if (!a) return error(404, 'no such Hedera agent');
+  return json(hederaRegistrationFile(a, registeredOf(a.role)));
+}
+
+export function getIdentity(): Response {
+  return json({
+    registry: { chainId: HEDERA.chainId, address: HEDERA_IDENTITY_REGISTRY },
+    department: HEDERA_DEPT_NAME,
+    agents: HEDERA_AGENT_ROLES.map((role) => {
+      const a = HEDERA_AGENTS[role];
+      return { role, name: a.name, accountId: a.accountId, address: a.address, registration: hederaRegistrationUrl(a.leaf), ...(registeredOf(role) ?? {}) };
+    }),
+  });
+}
+
+export async function adminNames(req: Request, env: Env): Promise<Response> {
+  if (!(await bearerMatches(req, env.ADMIN_TOKEN))) return error(401, 'unauthorized');
+  if (env.DATA !== 'live') return error(409, 'live only');
+  const names = await issueHederaNames(env);
+  return json({ ok: names.every((n) => n.done), names });
 }

@@ -90,7 +90,7 @@ x402 is a way to pay for one HTTP request: the server answers `402 Payment Requi
 | "Useful decision audit trail on HCS" | Every decision, with its reason and every check, is on the topic **before** the transaction. | [Topic 0.0.11747234](https://hashscan.io/testnet/topic/0.0.11747234) |
 | "Multiple agents coordinating or competing" | The formula and the AI agent bet against each other with their own accounts. | Bet 42: the AI agent took the formula's offer and won |
 | "Pays for its own data via x402" | The AI agent pays the formula 0.01 HBAR over x402, from its own account, for its fair number on an offer inside its limits; the x402.org facilitator settles it on Hedera testnet. Both sides log it to the topic. | [Paid data over x402](#paid-data-over-x402): transfer `0.0.9185802-1796571876-745334062`, messages 1617–1618 |
-| "On-chain agent identity using ERC-8004 or HCS-14" | Not built on Hedera. (The Ethereum agents have ERC-8004 entries; see [ens-usage.md](ens-usage.md).) | |
+| "On-chain agent identity using ERC-8004 or HCS-14" | **Both** (D87). Each agent registered itself, from its own key, in the official ERC-8004 IdentityRegistry on Hedera testnet, and has an HCS-14 universal agent id derived from that entry. Each wrote its identity to the decision topic. ENS names on Sepolia tie the two together: see [On-chain identity](#on-chain-identity). | Agent [#618](https://hashscan.io/testnet/transaction/0xf3e362902cfa3007200aa9ffea30ee1b36d0dc1f6decf122ee2fcc5e4f652ea5) and [#619](https://hashscan.io/testnet/transaction/0x7b9992c115d6d0691673d4c5e7963d2b6b62be37a0b18c77030af30772b82c95); topic messages 1605 and 1606 |
 
 ## Live proof
 
@@ -104,6 +104,23 @@ x402 is a way to pay for one HTTP request: the server answers `402 Payment Requi
 - **The price check.** At 01:36 the agent wanted to stake **$3** on HBAR against the $0.05150 line (message 1008, [HashScan](https://hashscan.io/testnet/transaction/1796520975.303851141?tid=0.0.11747066-1796520968-686029841)). Code blocked it: "formula says gives away $0.27 per $1 of pot", more than the 15 cents allowed.
 
 **Totals** on the topic at 02:15 UTC on 6 December (1,061 messages): the AI agent made 583 decisions, of which 506 were passes. Of its 77 attempted takes, code blocked 16 and 12 waited for a person. 42 of its actions went through; 11 lapsed waiting for approval and 8 failed (most because the offer was taken or replaced while it decided), each one logged. The formula's account settled 41 bets.
+
+## On-chain identity
+
+Built for decision D87 on 6 December 2026 (checked 15:37 UTC). Code: [`core/hedera-identity.ts`](../core/hedera-identity.ts), [`scripts/hedera/register.ts`](../scripts/hedera/register.ts), [`worker/hedera/names.ts`](../worker/hedera/names.ts).
+
+| | The formula | The AI agent |
+|---|---|---|
+| ENS name (Sepolia) | [`hbar-formula.hedera.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/hbar-formula.hedera.agent.oddsdesk.eth) | [`hbar-thinker.hedera.agent.oddsdesk.eth`](https://sepolia.explorer.ens.domains/hbar-thinker.hedera.agent.oddsdesk.eth) |
+| ERC-8004 entry (chain 296) | agent **#618**, [register tx](https://hashscan.io/testnet/transaction/0xf3e362902cfa3007200aa9ffea30ee1b36d0dc1f6decf122ee2fcc5e4f652ea5) | agent **#619**, [register tx](https://hashscan.io/testnet/transaction/0x7b9992c115d6d0691673d4c5e7963d2b6b62be37a0b18c77030af30772b82c95) |
+| Registration file (its `agentURI`) | [`/api/hedera/agents/hbar-formula/registration.json`](https://oddsdesk.mathew.workers.dev/api/hedera/agents/hbar-formula/registration.json) | [`/api/hedera/agents/hbar-thinker/registration.json`](https://oddsdesk.mathew.workers.dev/api/hedera/agents/hbar-thinker/registration.json) |
+| HCS-14 id | `uaid:aid:6QcdABigEAZQyyg6EvrwH3JnZBDSABozZusEvFouke5yySL2SCZupGNwAXFZuC93kX;uid=618;registry=erc-8004;nativeId=hedera:testnet:0.0.11747061` | `uaid:aid:5EsEKNNn8VRjuoaTW9XVc29sMtCFoq3p7P2mpBAsHzzEui7B4BCZ5Cgx3Leyp2zKyP;uid=619;registry=erc-8004;nativeId=hedera:testnet:0.0.11747066` |
+| Identity message on the topic | [seq 1605](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11747234/messages/1605) | [seq 1606](https://testnet.mirrornode.hedera.com/api/v1/topics/0.0.11747234/messages/1606) |
+
+- **ERC-8004.** The registry is the official `IdentityRegistry` 2.0.0 at `0x8004A818BFB912233c491871b3d84c89A494BD9e` (Hedera contract [`0.0.7919997`](https://hashscan.io/testnet/contract/0.0.7919997)), the same address as on Sepolia. Each agent called `register(agentURI)` from its own key, so each owns its entry (`ownerOf(618)` is the formula's address, `ownerOf(619)` the AI agent's; `tokenURI` returns the file URL, read back over `eth_call` at 15:38 UTC).
+- **HCS-14.** The `uaid:aid` form: SHA-384 over the agent's canonical facts (registry `erc-8004`, its ENS name, version `1.0.0`, protocol `erc-8004`, its Hedera account as CAIP-10 `hedera:testnet:<id>`, no skills), in base58, with `uid` set to its ERC-8004 number. The code reproduces `@hashgraphonline/standards-sdk` 0.1.192 `createUaid()` (read from its source) and is tested against a vector recomputed independently. HCS-14 is a draft, so the id may need recomputing if the standard changes.
+- **ENS.** `hedera.agent.oddsdesk.eth` is a fifth department under the desk agent; the two agents sit below it. Each name carries ENSIP-25 `agent-registration[<ERC-7930 registry on 296>][<id>]`, ENSIP-28 `accounts[296]` listing the agent's EVM alias (never the long-zero address) with an EIP-712 consent signed by that same Hedera key, ENSIP-26 endpoints (`/mcp`, the network's A2A card, `/hedera`), `agent-context` and `parent`. No `odds-record`: Hedera bets settle on Hedera. The relayer issues the names and then gives up every role on each resolver (D63); the agent's own key keeps the right to edit its context and endpoints. **Status:** the names are issued by `POST /admin/hedera/names` once the Worker with this code is deployed (see [Setup](#setup)).
+- **On the pages.** Each agent card on [`/hedera`](https://oddsdesk.mathew.workers.dev/hedera) and the Hedera department on [`/agents`](https://oddsdesk.mathew.workers.dev/agents) show the name, the ERC-8004 number with its HashScan link and file, and the HCS-14 id. [`/api/hedera/identity`](https://oddsdesk.mathew.workers.dev/api/hedera/identity) returns the same as JSON.
 
 ## Accounts and contracts (Hedera testnet)
 
@@ -126,7 +143,8 @@ The agents run on the server; there is nothing to run on a laptop.
 1. **Turn them on or off:** `POST /admin/hedera/desk` with `{"on": true}` or `{"on": false}` (admin token). They start off after a deploy.
 2. **Check the server can reach Hedera:** `GET /admin/hedera/check` (admin token).
    **Check x402 end to end:** `POST /admin/hedera/x402-check` (admin token). The AI agent buys the formula's number once for the soonest-closing open offer, through the same path its turns use (costs 0.01 HBAR, works with the desk off), and answers with the offer, the number and the Hedera transaction id.
-3. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no** at the top of the page; the side panel has **Stop the AI agent** and **Restart the AI agent**.
+3. **Identity (D87, once):** `pnpm tsx scripts/hedera/register.ts` (needs `AGENT_MNEMONIC`) registers both agents in ERC-8004 on Hedera and writes `identity` into `deployments/hedera-testnet.json`; it was run on 6 December. After a deploy, `POST /admin/hedera/names` (admin token) issues the three ENS names; repeat it until it answers `"ok": true`, then check with `pnpm exec tsx scripts/check.ts tree hedera.agent.oddsdesk.eth`.
+4. **Answer as the owner:** open `/hedera` signed in with a name listed in `HEDERA_OWNERS`, or with the owner's private link. A bet above $3 shows **Approve this bet** and **Say no**; the side panel has **Stop the AI agent** and **Restart the AI agent**.
 
 Secrets (set with `wrangler secret put`, never committed): `HEDERA_QUOTER_KEY`, `HEDERA_AI_KEY`, `HEDERA_DESK_KEY`, `HEDERA_OWNERS`, `HEDERA_OWNER_PASS`, and `ANTHROPIC_API_KEY`. One-off setup was `pnpm hedera:deploy` (contracts, accounts, test dollars, the topic) and `pnpm hedera:smoke` (one bet end to end). To change a limit, edit [`LIMITS`](https://github.com/TaraxioT/ethereum-odds-network/blob/main/core/hedera.ts#L492-L521). Plans: [05-hedera.md](plans/05-hedera.md), [07-hedera-in-the-app.md](plans/07-hedera-in-the-app.md).
 

@@ -9,7 +9,7 @@
       the first word of the name, nowhere else.
    2. Two brightness tiers. The four meaning colours (cyan, green, red, gold) are
       at full strength. The four department colours are one tier dimmer, about
-      oklch(0.74 0.14 h), on hues no meaning colour uses: orange 50, blue 265,
+      oklch(0.80 0.14 h), on hues no meaning colour uses: orange 50, blue 265,
       violet 300, magenta 335. So nothing is brighter than the viewer's cyan
       and no department can be read as a win, a loss or a title.
    3. Nothing glows or moves while idle. Glow and motion mark a change of state
@@ -19,20 +19,20 @@
 
 :root {
   --void: #05070a;
-  --panel: #0e161f;
-  --panel-2: #18232f;
-  --line: #243343;
-  --line-2: #2e4052;
+  --panel: #121d29;
+  --panel-2: #1e2c3b;
+  --line: #33485d;
+  --line-2: #4a6580;
   --ink: #f3fbff;
-  --ink-2: #a9bccb;
-  --ink-3: #7a8fa3;
+  --ink-2: #d3e0ea;
+  --ink-3: #a7bace;
   --you: #29f0ff;
   --you-ink: #00191d;
-  /* departments: one dimmer tier, oklch(0.74 0.14 h) at h = 50, 335, 300, 265 */
-  --closing: #f08e54;
-  --targets: #e087ce;
-  --versus: #b995f6;
-  --markets: #82a8fe;
+  /* departments: one dimmer tier, oklch(0.80 0.14 h) at h = 50, 335, 300, 265 */
+  --closing: #ffa268;
+  --targets: #f59ae3;
+  --versus: #c8a8ff;
+  --markets: #94b8ff;
   --gold: #ffd21f;
   --win: #35ff9e;
   --loss: #ff4f6e;
@@ -73,7 +73,7 @@
   --offer: var(--cta);
   --other: var(--text-2);
   --offer-dim: rgba(41, 240, 255, 0.1);
-  --other-dim: rgba(169, 188, 203, 0.08);
+  --other-dim: rgba(211, 224, 234, 0.1);
   --offer-glow: var(--cta-glow);
   --other-glow: none;
   --danger: var(--hostile);
@@ -85,8 +85,8 @@
   --font-name: var(--f-name);
   --font-num: var(--f-num);
 
-  --fs-11: 11px;
-  --fs-13: 13px;
+  --fs-11: 12.5px;
+  --fs-13: 14px;
   --fs-15: 15px;
   --fs-19: 19px;
   --fs-24: 24px;
